@@ -15,6 +15,7 @@
 import { z } from 'zod';
 
 import { hostConnectionV3Schema, parseStoredConnection, type HostConnectionV3 } from '@/lib/host-connection-v3';
+import { classifyDirectHost } from '@/lib/route-optimizer';
 
 const KEY = 'solco.host-book.v3';
 const LEGACY_KEY = 'solco.host-connection.v3';
@@ -271,17 +272,7 @@ export function sortedHosts(book: HostBookV3): HostRecordV3[] {
 
 /** Where an address lives, judged from the address alone: nothing is probed or located. */
 export function hostRoute(host: string): HostRoute {
-  const value = host.toLowerCase();
-  if (value === 'localhost' || value === '::1' || /^127\./.test(value)) return 'usb';
-  if (value.startsWith('fd7a:115c:a1e0:')) return 'tailscale';
-  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(value);
-  if (v4) {
-    const a = Number(v4[1]);
-    const b = Number(v4[2]);
-    if (a === 100 && b >= 64 && b <= 127) return 'tailscale';
-    if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return 'lan';
-  }
-  return 'other';
+  return classifyDirectHost(host);
 }
 
 // Storage twins. SecureStore is imported lazily so everything above stays importable from Node tests.

@@ -353,3 +353,115 @@ describe('dispose', () => {
     expect(t.races()).toBe(0);
   });
 });
+
+describe('multi-direct and anti-flapping', () => {
+  const LAN: DirectAddress = { host: '192.168.1.5', port: 7788 };
+  const TS: DirectAddress = { host: '100.101.102.103', port: 7788 };
+
+  it('prefers LAN over Tailscale when both answer, even if Tailscale resolved slightly sooner', async () => {
+    const result = raceRoutes(
+      [
+        { kind: 'direct', address: TS, run: () => answer(12) },
+        { kind: 'direct', address: LAN, run: () => answer(20) },
+        { kind: 'relay', run: () => answer(120) },
+      ],
+      clock,
+      TS.host,
+    );
+    await vi.advanceTimersByTimeAsync(30);
+    const settled = await result;
+    expect(settled.direct).toEqual({ address: LAN, rtt: 20 });
+  });
+
+  it('falls back quickly to Tailscale when LAN is unreachable', async () => {
+    const result = raceRoutes(
+      [
+        { kind: 'direct', address: TS, run: () => answer(20) },
+        { kind: 'direct', address: LAN, run: () => answer('hang') },
+      ],
+      clock,
+    );
+    await vi.advanceTimersByTimeAsync(150);
+    const settled = await result;
+    expect(settled.direct).toEqual({ address: TS, rtt: 20 });
+    expect(settled.took).toBeLessThan(150);
+  });
+
+  it('does not ping-pong between relay and tailcat during upgrade jitter or active P2P', async () => {
+    let p2pActive = false;
+    const state = { route: 'relay' as RouteKind, relay: 110 as Behaviour, tailcat: 95 as Behaviour };
+    const applied: Decision[] = [];
+    const manager = createConnectionManager({
+      ...clock,
+      view: () => ({ id: 'mac', route: state.route, direct: [LAN], hasRelay: true, hasTailcat: true, p2pActive }),
+      probeDirect: () => answer('fail'),
+      probeRelay: () => answer(state.relay),
+      probeTailcat: () => answer(state.tailcat),
+      apply: async (_id, d) => {
+        applied.push(d);
+        const changed = d.route !== state.route;
+        state.route = d.route;
+        return changed;
+      },
+      refresh: () => undefined,
+    });
+    manager.reset();
+    await vi.advanceTimersByTimeAsync(UPGRADE_FIRST_MS + 400);
+    // Small jitter (95ms vs 110ms) must stay on relay, not ping-pong to tailcat.
+    expect(applied[0]).toEqual({ route: 'relay' });
+    expect(state.route).toBe('relay');
+
+    // Even a large RTT difference does not flip sideways while P2P overlay is live.
+    p2pActive = true;
+    state.relay = 500;
+    state.tailcat = 30;
+    await vi.advanceTimersByTimeAsync(15_000 + 800);
+    expect(applied[1]).toEqual({ route: 'relay' });
+    expect(state.route).toBe('relay');
+
+    // Without P2P, if current fallback is dead/timed out, upgrade fails over to the working fallback.
+    p2pActive = false;
+    state.relay = 'fail';
+    state.tailcat = 40;
+    await vi.advanceTimersByTimeAsync(30_000 + 800);
+    expect(applied[2]).toEqual({ route: 'tailcat' });
+    expect(state.route).toBe('tailcat');
+    manager.dispose();
+  });
+
+  it('upgrades from Tailscale direct to LAN when LAN becomes reachable', async () => {
+    const state = { route: 'direct' as RouteKind, current: TS, lan: 'fail' as Behaviour, ts: 25 as Behaviour };
+    const applied: Decision[] = [];
+    const manager = createConnectionManager({
+      ...clock,
+      view: () => ({
+        id: 'mac',
+        route: state.route,
+        direct: state.current === TS ? [TS, LAN] : [LAN, TS],
+        hasRelay: true,
+        hasTailcat: false,
+      }),
+      probeDirect: (addr) => answer(addr.host === LAN.host ? state.lan : state.ts),
+      probeRelay: () => answer(200),
+      probeTailcat: () => answer('fail'),
+      apply: async (_id, d) => {
+        applied.push(d);
+        if (d.route === 'direct') state.current = d.address;
+        return true;
+      },
+      refresh: () => undefined,
+    });
+    manager.reset();
+    await vi.advanceTimersByTimeAsync(UPGRADE_FIRST_MS + 150);
+    expect(state.current).toEqual(TS);
+
+    // Home Wi-Fi returns: next upgrade picks LAN and stops probing.
+    state.lan = 10;
+    await vi.advanceTimersByTimeAsync(15_000 + 150);
+    expect(state.current).toEqual(LAN);
+    const countAfterLan = applied.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(applied.length).toBe(countAfterLan);
+    manager.dispose();
+  });
+});

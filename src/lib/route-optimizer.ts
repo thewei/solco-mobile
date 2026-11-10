@@ -1,12 +1,28 @@
 // [INPUT]: nothing but numbers and route labels — no sockets, timers or storage.
 // [OUTPUT]: nextP2PDelayMs (the P2P retry ladder), p2pBeatsRelay (keep a new link only if it is not slower), describeRouteChange (the one-line wording of a
-//           switch), isOffLan, routeKeyOf and withTimeout.
+//           switch), classifyDirectHost, isOffLan, routeKeyOf and withTimeout.
 // [POS]: Small pure helpers around route changes. Which route serves and when to look again is
 //        lib/connection-manager.ts; this file keeps the P2P ladder, the toast wording and the probe
 //        timeout wrapper.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
 export type RouteKind = 'direct' | 'p2p' | 'relay' | 'tailcat';
+export type DirectTier = 'lan' | 'tailscale' | 'usb' | 'other';
+
+/** Where an address lives, judged from the address alone: nothing is probed or located. */
+export function classifyDirectHost(host: string): DirectTier {
+  const value = host.toLowerCase();
+  if (value === 'localhost' || value === '::1' || /^127\./.test(value)) return 'usb';
+  if (value.startsWith('fd7a:115c:a1e0:')) return 'tailscale';
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(value);
+  if (v4) {
+    const a = Number(v4[1]);
+    const b = Number(v4[2]);
+    if (a === 100 && b >= 64 && b <= 127) return 'tailscale';
+    if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return 'lan';
+  }
+  return 'other';
+}
 
 /** The P2P ladder's ceiling; also the cap of every other retry here. */
 export const OPTIMIZE_MAX_MS = 300_000;

@@ -370,8 +370,16 @@ export function HostV3Provider({ children }: PropsWithChildren) {
       const target = bookRef.current.hosts.find((host) => hostId(host) === id);
       if (!target) return false;
       const from = routeOf(target);
-      // An upgrade look only moves a Mac that is still on a non-direct route (the route may have changed while probing).
-      if (context.reason === 'upgrade' && from.route !== 'relay' && from.route !== 'tailcat') return false;
+      // An upgrade look moves a Mac from a fallback route, or from Tailscale direct up to local LAN/USB.
+      if (context.reason === 'upgrade') {
+        const upgradeToLocal =
+          from.route === 'direct' &&
+          from.via !== 'LAN' &&
+          from.via !== 'USB' &&
+          decision.route === 'direct' &&
+          (VIA[hostRoute(decision.address.host)] === 'LAN' || VIA[hostRoute(decision.address.host)] === 'USB');
+        if (from.route !== 'relay' && from.route !== 'tailcat' && !upgradeToLocal) return false;
+      }
       const before = toConnection(target);
       const network = await readPhoneNetwork();
       let label: RouteLabel;
@@ -391,7 +399,8 @@ export function HostV3Provider({ children }: PropsWithChildren) {
       const text = describeRouteChange(from, label, context.took);
       if (text) useRouteNotice.getState().post(text);
       const after = bookRef.current.hosts.find((host) => hostId(host) === id);
-      return after !== undefined && !sameConnection(before, toConnection(after));
+      if (after === undefined) return false;
+      return !sameConnection(before, toConnection(after)) || from.route !== label.route || (label.route === 'direct' && from.address !== label.address);
     },
     [commit],
   );
@@ -449,6 +458,7 @@ export function HostV3Provider({ children }: PropsWithChildren) {
           direct: pinned ? [{ host: target.host, port: target.port }, ...fallbackAddresses(target)] : [],
           hasRelay: Boolean(target.relay),
           hasTailcat: Boolean(target.tailcat) && managerDeps.current.tunnelTransport !== null,
+          p2pActive: p2pRef.current !== null && p2pRef.current.id === hostId(target),
         };
       },
       probeTailcat: async (timeoutMs) => {
@@ -502,11 +512,11 @@ export function HostV3Provider({ children }: PropsWithChildren) {
     managerRef.current?.signal(next);
   }, []);
   useEffect(() => () => managerRef.current?.dispose(), []);
-  // A different Mac, or the same one on another route: forget the ladders (on the relay a look for a direct path starts soon).
-  const routeKey = book.activeId ? `${book.activeId}:${record?.relay && record.lastRoute === 'relay' ? 'relay' : record?.tailcat && record.lastRoute === 'tailcat' ? 'tailcat' : 'direct'}` : null;
+  // Only reset the upgrade/retry ladders when switching to a different Mac (or initial hydration);
+  // route switches applied by ConnectionManager itself already schedule the next ladder step.
   useEffect(() => {
-    if (routeKey) managerRef.current?.reset();
-  }, [routeKey]);
+    if (book.activeId) managerRef.current?.reset();
+  }, [book.activeId]);
 
   const connectingP2P = useRef(false);
   const connectP2P = useCallback(

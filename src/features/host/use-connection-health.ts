@@ -54,9 +54,13 @@ export function useConnectionHealth(): void {
     [queryClient, signal],
   );
 
+  const prevP2PActive = useRef(false);
+
   // Reached through the relay or tunnel with no P2P link yet: try to open one at once (then on its own ladder).
   // the fastest answering route serves (direct keeps a small bias; P2P is kept only when it answers as fast as the fallback), so this runs beside the manager's race, never instead of it.
   useEffect(() => {
+    const justLostP2P = prevP2PActive.current && !p2pActive;
+    prevP2PActive.current = p2pActive;
     if (Platform.OS === 'web' || !activeId || !onFallback || p2pActive) return undefined;
     let stopped = false;
     let misses = 0;
@@ -70,14 +74,14 @@ export function useConnectionHealth(): void {
       try {
         const result = await p2p.current(activeId);
         if (result === 'connected' || result === 'unavailable') return; // unavailable: held for ten minutes by the provider
-        misses = result === 'failed' ? misses + 1 : misses;
-        schedule(nextP2PDelayMs(misses));
+        misses += 1;
+        schedule(nextP2PDelayMs(misses - 1));
       } catch {
         misses += 1;
-        schedule(nextP2PDelayMs(misses));
+        schedule(nextP2PDelayMs(misses - 1));
       }
     };
-    schedule(0); // the relay just answered: open the P2P link beside the race for a direct path, not after a wait
+    schedule(justLostP2P ? nextP2PDelayMs(0) : 0); // open immediately on entering fallback, or wait after a P2P drop
     const appSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         misses = 0;
