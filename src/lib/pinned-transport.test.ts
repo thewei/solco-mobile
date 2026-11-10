@@ -147,4 +147,12 @@ describe('openSocket', () => {
     emit({ id: 's1', type: 'text', data: 'x' });
     expect(log).toEqual([]);
   });
+
+  it('forwards resetConnections when exposed by the native binding', () => {
+    const { native, calls } = fakeNative();
+    native.resetConnections = () => void calls.push(['resetConnections']);
+    const transport = createPinnedTransport(native);
+    transport.resetConnections?.();
+    expect(calls).toEqual([['resetConnections']]);
+  });
 });

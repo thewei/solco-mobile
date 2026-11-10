@@ -81,6 +81,10 @@ class SolcoPinnedTransportModule : Module() {
       sockets[id]?.close(code, reason)
     }
 
+    Function("resetConnections") {
+      client.resetConnections()
+    }
+
     OnDestroy {
       sockets.values.forEach { it.cancel() }
       sockets.clear()

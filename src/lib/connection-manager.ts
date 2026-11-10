@@ -1,22 +1,20 @@
 // [INPUT]: injected deps only — a clock, timers, the active Mac's view (current route, direct addresses, relay),
-//          bootstrap probes per route, `apply` (adopt a route) and `refresh` (rebuild the client). No React,
-//          no sockets, no storage: the whole policy runs under fake timers in vitest.
+//          bootstrap probes per route, `apply` (adopt a route), `refresh` (rebuild the client) and optional
+//          `resetDirectConnections` (evict stale idle sockets on the direct transport). No React, no sockets,
+//          no storage: the whole policy runs under fake timers in vitest.
 // [OUTPUT]: createConnectionManager(deps) → { signal, reset, dispose }, plus the two pure pieces it is built
-//           from: raceRoutes (probe every route at once, measure each one's round trip, settle early) and
-//           chooseRoute (the fastest answer wins: a direct route keeps a small bias, and between the relay
-//           and the Mac's tunnel — on Wi-Fi or off it — the faster one serves).
-// [POS]: The one owner of "which way in is the Mac reached, and is it still alive". It replaces the three
-//        separate pieces that used to guess: a recovery that only a failed bootstrap could trigger (then
-//        throttled for 30 s), an upgrade loop that only ran on the relay, and a 2.5 s grace before a relay
-//        answer counted. Now every sign of trouble (the phone's network changed, a request failed, the
-//        events socket went silent) triggers the same race at once, and while on the relay a ladder keeps
-//        looking for a faster direct path.
+//           from: raceRoutes (probe routes at once with tier/context-aware windows) and chooseRoute (three-tier
+//           selection: Tier-0 LAN/USB > Tier-1 Tailscale direct while usable > Tier-2 faster fallback of relay/tunnel).
+// [POS]: The one owner of "which way in is the Mac reached, and is it still alive". Enforces strict direct-mesh
+//        priority (healthy Tailscale never loses to a marginally faster cached relay), confirm-before-downgrade
+//        after a single direct hiccup, universal fallback hysteresis (no relay ↔ tailcat ping-pong), and
+//        BGP-style flap dampening when a freshly promoted direct link drops repeatedly.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-// Invariants: `refresh()` (route unchanged after a non-upgrade race) always also leaves a P2P link; one race at a time (signals during a race are folded into one follow-up); the race never
-// changes the route unless a probe really answered; a direct route is preferred while it is not clearly
-// slower than the best fallback (≤ 1.5× + 40 ms), and between the relay and the Mac's tunnel the faster
-// answer serves (the tunnel's old unconditional rank is gone); nothing runs while the app is in the
-// background; no token, address or body is ever passed through here except the address a probe dials.
+// Invariants: `refresh()` (route unchanged after a non-upgrade race) always leaves any P2P link; one race
+// at a time (signals during a race fold into one follow-up); the race never changes the route unless a probe
+// answered; healthy Tier-0 LAN/USB and Tier-1 Tailscale direct routes always outrank Tier-2 relay/tunnel
+// up to DIRECT_USABLE_MS (or fallbackRtt × DIRECT_REL_TOLERANCE); nothing runs while backgrounded; no token,
+// address or body is logged or passed through here except the address a probe dials.
 
 import { classifyDirectHost } from '@/lib/route-optimizer';
 
@@ -55,6 +53,8 @@ export interface ManagerDeps {
   apply(id: string, decision: Decision, context: { reason: Reason; from: RouteKind; took: number }): Promise<boolean>;
   /** The route stayed but its sockets may be dead: leave any P2P link, rebuild the client and refetch. */
   refresh(): void;
+  /** Evict idle pooled direct sockets before recovering from trouble so half-open connections are not reused. */
+  resetDirectConnections?(): void;
 }
 
 /** The phone's network flaps (several events per switch): act once, shortly after the last. */
@@ -65,9 +65,9 @@ export const MIN_GAP_MS = 1_500;
 export const RETRY_LADDER_MS = [1_000, 2_000, 4_000, 8_000, 10_000] as const;
 export const RETRY_IDLE_MS = 30_000;
 export const RETRY_IDLE_AFTER = 8;
-/** While on the relay, how long until the next look for a direct path. */
-export const UPGRADE_LADDER_MS = [15_000, 30_000, 60_000, 120_000] as const;
-/** First look after the app starts on the relay. */
+/** While on fallback or Tailscale-with-LAN, how long until the next check for a higher-tier path. */
+export const UPGRADE_LADDER_MS = [10_000, 15_000, 30_000, 60_000] as const;
+/** First look after the app starts on a non-optimal route. */
 export const UPGRADE_FIRST_MS = 3_000;
 export const PROBE_TIMEOUT_MS = 5_000;
 /** The relay's TLS handshake through a proxy can take seconds (the desktop's dial cap is 8 s for the same reason): the probe gets the same headroom. */
@@ -76,10 +76,23 @@ export const RELAY_PROBE_TIMEOUT_MS = 8_000;
 export const TAILCAT_PROBE_TIMEOUT_MS = 15_000;
 /** The app has to have been away this long before coming back counts as a reason to re-check. */
 export const FOREGROUND_AFTER_MS = 5_000;
-/** A direct route wins unless it is slower than the best fallback × FACTOR + SLACK. */
+/** Within direct tiers, LAN/USB outranks Tailscale unless LAN is slower than TS × 2 + 80 ms. */
 export const DIRECT_FACTOR = 1.5;
 export const DIRECT_SLACK_MS = 40;
-/** A direct answer this quick ends the race at once. */
+/** A healthy direct (LAN/Tailscale) link always outranks fallback up to this RTT, or fallbackRtt × DIRECT_REL_TOLERANCE. */
+export const DIRECT_USABLE_MS = 1_800;
+export const DIRECT_REL_TOLERANCE = 4;
+/** Direct wait budget after a fallback answers first (context-dependent). */
+export const FALLBACK_DIRECT_WAIT_MS = 800;
+export const ACTIVE_DIRECT_WAIT_MS = 1_500;
+export const UPGRADE_DIRECT_WAIT_MS = 2_500;
+/** Confirm-before-downgrade / confirm-before-promote budget on a recently bounced link. */
+export const CONFIRM_DIRECT_TIMEOUT_MS = 1_200;
+export const CONFIRM_PAUSE_MS = 150;
+/** Staying on a promoted direct route this long clears bounce history; dropping sooner escalates cooldown. */
+export const FLAP_STABLE_MS = 60_000;
+export const FLAP_COOLDOWN_MS = [15_000, 30_000, 60_000, 120_000] as const;
+/** A direct answer this quick ends the race at once (once Tier-0 siblings finish). */
 const DIRECT_INSTANT_MS = 150;
 
 export interface RouteProbe {
@@ -96,6 +109,14 @@ export interface RaceResult {
   took: number;
 }
 
+export interface RaceOptions {
+  preferredDirectHost?: string;
+  /** Wait budget for pending direct probes after a fallback (relay/tailcat) answers first. */
+  directWaitMs?: number;
+  /** Max extra wait for pending Tier-0 LAN/USB probes after a non-LAN direct probe answers quickly. */
+  lanWaitMs?: number;
+}
+
 interface RaceClock {
   now(): number;
   setTimer(fn: () => void, ms: number): unknown;
@@ -109,10 +130,14 @@ function directTierRank(host: string): number {
   return 2;
 }
 
+function addressKey(address: DirectAddress): string {
+  return `${address.host}:${address.port}`;
+}
+
 /**
- * Pick the winning direct candidate: LAN/USB outranks Tailscale as long as it is not
- * clearly slower (≤ ×1.5 + 40 ms), and within the same tier the current address stays
- * sticky unless a sibling is substantially faster.
+ * Pick the winning direct candidate: LAN/USB (Tier 0) outranks Tailscale (Tier 1) as long as it is
+ * not dramatically worse (≤ ×2 + 80 ms), and within the same tier the current address stays sticky
+ * unless a sibling is substantially faster.
  */
 function pickDirect(
   candidates: readonly { address: DirectAddress; rtt: number }[],
@@ -125,9 +150,9 @@ function pickDirect(
     const bestRank = directTierRank(best.address.host);
     const nextRank = directTierRank(next.address.host);
     if (nextRank < bestRank) {
-      if (next.rtt <= best.rtt * DIRECT_FACTOR + DIRECT_SLACK_MS) best = next;
+      if (next.rtt <= best.rtt * 2 + 80) best = next;
     } else if (bestRank < nextRank) {
-      if (next.rtt * DIRECT_FACTOR + DIRECT_SLACK_MS < best.rtt) best = next;
+      if (next.rtt * 2 + 80 < best.rtt) best = next;
     } else if (preferredHost && best.address.host === preferredHost) {
       if (next.rtt * 1.3 + 25 < best.rtt) best = next;
     } else if (preferredHost && next.address.host === preferredHost) {
@@ -140,69 +165,131 @@ function pickDirect(
 }
 
 /**
- * Start every probe together and measure each one's round trip. The race settles when all have answered
- * or failed, or early once the first answer has had its comparison window: a quick direct answer ends it
- * at once (once any sibling direct probes have settled or had a brief 60–150 ms look), a slow direct one
- * waits (up to 600 ms) for the relay, a relay answer waits (300–800 ms) for a direct one — Happy Eyeballs
- * with a measured preference instead of a fixed grace.
+ * Start probes together and measure each round trip. Settles immediately once a Tier-0 direct path
+ * answers fast (with all Tier-0 siblings resolved), gives Tailscale a short look for pending LAN/USB,
+ * and gives direct probes a context-sized window (`directWaitMs`) when fallback answers first so
+ * Tailscale/WireGuard wakeups or DERP hops are never cut off prematurely.
  */
-export function raceRoutes(probes: RouteProbe[], clock: RaceClock, preferredDirectHost?: string): Promise<RaceResult> {
+export function raceRoutes(
+  probes: RouteProbe[],
+  clock: RaceClock,
+  preferredOrOptions?: string | RaceOptions,
+): Promise<RaceResult> {
+  const options: RaceOptions =
+    typeof preferredOrOptions === 'string'
+      ? { preferredDirectHost: preferredOrOptions }
+      : (preferredOrOptions ?? {});
+  const preferredDirectHost = options.preferredDirectHost;
+  const directWaitMs = options.directWaitMs ?? FALLBACK_DIRECT_WAIT_MS;
+  const lanWaitMs = options.lanWaitMs ?? 300;
+
   return new Promise((resolve) => {
     const start = clock.now();
     let pending = probes.length;
     let pendingDirect = probes.filter((p) => p.kind === 'direct').length;
+    let pendingLan = probes.filter((p) => p.kind === 'direct' && p.address && directTierRank(p.address.host) === 0).length;
     let done = false;
     let timer: unknown = null;
+    let fallbackAnsweredAt: number | null = null;
     const directCandidates: { address: DirectAddress; rtt: number }[] = [];
     let relay: RaceResult['relay'] = null;
     let tailcat: RaceResult['tailcat'] = null;
+
     const finish = () => {
       if (done) return;
       done = true;
-      if (timer !== null) clock.clearTimer(timer);
+      if (timer !== null) {
+        clock.clearTimer(timer);
+        timer = null;
+      }
       resolve({ direct: pickDirect(directCandidates, preferredDirectHost), relay, tailcat, took: clock.now() - start });
     };
+    const scheduleSettle = (waitMs: number) => {
+      if (done) return;
+      if (timer !== null) clock.clearTimer(timer);
+      timer = clock.setTimer(finish, Math.max(0, waitMs));
+    };
+
     if (pending === 0) {
       finish();
       return;
     }
+
+    const canFinishInstant = (best: RaceResult['direct']): boolean => {
+      if (!best || best.rtt > DIRECT_INSTANT_MS) return false;
+      if (pendingDirect === 0) return true;
+      return directTierRank(best.address.host) === 0 && pendingLan === 0;
+    };
+
     const answered = (probe: RouteProbe) => {
       if (done) return;
       const rtt = clock.now() - start;
       if (probe.kind === 'direct') {
         directCandidates.push({ address: probe.address!, rtt });
-      } else if (probe.kind === 'tailcat') {
-        if (!tailcat || rtt < tailcat.rtt) tailcat = { rtt };
-      } else if (!relay || rtt < relay.rtt) relay = { rtt };
+      } else {
+        if (fallbackAnsweredAt === null) fallbackAnsweredAt = clock.now();
+        if (probe.kind === 'tailcat') {
+          if (!tailcat || rtt < tailcat.rtt) tailcat = { rtt };
+        } else if (!relay || rtt < relay.rtt) relay = { rtt };
+      }
+
       const bestDirect = pickDirect(directCandidates, preferredDirectHost);
-      if (bestDirect && bestDirect.rtt <= DIRECT_INSTANT_MS && pendingDirect === 0) return finish();
+      if (canFinishInstant(bestDirect)) return finish();
+
       if (timer === null) {
-        const wait =
-          probe.kind === 'direct'
-            ? bestDirect && bestDirect.rtt <= DIRECT_INSTANT_MS
-              ? Math.min(Math.max(rtt + 40, 60), DIRECT_INSTANT_MS)
-              : Math.min(rtt, 600)
-            : Math.min(Math.max(rtt, 300), 800);
-        timer = clock.setTimer(finish, wait);
+        if (probe.kind === 'direct') {
+          if (bestDirect && bestDirect.rtt <= DIRECT_INSTANT_MS) {
+            const wait =
+              directTierRank(bestDirect.address.host) > 0 && pendingLan > 0
+                ? Math.min(Math.max(rtt + 80, 120), lanWaitMs)
+                : Math.min(Math.max(rtt + 40, 60), DIRECT_INSTANT_MS);
+            scheduleSettle(wait);
+          } else {
+            scheduleSettle(Math.min(Math.max(rtt, 200), 600));
+          }
+        } else if (pendingDirect > 0) {
+          scheduleSettle(directWaitMs);
+        } else {
+          scheduleSettle(Math.min(Math.max(rtt, 120), 250));
+        }
+      } else if (bestDirect && bestDirect.rtt <= DIRECT_INSTANT_MS && pendingDirect === 0) {
+        finish();
       }
     };
-    const settleDirect = () => {
+
+    const onDirectSettled = (succeeded: boolean) => {
       if (done) return;
       const bestDirect = pickDirect(directCandidates, preferredDirectHost);
-      if (bestDirect && bestDirect.rtt <= DIRECT_INSTANT_MS && pendingDirect === 0) finish();
+      if (canFinishInstant(bestDirect)) {
+        finish();
+        return;
+      }
+      if (!succeeded && pendingDirect === 0 && bestDirect === null && fallbackAnsweredAt !== null) {
+        // Every direct address already rejected: shrink any remaining directWaitMs to just a brief
+        // window (≤ 250 ms from first fallback answer) so the other fallback can finish racing.
+        const remaining = 250 - (clock.now() - fallbackAnsweredAt);
+        if (remaining <= 0) finish();
+        else scheduleSettle(remaining);
+      }
     };
+
     for (const probe of probes) {
+      const isDirect = probe.kind === 'direct';
+      const isLan = isDirect && probe.address !== undefined && directTierRank(probe.address.host) === 0;
       probe
         .run()
         .then(
           () => {
-            if (probe.kind === 'direct') pendingDirect -= 1;
+            if (isDirect) pendingDirect -= 1;
+            if (isLan) pendingLan -= 1;
             answered(probe);
+            if (isDirect) onDirectSettled(true);
           },
           () => {
-            if (probe.kind === 'direct') {
+            if (isDirect) {
               pendingDirect -= 1;
-              settleDirect();
+              if (isLan) pendingLan -= 1;
+              onDirectSettled(false);
             }
           },
         )
@@ -215,10 +302,10 @@ export function raceRoutes(probes: RouteProbe[], clock: RaceClock, preferredDire
 }
 
 /**
- * The fastest way in, with a small preference for a private direct path: a direct route keeps the route
- * while it is not clearly slower than the best fallback (≤ ×1.5 + 40 ms). Between the two fallbacks the
- * race alone decides — a relay that answers before the Mac's own tunnel serves, and vice versa: outside
- * the home Wi-Fi the tunnel's DERP hop often loses to the registered relay, and must not outrank it.
+ * Three-tier route selection:
+ * - Tier 0 (LAN/USB) & Tier 1 (Tailscale direct) beat Tier 2 fallbacks whenever usable (≤ DIRECT_USABLE_MS
+ *   or ≤ fallback × DIRECT_REL_TOLERANCE). Only genuinely stalled/broken direct links lose to a fast fallback.
+ * - Within Tier 2, whichever of relay vs Mac built-in tunnel answered faster wins.
  */
 export function chooseRoute(
   direct: RaceResult['direct'],
@@ -231,11 +318,10 @@ export function chooseRoute(
       : tailcat !== null
         ? { route: 'tailcat' }
         : null;
-  const fallbackRtt = fallback?.route === 'relay' ? relay?.rtt ?? null : tailcat?.rtt ?? null;
+  const fallbackRtt = fallback?.route === 'relay' ? (relay?.rtt ?? null) : (tailcat?.rtt ?? null);
   if (direct && fallbackRtt !== null) {
-    return direct.rtt <= fallbackRtt * DIRECT_FACTOR + DIRECT_SLACK_MS
-      ? { route: 'direct', address: direct.address }
-      : fallback;
+    const usableCeiling = Math.max(DIRECT_USABLE_MS, fallbackRtt * DIRECT_REL_TOLERANCE);
+    return direct.rtt <= usableCeiling ? { route: 'direct', address: direct.address } : fallback;
   }
   if (direct) return { route: 'direct', address: direct.address };
   return fallback;
@@ -245,7 +331,7 @@ const PRIORITY: Record<Reason, number> = { upgrade: 0, retry: 1, foreground: 2, 
 
 export interface ConnectionManager {
   signal(signal: Signal): void;
-  /** The active Mac (or its route) changed: forget the ladders and, on the relay, look for a direct path soon. */
+  /** The active Mac (or its route) changed: forget the ladders and schedule an upgrade look when off Tier-0. */
   reset(): void;
   dispose(): void;
 }
@@ -263,11 +349,21 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
   let upgradeStep = 0;
   let disposed = false;
 
+  // Flap dampening ledger: tracks recent promotions into direct addresses that collapsed within FLAP_STABLE_MS.
+  let directPromotedAt: number | null = null;
+  let directPromotedKey: string | null = null;
+  const flaps = new Map<string, { bounces: number; holdUntil: number }>();
+
   const clear = () => {
     if (timer !== null) deps.clearTimer(timer);
     timer = null;
     timerAt = Number.POSITIVE_INFINITY;
   };
+
+  const pause = (ms: number): Promise<void> =>
+    new Promise((resolve) => {
+      deps.setTimer(resolve, ms);
+    });
 
   /** One pending run at a time: the earliest time wins, the strongest reason names it. */
   const schedule = (reason: Reason, delay: number) => {
@@ -290,10 +386,7 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
     failures >= RETRY_IDLE_AFTER ? RETRY_IDLE_MS : (RETRY_LADDER_MS[Math.min(failures - 1, RETRY_LADDER_MS.length - 1)] ?? RETRY_IDLE_MS);
 
   const hasLocalLanCandidate = (view: ManagerView): boolean =>
-    view.direct.some((a) => {
-      const tier = classifyDirectHost(a.host);
-      return tier === 'lan' || tier === 'usb';
-    });
+    view.direct.some((a) => directTierRank(a.host) === 0);
 
   const scheduleUpgrade = (view: ManagerView, decision: Decision) => {
     const onFallback = decision.route === 'relay' || decision.route === 'tailcat';
@@ -305,6 +398,36 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
       schedule('upgrade', UPGRADE_LADDER_MS[Math.min(upgradeStep, UPGRADE_LADDER_MS.length - 1)] ?? UPGRADE_LADDER_MS[0]);
       upgradeStep += 1;
     } else upgradeStep = 0;
+  };
+
+  const keepStickyFallback = (
+    reason: Reason,
+    view: ManagerView,
+    decision: Decision,
+    result: RaceResult,
+  ): Decision => {
+    if (reason === 'network') return decision;
+    if ((view.route !== 'relay' && view.route !== 'tailcat') || decision.route === 'direct') return decision;
+    const currentAnswered = view.route === 'relay' ? result.relay : result.tailcat;
+    const otherAnswered = view.route === 'relay' ? result.tailcat : result.relay;
+    if (currentAnswered === null) return decision;
+    const dramaticallyFaster =
+      !view.p2pActive &&
+      otherAnswered !== null &&
+      otherAnswered.rtt * 2 + 150 < currentAnswered.rtt;
+    return dramaticallyFaster ? decision : { route: view.route };
+  };
+
+  const confirmDirect = async (address: DirectAddress): Promise<boolean> => {
+    await pause(CONFIRM_PAUSE_MS);
+    if (disposed) return false;
+    deps.resetDirectConnections?.();
+    try {
+      await deps.probeDirect(address, CONFIRM_DIRECT_TIMEOUT_MS);
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const run = async (reason: Reason): Promise<void> => {
@@ -319,15 +442,66 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
     inflight = true;
     lastRaceAt = deps.now();
     try {
+      const now = deps.now();
+      if (reason === 'failure' || reason === 'network' || reason === 'foreground') {
+        deps.resetDirectConnections?.();
+      }
+
+      // While on direct (Tailscale) with LAN candidates, background upgrade scans ONLY Tier-0 LAN/USB
+      // and never disturbs Tailscale or wastes fallback probes.
+      if (reason === 'upgrade' && view.route === 'direct') {
+        const lanCandidates = view.direct.filter((a) => directTierRank(a.host) === 0);
+        if (lanCandidates.length === 0) return;
+        const result = await raceRoutes(
+          lanCandidates.map((address): RouteProbe => ({ kind: 'direct', address, run: () => deps.probeDirect(address, PROBE_TIMEOUT_MS) })),
+          deps,
+          view.direct[0]?.host,
+        );
+        if (disposed) return;
+        if (result.direct) {
+          const decision: Decision = { route: 'direct', address: result.direct.address };
+          failures = 0;
+          await deps.apply(view.id, decision, { reason, from: view.route, took: result.took });
+          scheduleUpgrade(view, decision);
+        } else if (view.direct[0]) {
+          scheduleUpgrade(view, { route: 'direct', address: view.direct[0] });
+        }
+        return;
+      }
+
+      // When upgrading from fallback, skip direct candidates currently inside flap cooldown.
+      const candidateDirect =
+        reason === 'upgrade'
+          ? view.direct.filter((a) => {
+              const flap = flaps.get(addressKey(a));
+              return !flap || now >= flap.holdUntil;
+            })
+          : view.direct;
+
+      if (reason === 'upgrade' && view.p2pActive && candidateDirect.length === 0) {
+        if (view.route === 'relay' || view.route === 'tailcat') scheduleUpgrade(view, { route: view.route });
+        return;
+      }
+
       const probes: RouteProbe[] =
         reason === 'upgrade' && view.p2pActive
-          ? view.direct.map((address): RouteProbe => ({ kind: 'direct', address, run: () => deps.probeDirect(address, PROBE_TIMEOUT_MS) }))
+          ? candidateDirect.map((address): RouteProbe => ({ kind: 'direct', address, run: () => deps.probeDirect(address, PROBE_TIMEOUT_MS) }))
           : [
-              ...view.direct.map((address): RouteProbe => ({ kind: 'direct', address, run: () => deps.probeDirect(address, PROBE_TIMEOUT_MS) })),
+              ...candidateDirect.map((address): RouteProbe => ({ kind: 'direct', address, run: () => deps.probeDirect(address, PROBE_TIMEOUT_MS) })),
               ...(view.hasRelay ? [{ kind: 'relay', run: () => deps.probeRelay(RELAY_PROBE_TIMEOUT_MS) } satisfies RouteProbe] : []),
               ...(view.hasTailcat ? [{ kind: 'tailcat', run: () => deps.probeTailcat(TAILCAT_PROBE_TIMEOUT_MS) } satisfies RouteProbe] : []),
             ];
-      const result = await raceRoutes(probes, deps, view.direct[0]?.host);
+
+      const directWaitMs =
+        reason === 'upgrade'
+          ? UPGRADE_DIRECT_WAIT_MS
+          : (reason === 'failure' || reason === 'foreground') && view.route === 'direct'
+            ? ACTIVE_DIRECT_WAIT_MS
+            : FALLBACK_DIRECT_WAIT_MS;
+
+      const result = await raceRoutes(probes, deps, { preferredDirectHost: view.direct[0]?.host, directWaitMs });
+      if (disposed) return;
+
       if (reason === 'upgrade' && view.p2pActive && (view.route === 'relay' || view.route === 'tailcat') && !result.direct) {
         failures = 0;
         const keep: Decision = { route: view.route };
@@ -335,30 +509,91 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
         scheduleUpgrade(view, keep);
         return;
       }
+
       const rawDecision = chooseRoute(result.direct, result.relay, result.tailcat);
       if (!rawDecision) {
         failures += 1;
         schedule('retry', retryDelay());
         return;
       }
+
       let decision: Decision = rawDecision;
-      // Background upgrade probes exist to find a direct path (or rescue a dead fallback), never to
-      // ping-pong between relay and tailcat over small RTT jitter or tear down an active P2P session.
-      if (reason === 'upgrade' && (view.route === 'relay' || view.route === 'tailcat') && decision.route !== 'direct') {
-        const currentAnswered = view.route === 'relay' ? result.relay : result.tailcat;
-        const otherAnswered = view.route === 'relay' ? result.tailcat : result.relay;
-        if (currentAnswered !== null) {
-          const dramaticallyFaster =
-            !view.p2pActive &&
-            otherAnswered !== null &&
-            otherAnswered.rtt * 2 + 150 < currentAnswered.rtt;
-          if (!dramaticallyFaster) {
-            decision = { route: view.route };
+      const activeDirect = view.route === 'direct' ? view.direct[0] : undefined;
+
+      // Confirm-before-downgrade: on an active direct route, a single transient hiccup (e.g. Tailscale
+      // wakeup or half-open socket) must pass a quick pool-evicted confirm probe before falling back.
+      if (
+        (reason === 'failure' || reason === 'foreground') &&
+        view.route === 'direct' &&
+        activeDirect !== undefined &&
+        result.direct === null &&
+        decision.route !== 'direct'
+      ) {
+        if (await confirmDirect(activeDirect)) {
+          decision = { route: 'direct', address: activeDirect };
+        }
+        if (disposed) return;
+      }
+
+      // Confirm-before-promote: an address that previously flapped must pass two consecutive checks
+      // before we move traffic back onto it.
+      if (reason === 'upgrade' && decision.route === 'direct') {
+        const key = addressKey(decision.address);
+        const flap = flaps.get(key);
+        if (flap && flap.bounces > 0) {
+          await pause(CONFIRM_PAUSE_MS);
+          if (disposed) return;
+          let confirmed = false;
+          try {
+            await deps.probeDirect(decision.address, PROBE_TIMEOUT_MS);
+            confirmed = true;
+          } catch {
+            confirmed = false;
+          }
+          if (!confirmed) {
+            const bounces = flap.bounces + 1;
+            const cooldown = FLAP_COOLDOWN_MS[Math.min(bounces - 1, FLAP_COOLDOWN_MS.length - 1)]!;
+            flaps.set(key, { bounces, holdUntil: deps.now() + cooldown });
+            decision = view.route === 'relay' || view.route === 'tailcat' ? { route: view.route } : decision;
           }
         }
       }
+
+      decision = keepStickyFallback(reason, view, decision, result);
       failures = 0;
+
+      const prevKey = activeDirect ? addressKey(activeDirect) : null;
       const changed = await deps.apply(view.id, decision, { reason, from: view.route, took: result.took });
+      if (disposed) return;
+
+      const settledAt = deps.now();
+      if (decision.route === 'direct') {
+        const nextKey = addressKey(decision.address);
+        if (view.route !== 'direct' || prevKey !== nextKey) {
+          directPromotedAt = settledAt;
+          directPromotedKey = nextKey;
+        } else if (directPromotedAt !== null && directPromotedKey === nextKey && settledAt - directPromotedAt >= FLAP_STABLE_MS) {
+          flaps.delete(nextKey);
+          directPromotedAt = null;
+          directPromotedKey = null;
+        }
+      } else {
+        if (
+          view.route === 'direct' &&
+          prevKey !== null &&
+          reason !== 'network' &&
+          directPromotedAt !== null &&
+          directPromotedKey === prevKey &&
+          settledAt - directPromotedAt < FLAP_STABLE_MS
+        ) {
+          const bounces = (flaps.get(prevKey)?.bounces ?? 0) + 1;
+          const cooldown = FLAP_COOLDOWN_MS[Math.min(bounces - 1, FLAP_COOLDOWN_MS.length - 1)]!;
+          flaps.set(prevKey, { bounces, holdUntil: settledAt + cooldown });
+        }
+        directPromotedAt = null;
+        directPromotedKey = null;
+      }
+
       if (!changed && reason !== 'upgrade') deps.refresh();
       scheduleUpgrade(view, decision);
     } catch {
@@ -379,6 +614,9 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
         case 'network':
           failures = 0;
           upgradeStep = 0;
+          flaps.clear();
+          directPromotedAt = null;
+          directPromotedKey = null;
           schedule('network', NETWORK_DEBOUNCE_MS);
           return;
         case 'failure': {
@@ -393,6 +631,11 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
         }
         case 'alive':
           failures = 0;
+          if (directPromotedAt !== null && deps.now() - directPromotedAt >= FLAP_STABLE_MS) {
+            if (directPromotedKey) flaps.delete(directPromotedKey);
+            directPromotedAt = null;
+            directPromotedKey = null;
+          }
           if (timer !== null && timerReason === 'retry') clear();
           return;
         case 'background':

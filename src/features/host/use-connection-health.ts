@@ -15,6 +15,8 @@ import { isConnectivityFailure } from '@/features/host/connect-failure';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { nextP2PDelayMs } from '@/lib/route-optimizer';
 
+const P2P_SETTLE_DELAY_MS = 3_500;
+
 export function useConnectionHealth(): void {
   const { activeId, connection, signal, connectP2P, p2pActive, route } = useHostV3();
   const queryClient = useQueryClient();
@@ -81,7 +83,7 @@ export function useConnectionHealth(): void {
         schedule(nextP2PDelayMs(misses - 1));
       }
     };
-    schedule(justLostP2P ? nextP2PDelayMs(0) : 0); // open immediately on entering fallback, or wait after a P2P drop
+    schedule(justLostP2P ? nextP2PDelayMs(0) : P2P_SETTLE_DELAY_MS); // let the first upgrade probe test direct/Tailscale before starting ICE
     const appSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         misses = 0;

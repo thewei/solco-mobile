@@ -49,6 +49,7 @@ export interface NativePinnedTransport {
   sendText(id: string, text: string): void;
   sendBinary(id: string, base64: string): void;
   closeSocket(id: string, code: number, reason: string): void;
+  resetConnections?(): void;
   addListener(event: 'onSocketEvent', listener: (event: SocketEvent) => void): { remove(): void };
 }
 
@@ -88,6 +89,8 @@ export interface PinnedTransport {
     options: { url: string; fingerprint: string; protocols?: string[] },
     handlers: PinnedSocketHandlers,
   ): PinnedSocket;
+  /** Drop idle pooled sockets (e.g. after a phone network switch) so the next dial opens fresh. */
+  resetConnections?(): void;
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -208,6 +211,9 @@ export function createPinnedTransport(native: NativePinnedTransport): PinnedTran
           if (live()) native.closeSocket(id, code, reason);
         },
       };
+    },
+    resetConnections() {
+      native.resetConnections?.();
     },
   };
 }

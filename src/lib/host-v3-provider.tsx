@@ -496,6 +496,7 @@ export function HostV3Provider({ children }: PropsWithChildren) {
         setEpoch((value) => value + 1); // a new client: every socket opened on the old one reopens
         void managerDeps.current.queryClient.invalidateQueries({ queryKey: ['v3'] });
       },
+      resetDirectConnections: () => managerDeps.current.transport?.resetConnections?.(),
     });
   }
   const signal = useCallback((next: Signal) => {
@@ -504,13 +505,14 @@ export function HostV3Provider({ children }: PropsWithChildren) {
       p2pRef.current.route.close();
       setP2P(null);
     }
-    // The tunnel client of the old network keeps dead paths: rebuild it before the race that follows probes it.
+    // Old pooled sockets and tunnel paths on the previous network go stale silently: clear both before the race.
     if (next.t === 'network') {
+      transport?.resetConnections?.();
       lastTunnelRebuild.current = Date.now();
       void resetTailcatClients();
     }
     managerRef.current?.signal(next);
-  }, []);
+  }, [transport]);
   useEffect(() => () => managerRef.current?.dispose(), []);
   // Only reset the upgrade/retry ladders when switching to a different Mac (or initial hydration);
   // route switches applied by ConnectionManager itself already schedule the next ladder step.

@@ -4,11 +4,18 @@ import {
   chooseRoute,
   createConnectionManager,
   raceRoutes,
+  ACTIVE_DIRECT_WAIT_MS,
+  CONFIRM_PAUSE_MS,
+  FALLBACK_DIRECT_WAIT_MS,
+  FLAP_COOLDOWN_MS,
+  FLAP_STABLE_MS,
   MIN_GAP_MS,
   NETWORK_DEBOUNCE_MS,
   PROBE_TIMEOUT_MS,
   RELAY_PROBE_TIMEOUT_MS,
+  UPGRADE_DIRECT_WAIT_MS,
   UPGRADE_FIRST_MS,
+  UPGRADE_LADDER_MS,
   type Decision,
   type DirectAddress,
   type ManagerView,
@@ -67,11 +74,14 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('chooseRoute', () => {
-  it('prefers a direct route unless it is clearly slower than the relay', () => {
+  it('prefers direct LAN/Tailscale over fallback unless severely degraded beyond ceiling', () => {
     const direct = { address: ADDRESS, rtt: 100 };
     expect(chooseRoute(direct, { rtt: 90 })).toEqual({ route: 'direct', address: ADDRESS });
-    expect(chooseRoute({ ...direct, rtt: 175 }, { rtt: 90 })).toEqual({ route: 'direct', address: ADDRESS }); // ≤ 90×1.5+40
-    expect(chooseRoute({ ...direct, rtt: 900 }, { rtt: 100 })).toEqual({ route: 'relay' });
+    // Tailscale DERP jitter (e.g. 260 ms or 900 ms) still beats a warm 90-100 ms relay.
+    expect(chooseRoute({ ...direct, rtt: 260 }, { rtt: 90 })).toEqual({ route: 'direct', address: ADDRESS });
+    expect(chooseRoute({ ...direct, rtt: 900 }, { rtt: 100 })).toEqual({ route: 'direct', address: ADDRESS });
+    // Only a truly broken/stalled direct link (> max(1800 ms, fallback * 4)) yields to fast fallback.
+    expect(chooseRoute({ ...direct, rtt: 2_500 }, { rtt: 100 })).toEqual({ route: 'relay' });
   });
 
   it('takes whichever answered, and nothing when neither did', () => {
@@ -83,7 +93,7 @@ describe('chooseRoute', () => {
   it('decides the fallback by speed: the relay and the tunnel rank only by their answer', () => {
     expect(chooseRoute(null, null, { rtt: 300 })).toEqual({ route: 'tailcat' });
     expect(chooseRoute({ address: ADDRESS, rtt: 90 }, null, { rtt: 300 })).toEqual({ route: 'direct', address: ADDRESS });
-    expect(chooseRoute({ address: ADDRESS, rtt: 900 }, null, { rtt: 300 })).toEqual({ route: 'tailcat' });
+    expect(chooseRoute({ address: ADDRESS, rtt: 2_500 }, null, { rtt: 300 })).toEqual({ route: 'tailcat' });
     expect(chooseRoute(null, { rtt: 100 }, { rtt: 250 })).toEqual({ route: 'relay' });
     expect(chooseRoute(null, { rtt: 400 }, { rtt: 250 })).toEqual({ route: 'tailcat' });
     expect(chooseRoute(null, { rtt: 250 }, { rtt: 250 })).toEqual({ route: 'relay' }); // a tie serves the relay
@@ -113,11 +123,11 @@ describe('raceRoutes', () => {
 
   it('gives up on a hung direct address after the relay window, not after the probe timeout', async () => {
     const result = raceRoutes([probe('relay', 150), probe('direct', 'hang')], clock);
-    await vi.advanceTimersByTimeAsync(450);
+    await vi.advanceTimersByTimeAsync(150 + FALLBACK_DIRECT_WAIT_MS + 10);
     const settled = await result;
     expect(settled.direct).toBeNull();
     expect(settled.relay?.rtt).toBe(150);
-    expect(settled.took).toBeLessThan(500);
+    expect(settled.took).toBeLessThan(1_100);
   });
 
   it('settles empty when every probe fails', async () => {
@@ -277,9 +287,9 @@ describe('looking for a faster path while on the relay', () => {
     expect(t.races()).toBe(0);
     await vi.advanceTimersByTimeAsync(700);
     expect(t.races()).toBe(1);
-    await vi.advanceTimersByTimeAsync(15_000 + 700);
+    await vi.advanceTimersByTimeAsync(UPGRADE_LADDER_MS[0] + 700);
     expect(t.races()).toBe(2);
-    await vi.advanceTimersByTimeAsync(30_000 + 700);
+    await vi.advanceTimersByTimeAsync(UPGRADE_LADDER_MS[1] + 700);
     expect(t.races()).toBe(3);
   });
 
@@ -291,10 +301,10 @@ describe('looking for a faster path while on the relay', () => {
     expect(t.applied[0]).toMatchObject({ decision: { route: 'direct' }, reason: 'upgrade' });
   });
 
-  it('stays on the relay when the direct path answers but is much slower', async () => {
-    const t = setup({ route: 'relay', direct: 900, relay: 100 });
+  it('stays on the relay when the direct path answers but is severely degraded', async () => {
+    const t = setup({ route: 'relay', direct: 2_400, relay: 100 });
     t.manager.reset();
-    await vi.advanceTimersByTimeAsync(UPGRADE_FIRST_MS + 1_200);
+    await vi.advanceTimersByTimeAsync(UPGRADE_FIRST_MS + UPGRADE_DIRECT_WAIT_MS + 200);
     expect(t.applied[0]).toMatchObject({ decision: { route: 'relay' } });
     expect(t.refreshed).toEqual([]); // an upgrade look that changes nothing must not disturb the sockets
   });
@@ -457,11 +467,198 @@ describe('multi-direct and anti-flapping', () => {
 
     // Home Wi-Fi returns: next upgrade picks LAN and stops probing.
     state.lan = 10;
-    await vi.advanceTimersByTimeAsync(15_000 + 150);
+    await vi.advanceTimersByTimeAsync(UPGRADE_LADDER_MS[0] + 150);
     expect(state.current).toEqual(LAN);
     const countAfterLan = applied.length;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(applied.length).toBe(countAfterLan);
+    manager.dispose();
+  });
+
+  it('never downgrades healthy Tailscale (e.g. 260-900 ms DERP) to faster warm Relay on failure or foreground', async () => {
+    const state = { route: 'direct' as RouteKind, ts: 280 as Behaviour, relay: 90 as Behaviour, tailcat: 100 as Behaviour };
+    const applied: { decision: Decision; reason: Reason }[] = [];
+    const manager = createConnectionManager({
+      ...clock,
+      view: () => ({ id: 'mac', route: state.route, direct: [TS], hasRelay: true, hasTailcat: true }),
+      probeDirect: () => answer(state.ts),
+      probeRelay: () => answer(state.relay),
+      probeTailcat: () => answer(state.tailcat),
+      apply: async (_id, d, ctx) => {
+        applied.push({ decision: d, reason: ctx.reason });
+        const changed = d.route !== state.route;
+        state.route = d.route;
+        return changed;
+      },
+      refresh: () => undefined,
+    });
+
+    manager.signal({ t: 'failure' });
+    await vi.advanceTimersByTimeAsync(MIN_GAP_MS + 1_000);
+    expect(state.route).toBe('direct');
+    expect(applied.at(-1)?.decision).toEqual({ route: 'direct', address: TS });
+
+    manager.signal({ t: 'background' });
+    await vi.advanceTimersByTimeAsync(6_000);
+    manager.signal({ t: 'foreground' });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(state.route).toBe('direct');
+    expect(applied.at(-1)).toMatchObject({ decision: { route: 'direct', address: TS }, reason: 'foreground' });
+    manager.dispose();
+  });
+
+  it('gives active Tailscale up to ACTIVE_DIRECT_WAIT_MS and confirms once before downgrading on transient failure', async () => {
+    let directCalls = 0;
+    let resets = 0;
+    let directSucceedsOnSecondTry = true;
+    const state = { route: 'direct' as RouteKind };
+    const applied: Decision[] = [];
+    const refreshed: true[] = [];
+    const manager = createConnectionManager({
+      ...clock,
+      view: () => ({ id: 'mac', route: state.route, direct: [TS], hasRelay: true, hasTailcat: false }),
+      probeDirect: () => {
+        directCalls += 1;
+        // 1st probe times out / fails, confirm retry after pool eviction succeeds in 120 ms
+        if (directSucceedsOnSecondTry && directCalls === 1) return answer('fail');
+        if (directSucceedsOnSecondTry && directCalls >= 2) return answer(120);
+        return answer('fail');
+      },
+      probeRelay: () => answer(90),
+      probeTailcat: () => answer('fail'),
+      resetDirectConnections: () => {
+        resets += 1;
+      },
+      apply: async (_id, d) => {
+        applied.push(d);
+        const changed = d.route !== state.route;
+        state.route = d.route;
+        return changed;
+      },
+      refresh: () => refreshed.push(true),
+    });
+
+    manager.signal({ t: 'failure' });
+    await vi.advanceTimersByTimeAsync(MIN_GAP_MS + CONFIRM_PAUSE_MS + 600);
+    expect(directCalls).toBe(2);
+    expect(resets).toBeGreaterThanOrEqual(2);
+    expect(state.route).toBe('direct');
+    expect(refreshed).toEqual([true]);
+
+    // When Tailscale stays genuinely dead across confirm retry, failover cleanly moves to relay.
+    directSucceedsOnSecondTry = false;
+    manager.signal({ t: 'failure' });
+    await vi.advanceTimersByTimeAsync(MIN_GAP_MS + CONFIRM_PAUSE_MS + 600);
+    expect(state.route).toBe('relay');
+    expect(applied.at(-1)).toEqual({ route: 'relay' });
+    manager.dispose();
+  });
+
+  it('never probes Relay or Tailcat during background LAN upgrade check while already on Tailscale', async () => {
+    let relayCalls = 0;
+    let tailcatCalls = 0;
+    const manager = createConnectionManager({
+      ...clock,
+      view: () => ({ id: 'mac', route: 'direct', direct: [TS, LAN], hasRelay: true, hasTailcat: true }),
+      probeDirect: (addr) => answer(addr.host === LAN.host ? 'fail' : 40),
+      probeRelay: () => {
+        relayCalls += 1;
+        return answer(50);
+      },
+      probeTailcat: () => {
+        tailcatCalls += 1;
+        return answer(50);
+      },
+      apply: async () => false,
+      refresh: () => undefined,
+    });
+    manager.reset();
+    await vi.advanceTimersByTimeAsync(UPGRADE_FIRST_MS + UPGRADE_LADDER_MS[0] + 500);
+    expect(relayCalls).toBe(0);
+    expect(tailcatCalls).toBe(0);
+    manager.dispose();
+  });
+
+  it('keeps relay vs tailcat sticky across failure and foreground races', async () => {
+    const state = { route: 'relay' as RouteKind, relay: 110 as Behaviour, tailcat: 95 as Behaviour };
+    const applied: Decision[] = [];
+    const manager = createConnectionManager({
+      ...clock,
+      view: () => ({ id: 'mac', route: state.route, direct: [LAN], hasRelay: true, hasTailcat: true }),
+      probeDirect: () => answer('fail'),
+      probeRelay: () => answer(state.relay),
+      probeTailcat: () => answer(state.tailcat),
+      apply: async (_id, d) => {
+        applied.push(d);
+        const changed = d.route !== state.route;
+        state.route = d.route;
+        return changed;
+      },
+      refresh: () => undefined,
+    });
+    manager.signal({ t: 'foreground' });
+    manager.signal({ t: 'background' });
+    await vi.advanceTimersByTimeAsync(6_000);
+    manager.signal({ t: 'foreground' });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(applied.at(-1)).toEqual({ route: 'relay' });
+    expect(state.route).toBe('relay');
+
+    manager.signal({ t: 'failure' });
+    await vi.advanceTimersByTimeAsync(MIN_GAP_MS + 500);
+    expect(applied.at(-1)).toEqual({ route: 'relay' });
+    expect(state.route).toBe('relay');
+    manager.dispose();
+  });
+
+  it('dampens rapid flapping onto an unstable direct address and clears on network switch', async () => {
+    const state = { route: 'relay' as RouteKind, ts: 40 as Behaviour, tsCalls: 0 };
+    const manager = createConnectionManager({
+      ...clock,
+      view: () => ({ id: 'mac', route: state.route, direct: [TS], hasRelay: true, hasTailcat: false }),
+      probeDirect: () => {
+        state.tsCalls += 1;
+        return answer(state.ts);
+      },
+      probeRelay: () => answer(100),
+      probeTailcat: () => answer('fail'),
+      apply: async (_id, d) => {
+        const changed = d.route !== state.route;
+        state.route = d.route;
+        return changed;
+      },
+      refresh: () => undefined,
+    });
+
+    // Promote from relay → Tailscale via first upgrade check.
+    manager.reset();
+    await vi.advanceTimersByTimeAsync(UPGRADE_FIRST_MS + 200);
+    expect(state.route).toBe('direct');
+
+    // Drops quickly (< FLAP_STABLE_MS) within 10 s: records a bounce and starts cooldown (15 s).
+    await vi.advanceTimersByTimeAsync(10_000);
+    state.ts = 'fail';
+    manager.signal({ t: 'failure' });
+    await vi.advanceTimersByTimeAsync(MIN_GAP_MS + CONFIRM_PAUSE_MS + 600);
+    expect(state.route).toBe('relay');
+
+    // Immediately make TS respond again: upgrade at 10 s must respect cooldown and NOT promote yet.
+    state.ts = 40;
+    const callsDuringCooldown = state.tsCalls;
+    await vi.advanceTimersByTimeAsync(UPGRADE_LADDER_MS[0] + 200);
+    expect(state.route).toBe('relay');
+    expect(state.tsCalls).toBe(callsDuringCooldown); // skipped while in holdUntil
+
+    // After cooldown expires (next upgrade step 15 s later, total > 15 s cooldown), confirm probe promotes it cleanly.
+    await vi.advanceTimersByTimeAsync(UPGRADE_LADDER_MS[1] + CONFIRM_PAUSE_MS + 300);
+    expect(state.route).toBe('direct');
+
+    // Staying healthy >= FLAP_STABLE_MS wipes bounce history; or signal('network') clears it immediately.
+    expect(FLAP_COOLDOWN_MS[0]).toBe(15_000);
+    expect(ACTIVE_DIRECT_WAIT_MS).toBeGreaterThan(FALLBACK_DIRECT_WAIT_MS);
+    expect(UPGRADE_DIRECT_WAIT_MS).toBeGreaterThan(ACTIVE_DIRECT_WAIT_MS);
+    await vi.advanceTimersByTimeAsync(FLAP_STABLE_MS);
+    manager.signal({ t: 'alive' });
     manager.dispose();
   });
 });

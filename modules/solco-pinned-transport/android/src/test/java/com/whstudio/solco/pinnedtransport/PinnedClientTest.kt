@@ -1,5 +1,7 @@
 package com.whstudio.solco.pinnedtransport
 
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -13,6 +15,7 @@ import okhttp3.tls.HeldCertificate
 import okio.ByteString
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -180,5 +183,44 @@ class PinnedClientTest {
     assertTrue(failure.toString(), PinnedClient.isPinMismatch(failure))
     assertEquals("never opened", 1L, recorder.opened.count)
     assertEquals(0, server.requestCount)
+  }
+
+  @Test
+  fun reusesPooledConnectionAcrossRequestsAndEvictsOnReset() {
+    server.enqueue(MockResponse().setBody("one"))
+    server.enqueue(MockResponse().setBody("two"))
+    server.enqueue(MockResponse().setBody("three"))
+
+    assertEquals("one", client.request(url("/1"), "GET", emptyMap(), null, pin, 5_000).body)
+    assertEquals("two", client.request(url("/2"), "GET", emptyMap(), null, pin, 5_000).body)
+    assertEquals(0, server.takeRequest().sequenceNumber)
+    assertEquals("second call must reuse TLS/TCP socket", 1, server.takeRequest().sequenceNumber)
+
+    client.resetConnections()
+    assertEquals("three", client.request(url("/3"), "GET", emptyMap(), null, pin, 5_000).body)
+    assertEquals("after resetConnections, third call must open a fresh socket", 0, server.takeRequest().sequenceNumber)
+  }
+
+  @Test
+  fun bypassesHttpProxyForPrivateAndTailscaleAddresses() {
+    assertTrue(PinnedClient.isDirectBypassHost("100.101.102.103"))
+    assertTrue(PinnedClient.isDirectBypassHost("100.64.0.1"))
+    assertTrue(PinnedClient.isDirectBypassHost(listOf(100, 127, 255, 254).joinToString(".")))
+    assertFalse(PinnedClient.isDirectBypassHost("100.128.0.1"))
+    assertTrue(PinnedClient.isDirectBypassHost("[fd7a:115c:a1e0::1]"))
+    assertTrue(PinnedClient.isDirectBypassHost("192.168.1.80"))
+    assertTrue(PinnedClient.isDirectBypassHost("10.0.0.1"))
+    assertTrue(PinnedClient.isDirectBypassHost("172.20.1.5"))
+    assertTrue(PinnedClient.isDirectBypassHost("127.0.0.1"))
+    assertFalse(PinnedClient.isDirectBypassHost("8.8.8.8"))
+    assertFalse(PinnedClient.isDirectBypassHost("relay.example.com"))
+
+    // Configure an unreachable HTTP proxy on the base client; direct private/Tailscale hosts must bypass it.
+    val proxiedBase = okhttp3.OkHttpClient.Builder()
+      .proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", 1)))
+      .build()
+    val proxiedClient = PinnedClient(proxiedBase)
+    server.enqueue(MockResponse().setBody("direct-ok"))
+    assertEquals("direct-ok", proxiedClient.request(url("/"), "GET", emptyMap(), null, pin, 5_000).body)
   }
 }

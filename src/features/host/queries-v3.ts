@@ -191,9 +191,27 @@ export function useTreeEvents(instance: string | null, onAutomation?: (frame: Au
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Silence detection arms on the first heartbeat of a socket: an older Host sends none and is never judged by it.
     let lastFrame = Date.now();
+    let lastTick = Date.now();
     let armed = false;
+    let closedByWatchdog = false;
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        const now = Date.now();
+        lastFrame = now;
+        lastTick = now;
+      }
+    });
     const watchdog = setInterval(() => {
-      if (!armed || Date.now() - lastFrame <= EVENTS_SILENCE_MS) return;
+      const now = Date.now();
+      const elapsedSinceTick = now - lastTick;
+      lastTick = now;
+      // Timers are suspended while the OS sleeps; grant one fresh heartbeat window on wake-up instead of false-failing.
+      if (elapsedSinceTick > EVENTS_WATCHDOG_MS * 3) {
+        lastFrame = now;
+        return;
+      }
+      if (!armed || now - lastFrame <= EVENTS_SILENCE_MS) return;
+      closedByWatchdog = true;
       armed = false; // a dead path (a network switch leaves the old TCP half-open): leave it now, not when the OS gives up
       signal({ t: 'failure' });
       socket?.close();
@@ -201,7 +219,9 @@ export function useTreeEvents(instance: string | null, onAutomation?: (frame: Au
 
     const connect = () => {
       lastFrame = Date.now();
+      lastTick = Date.now();
       armed = false;
+      closedByWatchdog = false;
       socket = client.openEvents(instance, {
         onMessage(message) {
           lastFrame = Date.now();
@@ -243,7 +263,8 @@ export function useTreeEvents(instance: string | null, onAutomation?: (frame: Au
           setLive(false);
           armed = false;
           if (stopped) return;
-          signal({ t: 'failure' });
+          if (!closedByWatchdog) signal({ t: 'failure' });
+          closedByWatchdog = false;
           attempt.current += 1;
           const delay = Math.min(EVENTS_BACKOFF_BASE_MS * 2 ** (attempt.current - 1), EVENTS_BACKOFF_CAP_MS);
           timer = setTimeout(connect, delay);
@@ -253,6 +274,7 @@ export function useTreeEvents(instance: string | null, onAutomation?: (frame: Au
     connect();
     return () => {
       stopped = true;
+      appSub.remove();
       clearInterval(watchdog);
       if (timer) clearTimeout(timer);
       socket?.close();
