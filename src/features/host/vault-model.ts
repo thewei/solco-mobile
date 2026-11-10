@@ -1,5 +1,5 @@
 // [INPUT]: the Host's Vault view (GET /vault), a `vault` events frame, a failure from a Vault route.
-// [OUTPUT]: vaultPhase(view) (offline | off | locked | ready), refLabel, standingLabel, vaultFailureMessage(error),
+// [OUTPUT]: vaultOfflineView(view, canLaunch), vaultPhase(view) (offline | off | locked | ready), refLabel, standingLabel, vaultFailureMessage(error),
 //           vaultNotice(frame) → show | dismiss, VAULT_NOTIFICATION_PREFIX, REVEAL_HIDE_MS.
 // [POS]: Pure wording behind the phone's Vault page (2026-11-09: approve, browse, show a value). Solco Vault on the Mac owns
 //        every state and both switches; this only words them. A notification carries the project and the reference names
@@ -34,11 +34,26 @@ export function standingLabel(standing: 'new' | 'ask' | 'allowed'): string {
   return standing === 'new' ? 'First use' : standing === 'ask' ? 'Asks every time' : 'Already allowed';
 }
 
+/** The offline page: what it says and whether it can offer "Open on Mac" (the Host can launch it, and it is not known to be missing). */
+export function vaultOfflineView(view: VaultView, canLaunch: boolean): { title: string; text: string; launch: boolean } {
+  if (view.installed === false) {
+    return { title: 'Solco Vault isn’t installed', text: 'Install Solco Vault on your computer, then pull to refresh.', launch: false };
+  }
+  if (canLaunch) return { title: 'Solco Vault isn’t running', text: 'Open it on your computer from here; the vault stays locked until you unlock it there.', launch: true };
+  return { title: 'Solco Vault isn’t running', text: 'Open Solco Vault on your computer, then pull to refresh.', launch: false };
+}
+
 export function vaultFailureMessage(error: unknown): string {
   if (error instanceof HostV3Error) {
     switch (error.code) {
       case 'vault_gone':
         return 'That request is no longer waiting — it was answered on the Mac or timed out.';
+      case 'vault_not_installed':
+        return 'Solco Vault is not installed on the computer.';
+      case 'vault_already_running':
+        return 'Solco Vault is already running — pull to refresh.';
+      case 'vault_launch_failed':
+        return 'The computer could not open Solco Vault. Open it there.';
       case 'vault_offline':
         return 'Solco Vault is not running on the computer.';
       case 'vault_phone_off':

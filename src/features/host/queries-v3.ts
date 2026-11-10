@@ -481,6 +481,18 @@ export function useVaultAnswer() {
   });
 }
 
+/** Open the Vault app on the Mac; the view is re-read whatever happened (the Mac's truth: it may already have been running). */
+export function useVaultLaunch() {
+  const { client } = useHostV3();
+  const queryClient = useQueryClient();
+  return useMutation<void, Error, void>({
+    mutationFn: () => (client ? client.vaultLaunch() : Promise.reject(new Error('Not connected'))),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['v3', 'vault'] });
+    },
+  });
+}
+
 /** One automation in full (needs `capabilities.automationsManage`); refetched on open, on pull and with every `automation` frame. */
 export function useAutomationDetail(name: string, enabled: boolean) {
   const { client } = useHostV3();

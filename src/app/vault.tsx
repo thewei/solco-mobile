@@ -21,8 +21,8 @@ import { Screen } from '@/components/screen';
 import { Card } from '@/components/section';
 import { ListSkeleton } from '@/components/skeletons';
 import type { VaultApproval, VaultItem } from '@/contracts/host-v3';
-import { useHostVault, useVaultAnswer, useVaultItems } from '@/features/host/queries-v3';
-import { refLabel, REVEAL_HIDE_MS, standingLabel, vaultFailureMessage, vaultPhase } from '@/features/host/vault-model';
+import { useBootstrapV3, useHostVault, useVaultAnswer, useVaultItems, useVaultLaunch } from '@/features/host/queries-v3';
+import { refLabel, REVEAL_HIDE_MS, standingLabel, vaultFailureMessage, vaultOfflineView, vaultPhase } from '@/features/host/vault-model';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { IconChevronRight, IconKey, IconLock } from '@/theme/glyphs';
 import { colors, spacing, type as typeScale } from '@/theme/tokens';
@@ -146,6 +146,8 @@ export default function VaultScreen() {
   const phase = view ? vaultPhase(view) : undefined;
   const items = useVaultItems(phase === 'ready');
   const answer = useVaultAnswer();
+  const launch = useVaultLaunch();
+  const bootstrap = useBootstrapV3();
   const [open, setOpen] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
@@ -164,7 +166,17 @@ export default function VaultScreen() {
   } else if (!view) {
     body = <EmptyState top icon={IconLock} title="Can’t read the vault" text={vaultFailureMessage(vault.error)} action="Try again" onAction={refresh} />;
   } else if (phase === 'offline') {
-    body = <EmptyState top icon={IconLock} title="Solco Vault isn’t running" text="Open Solco Vault on your computer, then pull to refresh." />;
+    const offline = vaultOfflineView(view, bootstrap.data?.capabilities.vaultLaunch === true);
+    body = (
+      <EmptyState
+        top
+        icon={IconLock}
+        title={offline.title}
+        text={launch.isError ? vaultFailureMessage(launch.error) : offline.text}
+        action={offline.launch ? (launch.isPending ? 'Opening…' : 'Open on Mac') : undefined}
+        onAction={offline.launch && !launch.isPending ? () => launch.mutate() : undefined}
+      />
+    );
   } else if (phase === 'off') {
     body = <EmptyState top icon={IconLock} title="Phone access is off" text="In Solco Vault on your computer, open Settings and turn on “Answer approvals and browse from your phone”." />;
   } else if (phase === 'locked') {

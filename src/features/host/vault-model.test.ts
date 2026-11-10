@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { HostV3Error } from '@/lib/host-client-v3';
 
-import { refLabel, standingLabel, vaultFailureMessage, vaultNotice, vaultPhase, VAULT_NOTIFICATION_PREFIX } from './vault-model';
+import { refLabel, standingLabel, vaultFailureMessage, vaultNotice, vaultOfflineView, vaultPhase, VAULT_NOTIFICATION_PREFIX } from './vault-model';
 
 describe('vault model', () => {
   it('names the page state from the view', () => {
@@ -12,11 +12,26 @@ describe('vault model', () => {
     expect(vaultPhase({ online: true, access: true, state: 'unlocked', approvals: [] })).toBe('ready');
   });
 
+  it('offers "Open on Mac" only where the Host can launch it and it is not known to be missing', () => {
+    const base = { online: false, access: false, approvals: [] };
+    expect(vaultOfflineView({ ...base, installed: true }, true)).toMatchObject({ launch: true });
+    expect(vaultOfflineView(base, true)).toMatchObject({ launch: true }); // unknown never hides the way in
+    expect(vaultOfflineView({ ...base, installed: false }, true)).toMatchObject({ launch: false, title: 'Solco Vault isn’t installed' });
+    expect(vaultOfflineView({ ...base, installed: true }, false)).toMatchObject({ launch: false });
+  });
+
   it('words references and standings', () => {
     expect(refLabel('vault://agent/prod/pg#password')).toBe('agent/prod/pg · password');
     expect(refLabel('vault://env-item')).toBe('env-item');
     expect(standingLabel('new')).toBe('First use');
     expect(standingLabel('allowed')).toBe('Already allowed');
+  });
+
+  it('words the launch refusals', () => {
+    const e = (code: string, status: number) => new HostV3Error('http', 'x', { status, code });
+    expect(vaultFailureMessage(e('vault_not_installed', 404))).toMatch(/not installed/);
+    expect(vaultFailureMessage(e('vault_already_running', 409))).toMatch(/already running/);
+    expect(vaultFailureMessage(e('vault_launch_failed', 502))).toMatch(/could not open/);
   });
 
   it('turns a Vault refusal into a sentence', () => {

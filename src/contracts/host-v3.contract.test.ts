@@ -500,6 +500,12 @@ describe('v3 golden files', () => {
     expect(view.approvals[0]?.refs.map((r) => r.standing)).toEqual(['new', 'new']);
     expect(exact(vaultViewSchema, await load('vault-phone-off.json'))).toEqual({ online: true, access: false, approvals: [] });
     expect(exact(vaultViewSchema, await load('vault-offline.json'))).toEqual({ online: false, access: false, approvals: [] });
+    expect(exact(bootstrapV3Schema, await load('bootstrap-vault-launch.json')).capabilities.vaultLaunch).toBe(true);
+    expect(exact(vaultViewSchema, await load('vault-offline-installed.json'))).toEqual({ online: false, installed: true, access: false, approvals: [] });
+    expect(exact(vaultViewSchema, await load('vault-offline-not-installed.json'))).toEqual({ online: false, installed: false, access: false, approvals: [] });
+    expect(exact(chatAckSchema, await load('vault-launch-ack.json'))).toEqual({ ok: true });
+    expect(exact(errorBodyV3Schema, await load('error-vault-not-installed.json')).error.code).toBe('vault_not_installed');
+    expect(exact(errorBodyV3Schema, await load('error-vault-already-running.json')).error.code).toBe('vault_already_running');
     expect(exact(vaultItemsSchema, await load('vault-items.json')).items[0]).toEqual({ path: 'agent/prod/pg', kind: 'login', fields: ['username', 'password'] });
     expect(exact(vaultAnswerRequestSchema, await load('vault-answer-request.json'))).toEqual({ allow: true });
     expect(exact(chatAckSchema, await load('vault-ack.json'))).toEqual({ ok: true });

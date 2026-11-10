@@ -546,6 +546,8 @@ export interface HostClientV3 {
   vaultItems(): Promise<VaultItem[]>;
   /** Allow once (`true`) or deny one waiting approval; 410 `vault_gone` once it was answered or timed out. There is no "always" here. */
   vaultAnswer(id: number, allow: boolean): Promise<void>;
+  /** Open the Vault app on the Mac (needs `capabilities.vaultLaunch`; 404 `vault_not_installed`, 409 `vault_already_running`, 502 `vault_launch_failed`). Opens it only: nothing is unlocked. */
+  vaultLaunch(): Promise<void>;
   /** One value in plain text, on request (403 `vault_reveal_off` unless the Mac's owner allowed it; 422 `vault_note` for a secure note). */
   vaultReveal(ref: string): Promise<string>;
   /**
@@ -974,6 +976,7 @@ export function createHostClientV3(transport: PinnedTransport | null, connection
     vault: () => get('/vault', vaultViewSchema, 'vault'),
     vaultItems: async () => (await get('/vault/items', vaultItemsSchema, 'vault items')).items,
     vaultAnswer: (id, allow) => post(`/vault/approvals/${q(String(id))}/answer`, JSON.stringify(vaultAnswerRequestSchema.parse({ allow })), 'vault'),
+    vaultLaunch: () => post('/vault/launch', null, 'vault'),
     vaultReveal: async (ref) =>
       (await slowPostJson('/vault/reveal', JSON.stringify(vaultRevealRequestSchema.parse({ ref })), vaultRevealSchema, 'vault')).value,
     feedback: (thread, query) => {
