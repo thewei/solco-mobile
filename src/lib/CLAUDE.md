@@ -45,3 +45,8 @@ Rule: transport utilities expose typed Host contracts; no direct Herdr socket/CL
 
 [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 - `expo-push-config.ts`（2026-11-05）：只读取 Expo SDK 暴露的公开 EAS Project UUID；不能从 APK/源码加载 FCM 服务账号私钥。`host-client-v3.ts` 增加 ScopeView 的 system push 状态与 ScopeManage 的 register/refresh/disable/test，走已有安全 transport（lan 指纹锁定、relay HTTPS、P2P），旧 Host 无能力时 UI 不展示。
+
+自根 AGENTS.md「Web / PWA local integration」原样迁入（2026-11-11）：
+
+- WebSocket credentials travel as the subprotocol pair `['solco.bearer', token]` (browsers cannot set the Authorization header on WS). Do not reintroduce header-based WS auth.
+- The device credential (token + pinned fingerprint) lives only in SecureStore through `src/lib/host-connection-v3.ts`. Pairing needs the native pinned transport (`modules/solco-pinned-transport`, Android first); iOS and Web have none, so LAN/Tailscale direct connections never fall back to an unpinned fetch; a relay host is one the user registered explicitly at pairing — an explicit new path, not a fallback. Tokens never enter Zustand or logs.

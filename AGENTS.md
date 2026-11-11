@@ -23,23 +23,11 @@ Before developing Solco Mobile, read:
 
 ## Product boundary
 
-- **Solco Mobile is a client of the Solco Mac Host.**
-- **Herdr remains behind the Mac Host runtime boundary.** Do not expose Herdr protocol types or socket/CLI details as mobile domain APIs.
 - Mobile Workspace/Project/Tab/Pane selection is client-local. It must not move the Mac user's navigation unless a future explicit `Show on Mac` action is invoked.
 - Agent semantic operations are primary. Terminal is an advanced surface, not the default mobile interaction model.
 - Business API contracts are independent of LAN, Tailscale, Relay, or SSH transport.
 
 ## Technology ownership
-
-Prefer mature owners before custom code:
-
-1. Expo SDK APIs / Expo Router.
-2. Tamagui packaged components and tokens.
-3. Gorhom Bottom Sheet for mature cross-platform sheet/modal behavior on the Xcode-compatible SDK 54 baseline.
-4. React Native platform APIs.
-5. Proven compatible libraries already selected by the architecture.
-6. A local Expo Module for app-specific Swift/Kotlin only when no mature owner exists.
-7. Hand-written gesture/modal/navigation infrastructure only as a last resort.
 
 Baseline:
 
@@ -52,12 +40,9 @@ Baseline:
 
 ## Web / PWA local integration
 
-- `scripts/serve-web.mjs` is infrastructure only: serve `dist/`, proxy `/api/*` to the Mac Host, pass through WS upgrades. No business or auth logic there — contract and credential semantics live in `src/contracts/` and the Mac Host.
-- `.prox.yaml` owns the local domain (`solco.dev.local`, hosts transport), the 8090 port, and the `web`/`export` tasks. Port changes move in lockstep with serve-web's `PORT` and require `prox scan → generate → reload`.
-- The Host wire contract is pinned twice: Zod schemas in `src/contracts/host-v3.ts` and the golden fixtures in `src/contracts/__fixtures__/v3/` copied verbatim from the solco repo's `internal/remotehost/testdata/api-v3` (`pnpm sync:fixtures`). Never edit fixtures by hand; regenerate from the Go Host and keep `pnpm test` green in both repos in the same change.
-- WebSocket credentials travel as the subprotocol pair `['solco.bearer', token]` (browsers cannot set the Authorization header on WS). Do not reintroduce header-based WS auth.
-- The device credential (token + pinned fingerprint) lives only in SecureStore through `src/lib/host-connection-v3.ts`. Pairing needs the native pinned transport (`modules/solco-pinned-transport`, Android first); iOS and Web have none, so LAN/Tailscale direct connections never fall back to an unpinned fetch; a relay host is one the user registered explicitly at pairing — an explicit new path, not a fallback. Tokens never enter Zustand or logs.
-- Runbook-level operation (prox commands, troubleshooting, the `.test` DNS lesson) lives in `docs/web-pwa-local-domain.md` — follow it instead of improvising DNS or proxy changes.
+Before touching `scripts/serve-web.mjs`, `.prox.yaml`, the Host wire fixtures or WebSocket credentials, read `scripts/CLAUDE.md`, `src/contracts/CLAUDE.md` and `src/lib/CLAUDE.md` (the rules were moved there word for word); the runbook is `docs/web-pwa-local-domain.md`. Never reintroduce header-based WS auth, never edit fixtures by hand.
+
+- Tokens never enter Zustand or logs; the device credential (token + pinned fingerprint) lives only in SecureStore through `src/lib/host-connection-v3.ts`. LAN/Tailscale direct connections never fall back to an unpinned fetch.
 
 ## Checks
 
@@ -71,7 +56,7 @@ pnpm doctor
 pnpm export:web
 ```
 
-Android is the first implementation/validation platform. For Android-facing slices, verify a local Development Build or Gradle debug assembly whenever the Android SDK/JDK toolchain is available. iOS remains a supported secondary target on Xcode 16.1 and requires its own Development Build gate before iOS-specific work is called complete. Never claim a native build passed when the local SDK/toolchain cannot satisfy Expo's minimum requirements.
+Android is the first implementation/validation platform. For Android-facing slices, verify a local Development Build or Gradle debug assembly whenever the Android SDK/JDK toolchain is available. iOS remains a supported secondary target on Xcode 16.1 and requires its own Development Build gate before iOS-specific work is called complete.
 
 ## Git safety
 

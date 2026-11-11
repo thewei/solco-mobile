@@ -1,3 +1,5 @@
+@AGENTS.md
+
 # Solco Mobile
 
 React Native mobile client for Solco. Expo SDK 54 + React Native 0.81 + Expo Router + Tamagui 2 + Gorhom Bottom Sheet.
