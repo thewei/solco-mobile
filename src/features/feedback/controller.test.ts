@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { FeedbackSnapshot } from '@/contracts/host-v3';
 import { HostV3Error } from '@/lib/host-client-v3';
 
-import { createFeedbackController, feedbackFailureText } from './controller';
+import { createFeedbackController, feedbackFailureText, isUnreachable, OFFLINE_MARK } from './controller';
 
 const snapshot: FeedbackSnapshot = { online: true, threads: [], waiting: 0, selected: '' };
 
@@ -117,6 +117,18 @@ describe('feedback controller', () => {
     expect(feedbackFailureText(new HostV3Error('http', 'x', { status: 503, code: 'feedback_offline' }))).toContain('not running on the Mac');
     expect(feedbackFailureText(new Error('boom'))).toBe('boom');
     expect(feedbackFailureText('weird')).toBe('Something went wrong.');
+  });
+  it('marks a dead route so the page queues the answer, and never a refusal the Host stated', async () => {
+    const { ops, controller } = make();
+    ops.answer.mockRejectedValueOnce(new HostV3Error('transport', 'Network request failed'));
+    await expect(controller.call('feedback.Answer', ['a_1', { q1: { selected: ['x'] } }, []])).rejects.toThrow(/^offline: /);
+    ops.answer.mockRejectedValueOnce(new HostV3Error('http', 'no Mac', { status: 502, code: 'relay_offline' }));
+    await expect(controller.call('feedback.Answer', ['a_1', { q1: { selected: ['x'] } }, []])).rejects.toThrow(/^offline: /);
+    ops.answer.mockRejectedValueOnce(new HostV3Error('http', 'conflict', { status: 409, code: 'feedback_final' }));
+    await expect(controller.call('feedback.Answer', ['a_1', { q1: { selected: ['x'] } }, []])).rejects.not.toThrow(/^offline: /);
+    expect(isUnreachable(new HostV3Error('pin', 'other machine'))).toBe(false);
+    expect(isUnreachable(new HostV3Error('unauthorized', 'revoked', { status: 401 }))).toBe(false);
+    expect(feedbackFailureText(new HostV3Error('transport', 'x'))).toBe(`${OFFLINE_MARK}Can't reach your Mac right now.`);
   });
   it('serves the saved copy as offline when the Mac cannot be reached, and a stated refusal as itself', async () => {
     const { ops } = make();

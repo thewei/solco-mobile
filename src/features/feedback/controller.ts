@@ -9,6 +9,7 @@
 // Invariants: no IO of its own (operations are injected); the landing is handed out once, with the first snapshot that
 //             actually arrives; a failed write changes nothing but the rejection the page shows.
 import { remember, replay, type FeedbackCache, type FeedbackCaps } from '@/features/feedback/cache';
+import { HostV3Error, RELAY_OFFLINE_CODE } from '@/lib/host-client-v3';
 import { feedbackContextRefSchema, type FeedbackAnswer, type FeedbackAnswerRequest, type FeedbackPick, type FeedbackSnapshot, type FeedbackThumbnails } from '@/contracts/host-v3';
 
 export interface FeedbackOps {
@@ -51,8 +52,20 @@ export interface FeedbackPageView extends FeedbackSnapshot {
   stale?: number;
 }
 
+/**
+ * The prefix the page recognises (and strips for display) as "the Mac could not be reached": its Send then queues the
+ * answer instead of failing. Only a dead route counts, never a refusal the Host stated.
+ */
+export const OFFLINE_MARK = 'offline: ';
+
+/** The route is dead (no answer, or the relay has no Mac behind the code): the Host said nothing. */
+export function isUnreachable(error: unknown): boolean {
+  return error instanceof HostV3Error && (error.kind === 'transport' || error.code === RELAY_OFFLINE_CODE);
+}
+
 /** The sentence the page shows for a refused write or a failed read. */
 export function feedbackFailureText(error: unknown): string {
+  if (isUnreachable(error)) return `${OFFLINE_MARK}Can't reach your Mac right now.`;
   const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
   switch (code) {
     case 'feedback_final':

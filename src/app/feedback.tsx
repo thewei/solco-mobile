@@ -3,14 +3,14 @@
 // [OUTPUT]: Feedback — a stack screen (Settings → Agents → Feedback, the Chats banner, or a tap on an Agent-question
 //           notification) that is the desktop's own Feedback page: Agents' questions grouped into threads per project and
 //           Agent, the answer form last in a thread's timeline.
-// [POS]: Third client of the desktop Feedback inbox (2026-11-09 design). The Mac's broker owns every thread and Ask; this
+// [POS]: Third client of the desktop Feedback inbox (2026-11-09 design). The WebView stays up once shown (a dead route never unmounts it). The Mac's broker owns every thread and Ask; this
 //        screen embeds the shared page (the same bundle as Chat, `route: 'feedback'`) and `features/feedback/controller`
 //        answers its `feedback.*` calls from the Host. No Mac path and no conversation reaches the phone: "Open project"
 //        is a Mac action and is not drawn.
 // [PROTOCOL]: 变更时更新此头部，然后检查 ../CLAUDE.md
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -57,6 +57,13 @@ export default function FeedbackScreen() {
   const landingKey = params.thread ? `${params.thread}:${params.ask ?? ''}` : '';
   const landing = useMemo(() => (params.thread ? { thread: params.thread, ask: params.ask ?? '' } : undefined), [params.thread, params.ask]);
   const ready = readyFor === landingKey;
+  // The landing a live read already delivered: a controller rebuilt by a network switch must not deliver it again, or the
+  // page would jump back to the thread a notification once named.
+  const landingDelivered = useRef('');
+  // The Mac whose page has been up. Once it is, a dead route (a new client, a bootstrap retry, a failed read) never takes
+  // the WebView down: it holds what the user is typing, and the page shows its own "can't reach your Mac" banner.
+  const [pageFor, setPageFor] = useState<string | null>(null);
+  const lastController = useRef<ReturnType<typeof createFeedbackController> | null>(null);
 
   const controller = useMemo(() => {
     if (!client) return null;
@@ -90,26 +97,46 @@ export default function FeedbackScreen() {
           : undefined,
       },
       activeScheme,
-      landing,
+      landingDelivered.current === landingKey ? undefined : landing,
       activeId ? { load: async () => saved ?? loadFeedbackCache(activeId), save: (copy) => void saveFeedbackCache(activeId, copy), caps: { manage: manageable, context: pickable } } : undefined,
     );
     // `saved` only seeds the first read of the file; the controller keeps its own copy after that.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, queryClient, landing, manageable, pickable, activeId]);
+  if (controller) lastController.current = controller;
+
+  const refused = !!bootstrap.data && !served;
+  const keepPage = pageFor === activeId && !refused;
+  const pageController = controller ?? (keepPage ? lastController.current : null);
+  const pageUp = !!controller && (!!bootstrap.data || offline) && !refused;
+  useEffect(() => {
+    if (activeId && pageUp && pageFor !== activeId) setPageFor(activeId);
+  }, [activeId, pageUp, pageFor]);
 
   let body: React.ReactNode;
-  if (bootstrap.data && !served) {
+  if (refused) {
     body = <EmptyState icon={IconInbox} title="No Feedback on this Mac" text="Update Solco on the computer to receive Agent questions here." action="Back" onAction={() => router.back()} />;
-  } else if (!bootstrap.data && bootstrap.isError && saved === null) {
+  } else if (!keepPage && !bootstrap.data && bootstrap.isError && saved === null) {
     // Nothing saved to show and the Mac does not answer: say so, with a way to retry, rather than an endless skeleton.
     body = <EmptyState icon={IconInbox} title="Can't reach your Mac" text="Feedback needs the Mac. Check that it is on and reachable, then try again." action="Try again" onAction={() => void bootstrap.refetch()} />;
-  } else if (!controller || (!bootstrap.data && !offline)) {
+  } else if (!pageController || (!keepPage && !bootstrap.data && !offline)) {
     body = <ListSkeleton />;
   } else {
     body = (
       <View key={landingKey} style={{ flex: 1 }}>
         <Fade style={StyleSheet.absoluteFill}>
-          <ChatPageView route="feedback" state={null} conversationId="feedback" onCall={controller.call} onReady={() => setReadyFor(landingKey)} />
+          <ChatPageView
+            route="feedback"
+            state={null}
+            conversationId="feedback"
+            onCall={(method, args) =>
+              pageController.call(method, args).then((value) => {
+                if (method === 'feedback.Snapshot' && (value as { focus?: unknown } | null)?.focus) landingDelivered.current = landingKey;
+                return value;
+              })
+            }
+            onReady={() => setReadyFor(landingKey)}
+          />
         </Fade>
         {!ready ? (
           <Fade style={StyleSheet.absoluteFill}>
