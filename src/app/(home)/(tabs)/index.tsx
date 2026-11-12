@@ -24,6 +24,7 @@ import { Screen } from '@/components/screen';
 import { SearchField } from '@/components/search-field';
 import { ListSkeleton } from '@/components/skeletons';
 import { GlyphBadge, ThreadRow } from '@/components/thread-row';
+import { useFeedbackQueued } from '@/features/feedback/outbox-bridge';
 import { describeConnectFailure } from '@/features/host/connect-failure';
 import { blocksScreen, useFailureGrace } from '@/features/host/failure-grace';
 import { agoLabel } from '@/features/host/host-card-model';
@@ -67,6 +68,8 @@ export default function ChatsScreen() {
   const overview = usePersonalAgentOverview(caps?.personalAgent === true);
   // The one Feedback line of Chats: only while an Agent's question waits for an answer (zero resident space otherwise).
   const feedbackWaiting = useHostFeedback(caps?.feedback === true).data?.waiting ?? 0;
+  // Answers pressed Send on while the Mac was unreachable, still on this phone: one line until they are delivered.
+  const answersQueued = useFeedbackQueued();
 
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
@@ -172,6 +175,9 @@ export default function ChatsScreen() {
         refreshControl={pullRefresh(refreshing, refresh)}>
         {feedbackWaiting > 0 && !blocked ? (
           <Banner icon={IconInbox} text={feedbackWaiting === 1 ? 'An Agent is waiting for your reply.' : `${feedbackWaiting} Agent questions are waiting for you.`} action="Answer" onAction={() => router.push('/feedback')} />
+        ) : null}
+        {answersQueued > 0 ? (
+          <Banner icon={IconInbox} text={answersQueued === 1 ? 'An answer is waiting to be sent to your Mac.' : `${answersQueued} answers are waiting to be sent to your Mac.`} action="View" onAction={() => router.push('/feedback')} />
         ) : null}
         {blocked ? <Banner text={`Can’t reach ${hostName}. Showing the last list from ${agoLabel(tree.dataUpdatedAt, now)}.`} action="Retry" onAction={retry} /> : null}
         {total === 0 ? (

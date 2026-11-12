@@ -100,6 +100,8 @@ export function createFeedbackOutbox(io: FeedbackOutboxIO) {
       });
       return flushing;
     },
+    /** How many refusals wait to be reported (a peek: the Feedback page's read is what takes them). */
+    unsentCount: () => unsent.length,
     /** The refusals since the last call (each reported once). */
     takeUnsent(): UnsentAnswer[] {
       const out = unsent;
