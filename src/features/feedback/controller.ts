@@ -9,6 +9,7 @@
 // Invariants: no IO of its own (operations are injected); the landing is handed out once, with the first snapshot that
 //             actually arrives; a failed write changes nothing but the rejection the page shows.
 import { remember, replay, type FeedbackCache, type FeedbackCaps } from '@/features/feedback/cache';
+import type { FeedbackOutbox } from '@/features/feedback/outbox';
 import { HostV3Error, RELAY_OFFLINE_CODE } from '@/lib/host-client-v3';
 import { feedbackContextRefSchema, type FeedbackAnswer, type FeedbackAnswerRequest, type FeedbackPick, type FeedbackSnapshot, type FeedbackThumbnails } from '@/contracts/host-v3';
 
@@ -41,6 +42,12 @@ export interface FeedbackLanding {
   ask: string;
 }
 
+/**
+ * The prefix of the error a Send gets when the Mac could not be reached and the phone kept the answer instead: the page
+ * keeps the form frozen (its `queued` list names the Ask) rather than reporting a failure.
+ */
+export const QUEUED_MARK = 'queued: ';
+
 /** What the Feedback page reads: the Host's snapshot plus its theme, the landing and what this client cannot do. */
 export interface FeedbackPageView extends FeedbackSnapshot {
   theme: 'light' | 'dark';
@@ -50,6 +57,10 @@ export interface FeedbackPageView extends FeedbackSnapshot {
   canPick: boolean;
   /** Unix ms of the saved copy this read comes from: the Host could not be reached. Absent = live. */
   stale?: number;
+  /** The Asks whose answer waits on this phone for the Mac (ids and times; the page freezes those forms). Absent = none. */
+  queued?: { ask: string; at: number }[];
+  /** Answers the Host refused since the last read (the Ask closed or gone): each is reported once. */
+  unsent?: { ask: string; reason: string }[];
 }
 
 /**
@@ -83,7 +94,7 @@ export function feedbackFailureText(error: unknown): string {
 /** A copy is written at most this often while reads keep succeeding. */
 const SAVE_EVERY_MS = 4_000;
 
-export function createFeedbackController(ops: FeedbackOps, scheme: () => 'light' | 'dark', landing?: FeedbackLanding, saved?: FeedbackStore) {
+export function createFeedbackController(ops: FeedbackOps, scheme: () => 'light' | 'dark', landing?: FeedbackLanding, saved?: FeedbackStore, outbox?: FeedbackOutbox) {
   let pending = landing;
   const now = saved?.now ?? Date.now;
   let copy: FeedbackCache | null = null;
@@ -117,6 +128,14 @@ export function createFeedbackController(ops: FeedbackOps, scheme: () => 'light'
             const query = pending ? '' : typeof args[1] === 'string' ? args[1].trim() : '';
             const { snapshot, stale } = await read(selected, query);
             const view: FeedbackPageView = { ...snapshot, theme: scheme(), canOpenGit: false, canManage: !!ops.manage, canPick: !!ops.pick };
+            if (outbox) {
+              await outbox.ready;
+              if (outbox.size() > 0) view.queued = outbox.list().map((q) => ({ ask: q.askId, at: q.at }));
+              const refused = outbox.takeUnsent();
+              if (refused.length > 0) view.unsent = refused.map((u) => ({ ask: u.askId, reason: u.reason }));
+              // A live read proves the Mac answers: what waits for it goes now (the root bridge also tries on its own).
+              if (!stale && outbox.size() > 0) void outbox.flush();
+            }
             if (stale) {
               view.stale = stale;
               return view; // the landing stays pending until a live read can honour it
@@ -137,12 +156,27 @@ export function createFeedbackController(ops: FeedbackOps, scheme: () => 'light'
               if (refs.some((r) => !r.success)) throw new Error('Bad request.');
               request.context = refs.flatMap((r) => (r.success ? [r.data] : []));
             }
-            await ops.answer(askId, request);
+            try {
+              await ops.answer(askId, request);
+            } catch (error) {
+              // No route to the Mac: keep the answer here and let the page know, instead of losing what was typed.
+              if (outbox && isUnreachable(error)) {
+                outbox.enqueue(askId, request);
+                throw new Error(`${QUEUED_MARK}Saved on this phone. It goes out when your Mac is reachable.`);
+              }
+              throw error;
+            }
             return null;
           }
           case 'feedback.End': {
             if (typeof args[0] !== 'string') throw new Error('Bad request.');
             await ops.end(args[0]);
+            outbox?.cancel(args[0]);
+            return null;
+          }
+          case 'feedback.CancelQueued': {
+            if (typeof args[0] !== 'string') throw new Error('Bad request.');
+            outbox?.cancel(args[0]);
             return null;
           }
           case 'feedback.PickContext': {

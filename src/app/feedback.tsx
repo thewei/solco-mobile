@@ -22,6 +22,7 @@ import { Screen } from '@/components/screen';
 import { ListSkeleton } from '@/components/skeletons';
 import type { FeedbackCache } from '@/features/feedback/cache';
 import { createFeedbackController } from '@/features/feedback/controller';
+import { feedbackOutbox } from '@/features/feedback/outbox-bridge';
 import { useBootstrapV3 } from '@/features/host/queries-v3';
 import { loadFeedbackCache, saveFeedbackCache } from '@/lib/feedback-cache-storage';
 import { useHostV3 } from '@/lib/host-v3-provider';
@@ -99,6 +100,7 @@ export default function FeedbackScreen() {
       activeScheme,
       landingDelivered.current === landingKey ? undefined : landing,
       activeId ? { load: async () => saved ?? loadFeedbackCache(activeId), save: (copy) => void saveFeedbackCache(activeId, copy), caps: { manage: manageable, context: pickable } } : undefined,
+      activeId ? feedbackOutbox(activeId) : undefined,
     );
     // `saved` only seeds the first read of the file; the controller keeps its own copy after that.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { FeedbackSnapshot } from '@/contracts/host-v3';
 import { HostV3Error } from '@/lib/host-client-v3';
 
-import { createFeedbackController, feedbackFailureText, isUnreachable, OFFLINE_MARK } from './controller';
+import { createFeedbackController, feedbackFailureText, isUnreachable, OFFLINE_MARK, QUEUED_MARK } from './controller';
+import { createFeedbackOutbox } from './outbox';
 
 const snapshot: FeedbackSnapshot = { online: true, threads: [], waiting: 0, selected: '' };
 
@@ -153,5 +154,36 @@ describe('feedback controller', () => {
     const controller = createFeedbackController(ops, () => 'dark', undefined, store);
     ops.snapshot.mockRejectedValueOnce(new Error('Network request failed'));
     await expect(controller.call('feedback.Snapshot', [''])).rejects.toThrow('Network request failed');
+  });
+
+  it('queues an answer when the Mac cannot be reached, shows it as queued, and sends it on a live read', async () => {
+    const { ops } = make();
+    const send = vi.fn(async (_askId: string, _request: unknown) => {});
+    const outbox = createFeedbackOutbox({ load: async () => [], save: () => {}, send: send as never });
+    const controller = createFeedbackController(ops, () => 'dark', undefined, undefined, outbox);
+    ops.answer.mockRejectedValueOnce(new HostV3Error('transport', 'down'));
+    const answers = { q1: { selected: ['x'] } };
+    await expect(controller.call('feedback.Answer', ['a_1', answers])).rejects.toThrow(QUEUED_MARK);
+    expect(outbox.list().map((q) => q.askId)).toEqual(['a_1']);
+    ops.snapshot.mockRejectedValueOnce(new HostV3Error('transport', 'down'));
+    // a read that fails changes nothing about the queue; a live one carries it and flushes
+    await expect(controller.call('feedback.Snapshot', [''])).rejects.toThrow();
+    const view = (await controller.call('feedback.Snapshot', [''])) as { queued?: { ask: string }[] };
+    expect(view.queued?.map((q) => q.ask)).toEqual(['a_1']);
+    await outbox.flush();
+    expect(send).toHaveBeenCalledWith('a_1', { answers });
+    expect(((await controller.call('feedback.Snapshot', [''])) as { queued?: unknown }).queued).toBeUndefined();
+  });
+
+  it('does not queue a refusal, and CancelQueued takes the answer back', async () => {
+    const { ops } = make();
+    const outbox = createFeedbackOutbox({ load: async () => [], save: () => {}, send: async () => {} });
+    const controller = createFeedbackController(ops, () => 'dark', undefined, undefined, outbox);
+    ops.answer.mockRejectedValueOnce(new HostV3Error('http', 'closed', { status: 409, code: 'feedback_final' }));
+    await expect(controller.call('feedback.Answer', ['a_1', { q1: { selected: [] } }])).rejects.toThrow();
+    expect(outbox.size()).toBe(0);
+    outbox.enqueue('a_2', { answers: {} });
+    await controller.call('feedback.CancelQueued', ['a_2']);
+    expect(outbox.size()).toBe(0);
   });
 });
