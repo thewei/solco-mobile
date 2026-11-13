@@ -3,14 +3,15 @@
 // [OUTPUT]: GestureEngine — turns touches into Mac pointer actions on a GestureSink (move / button /
 //           scroll / zoom / cursor / haptic). No React, no timers: the caller feeds `update` and `tick`.
 // [POS]: The phone's gesture state machine for Remote Desktop, in two modes.
-//        direct   — the finger *is* the pointer: tap = click, double tap = double click, long press = right
-//                   click, one-finger drag = left drag — except while zoomed in, where a one-finger drag moves
-//                   the picture like a photo viewer (the engine hands over its release velocity for a fling;
-//                   Mac drags are then the trackpad mode's hold, or zoom back out).
+//        direct   — the finger *is* the pointer, and it works like a phone (2026-11-13): tap = click, double tap =
+//                   double click, one-finger swipe = scroll (natural direction, keeps gliding after a flick),
+//                   long press then drag = left drag (selects text, moves a window), long press then lift = right
+//                   click — except while zoomed in, where a one-finger swipe moves the picture like a photo viewer
+//                   (the engine hands over its release velocity for a fling; scroll is then the two-finger drag).
 //        trackpad — the finger moves a virtual cursor (with acceleration): tap = click at the cursor,
 //                   double tap = double click, long press = hold the left button (drag lock), move while
 //                   held drags, lift releases.
-//        both     — two-finger drag scrolls, pinch zooms/pans the view, two-finger tap = right click (held back
+//        both     — two-finger drag scrolls (and glides), pinch zooms/pans the view, two-finger tap = right click (held back
 //                   for one double-tap window; a second two-finger tap then toggles zoom 1× ⇄ in at the
 //                   fingers instead), three fingers abort (any held button is released) and, lifted after a
 //                   clear swipe, become a macOS gesture (up Mission Control, down App Exposé, left/right
@@ -69,10 +70,17 @@ export const GESTURE = {
   followMargin: 0.12,
   trackpadGain: 1.6,
   scrollGain: 1.15,
+  /** A flick glides on when the finger was still moving this recently and at least this fast (Mac points per ms). */
+  momentumLiftMs: 80,
+  momentumMinSpeed: 0.08,
+  momentumMaxSpeed: 8,
+  /** Glide speed left per ms (exponential: about 0.96 per frame) and the speed below which it stops. */
+  momentumDecay: 0.9975,
+  momentumStop: 0.02,
 } as const;
 
 type Phase = 'idle' | 'one' | 'two' | 'cooldown';
-type OneMode = 'pending' | 'drag' | 'hold' | 'right' | 'cursor' | 'ignore' | 'panview';
+type OneMode = 'pending' | 'armed' | 'scroll' | 'drag' | 'hold' | 'right' | 'cursor' | 'ignore' | 'panview';
 type TwoKind = 'pending' | 'scroll' | 'pinch';
 
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -94,6 +102,9 @@ export class GestureEngine {
   private fling: Pt | null = null;
   private pendingRight: { t: number; p: Pt | null; c: Pt } | null = null; // a two-finger tap waiting out the double-tap window
   private three: { c0: Pt; cLast: Pt } | null = null;
+  private sv: Pt = { x: 0, y: 0 }; // Mac points/ms, smoothed, of a finger scroll
+  private mv: Pt | null = null; // the glide after a flick lifted
+  private mvT = 0;
 
   // two fingers
   private twoKind: TwoKind = 'pending';
@@ -102,6 +113,8 @@ export class GestureEngine {
   private cLast: Pt = { x: 0, y: 0 };
   private dLast = 0;
   private twoT = 0;
+  private twoLastT = 0;
+  private lastScrollT = 0; // when the last scroll event was fed (one or two fingers)
   private remX = 0;
   private remY = 0;
 
@@ -125,6 +138,25 @@ export class GestureEngine {
     return f;
   }
 
+  /** True while a flick is still gliding (the caller feeds `step`). */
+  get momentum(): boolean {
+    return this.mv !== null;
+  }
+
+  /** One frame of the glide: scrolls by the speed left over the time since the last frame, then slows. */
+  step(now: number): void {
+    const v = this.mv;
+    if (!v) return;
+    const dt = Math.min(50, Math.max(1, now - this.mvT));
+    this.mvT = now;
+    this.remX += v.x * dt;
+    this.remY += v.y * dt;
+    this.emitScroll();
+    const f = Math.pow(GESTURE.momentumDecay, dt);
+    this.mv = { x: v.x * f, y: v.y * f };
+    if (Math.hypot(this.mv.x, this.mv.y) < GESTURE.momentumStop) this.mv = null;
+  }
+
   /** True while a button is held down on the Mac by this engine. */
   get holding(): boolean {
     return this.pressed;
@@ -132,6 +164,7 @@ export class GestureEngine {
 
   update(touches: readonly Pt[], now: number): void {
     const [a, b, c3] = touches;
+    if (touches.length > 0) this.mv = null; // a finger on a gliding page stops it
     if (this.three && touches.length < 3) this.finishThree();
     if (touches.length >= 3) {
       const c = { x: (a!.x + b!.x + c3!.x) / 3, y: (a!.y + b!.y + c3!.y) / 3 };
@@ -158,7 +191,7 @@ export class GestureEngine {
       if (this.pressed || this.oneMode === 'right' || this.oneMode === 'cursor' || this.oneMode === 'drag') return; // a gesture already owns the finger
       return this.beginTwo(a, b, now);
     }
-    if (this.phase === 'two') this.moveTwo(a, b);
+    if (this.phase === 'two') this.moveTwo(a, b, now);
   }
 
   /** Drive long-press; call every ~50 ms while any finger is down. */
@@ -167,16 +200,13 @@ export class GestureEngine {
     if (this.phase !== 'one' || this.oneMode !== 'pending') return;
     if (now - this.startT < GESTURE.longPressMs) return;
     if (this.env.mode() === 'direct') {
-      const p = toNormalized(this.start, this.env.view(), this.env.content(), this.env.viewport());
-      if (!p) {
+      // Armed, like a phone's long press: lifting now is a right click, moving on drags with the left button.
+      if (!toNormalized(this.start, this.env.view(), this.env.content(), this.env.viewport())) {
         this.oneMode = 'ignore';
         return;
       }
-      this.sink.move(p);
-      this.sink.button('right', true, p, 1);
-      this.sink.button('right', false, p, 1);
-      this.sink.haptic('right');
-      this.oneMode = 'right';
+      this.sink.haptic('press');
+      this.oneMode = 'armed';
     } else {
       this.sink.button('left', true, this.cursorPos, 1);
       this.pressed = true;
@@ -190,6 +220,7 @@ export class GestureEngine {
   reset(): void {
     this.pendingRight = null;
     this.three = null;
+    this.mv = null;
     this.releaseHeld();
     this.phase = 'idle';
     this.oneMode = 'pending';
@@ -215,6 +246,9 @@ export class GestureEngine {
     this.lastT = now;
     this.panV = { x: 0, y: 0 };
     this.fling = null;
+    this.sv = { x: 0, y: 0 };
+    this.remX = 0;
+    this.remY = 0;
     if (this.env.mode() === 'direct' && !toNormalized(p, this.env.view(), this.env.content(), this.env.viewport())) this.oneMode = 'ignore';
   }
 
@@ -228,7 +262,14 @@ export class GestureEngine {
     this.lastT = now;
     if (this.oneMode === 'ignore' || this.oneMode === 'right') return;
 
-    if (this.oneMode === 'pending') {
+    if (this.oneMode === 'armed') {
+      if (dist(p, this.start) <= GESTURE.slop) return;
+      const p0 = toNormalizedClamped(this.start, view, content, viewport);
+      this.sink.move(p0);
+      this.sink.button('left', true, p0, 1);
+      this.pressed = true;
+      this.oneMode = 'drag';
+    } else if (this.oneMode === 'pending') {
       if (dist(p, this.start) <= GESTURE.slop) return;
       this.lastTap = null;
       if (direct && viewport.zoom > GESTURE.panZoom) {
@@ -238,14 +279,17 @@ export class GestureEngine {
         return;
       }
       if (direct) {
-        const p0 = toNormalizedClamped(this.start, view, content, viewport);
-        this.sink.move(p0);
-        this.sink.button('left', true, p0, 1);
-        this.pressed = true;
-        this.oneMode = 'drag';
-      } else {
-        this.oneMode = 'cursor';
+        // A swipe scrolls what is under the finger: the Mac pointer goes there first (the wheel has no position).
+        this.sink.move(toNormalizedClamped(this.start, view, content, viewport));
+        this.oneMode = 'scroll';
+        return; // no jump: the slop distance is not scrolled
       }
+      this.oneMode = 'cursor';
+    }
+
+    if (this.oneMode === 'scroll') {
+      this.scrollBy(dx, dy, dt, now);
+      return;
     }
 
     if (this.oneMode === 'panview') {
@@ -290,6 +334,19 @@ export class GestureEngine {
       this.pressed = false;
       return;
     }
+    if (this.oneMode === 'scroll') {
+      this.startGlide(now);
+      return;
+    }
+    if (this.oneMode === 'armed') {
+      const p = toNormalized(this.start, this.env.view(), this.env.content(), this.env.viewport());
+      if (!p) return;
+      this.sink.move(p);
+      this.sink.button('right', true, p, 1);
+      this.sink.button('right', false, p, 1);
+      this.sink.haptic('right');
+      return;
+    }
     if (this.oneMode === 'panview') {
       // A finger that rested before lifting does not fling.
       if (now - this.lastT < 80 && Math.hypot(this.panV.x, this.panV.y) > 0.15) this.fling = this.panV;
@@ -317,12 +374,14 @@ export class GestureEngine {
     this.c0 = this.cLast = centroid(a, b);
     this.d0 = this.dLast = dist(a, b);
     this.twoT = now;
+    this.twoLastT = now;
+    this.sv = { x: 0, y: 0 };
     this.remX = 0;
     this.remY = 0;
     this.lastTap = null;
   }
 
-  private moveTwo(a: Pt, b: Pt) {
+  private moveTwo(a: Pt, b: Pt, now: number) {
     const c = centroid(a, b);
     const d = dist(a, b);
     if (this.twoKind === 'pending') {
@@ -342,23 +401,48 @@ export class GestureEngine {
     if (this.twoKind === 'pinch') {
       if (this.dLast > 0) this.sink.zoom(c, d / this.dLast, { x: c.x - this.cLast.x, y: c.y - this.cLast.y });
     } else {
-      const k = this.env.pointsPerPixel() * GESTURE.scrollGain;
-      // Natural direction: the picture follows the fingers, so fingers up = the Mac scrolls down.
-      this.remX += -(c.x - this.cLast.x) * k;
-      this.remY += -(c.y - this.cLast.y) * k;
-      const ix = Math.trunc(this.remX);
-      const iy = Math.trunc(this.remY);
-      if (ix !== 0 || iy !== 0) {
-        this.remX -= ix;
-        this.remY -= iy;
-        this.sink.scroll(ix, iy);
-      }
+      this.scrollBy(c.x - this.cLast.x, c.y - this.cLast.y, Math.max(1, now - this.twoLastT), now);
     }
     this.cLast = c;
     this.dLast = d;
+    this.twoLastT = now;
+  }
+
+  /** Finger travel (px) → Mac scroll points, keeping the sub-point remainder and the speed for a glide. */
+  private scrollBy(dx: number, dy: number, dt: number, now: number) {
+    const k = this.env.pointsPerPixel() * GESTURE.scrollGain;
+    // Natural direction: the picture follows the fingers, so fingers up = the Mac scrolls down.
+    const mx = -dx * k;
+    const my = -dy * k;
+    this.remX += mx;
+    this.remY += my;
+    const sm = 0.5; // smooth the speed over the last few events
+    this.sv = { x: this.sv.x * (1 - sm) + (mx / dt) * sm, y: this.sv.y * (1 - sm) + (my / dt) * sm };
+    this.lastScrollT = now;
+    this.emitScroll();
+  }
+
+  private emitScroll() {
+    const ix = Math.trunc(this.remX);
+    const iy = Math.trunc(this.remY);
+    if (ix !== 0 || iy !== 0) {
+      this.remX -= ix;
+      this.remY -= iy;
+      this.sink.scroll(ix, iy);
+    }
+  }
+
+  /** A scroll finger lifted: a flick that was still moving glides on, one that rested does not. */
+  private startGlide(now: number) {
+    const speed = Math.hypot(this.sv.x, this.sv.y);
+    if (now - this.lastScrollT > GESTURE.momentumLiftMs || speed < GESTURE.momentumMinSpeed) return;
+    const cap = Math.min(1, GESTURE.momentumMaxSpeed / speed);
+    this.mv = { x: this.sv.x * cap, y: this.sv.y * cap };
+    this.mvT = now;
   }
 
   private finishTwo(now: number) {
+    if (this.twoKind === 'scroll') this.startGlide(now);
     if (this.twoKind !== 'pending' || now - this.twoT > GESTURE.twoTapMs) return;
     // Two-finger tap = right click: under the fingers (direct) or at the cursor (trackpad) — but only
     // after the double-tap window, because a second tap right behind it means "zoom", not "menu".

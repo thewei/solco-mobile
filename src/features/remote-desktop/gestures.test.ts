@@ -75,12 +75,22 @@ describe('direct mode, zoomed in', () => {
     expect(g.takeFling()).toBeNull();
   });
 
-  it('at zoom 1 a drag is still a Mac drag', () => {
+  it('at zoom 1 a swipe scrolls instead (a Mac drag needs a long press first)', () => {
     const { g, take } = rig('direct', 1);
     g.update([at(500, 250)], 0);
     g.update([at(560, 250)], 16);
     g.update([], 40);
-    expect(take()[1]).toBe('left down x1 0.50,0.50');
+    expect(take().some((l) => l.startsWith('left'))).toBe(false);
+  });
+
+  it('a long press, then a drag, still works while zoomed in', () => {
+    const { g, take } = rig('direct', 2);
+    g.update([at(500, 250)], 0);
+    g.tick(GESTURE.longPressMs + 1);
+    g.update([at(560, 250)], 520);
+    expect(take().some((l) => l.startsWith('left down'))).toBe(true);
+    g.update([], 560);
+    expect(g.holding).toBe(false);
   });
 });
 
@@ -112,25 +122,80 @@ describe('direct mode', () => {
     expect(take()[1]).toBe('left down x1 0.50,0.50');
   });
 
-  it('long press is a right click, and lifting afterwards does nothing more', () => {
+  it('a one-finger swipe scrolls naturally under the finger and never presses a button', () => {
+    const { g, take } = rig();
+    g.update([at(500, 250)], 0);
+    g.update([at(500, 235)], 16); // past the slop: decides to scroll, the slop itself is not scrolled
+    expect(take()).toEqual(['move 0.50,0.50']); // the Mac pointer goes under the finger so the wheel hits what it touches
+    g.update([at(500, 200)], 32);
+    g.update([at(500, 150)], 48);
+    const lines = take();
+    const total = lines.reduce((sum, l) => sum + (l.startsWith('scroll') ? Number(l.split(',')[1]) : 0), 0);
+    expect(lines.every((l) => l.startsWith('scroll'))).toBe(true);
+    expect(total).toBeGreaterThanOrEqual(97); // 85 px * 1.15 = 97.75, less the remainder kept for the next move; fingers up = the Mac scrolls down
+    expect(total).toBeLessThanOrEqual(98);
+  });
+
+  it('a flick keeps gliding after the finger lifts and slows to a stop; a finger that rested does not', () => {
+    const { g, take } = rig();
+    g.update([at(500, 400)], 0);
+    g.update([at(500, 360)], 16);
+    g.update([at(500, 300)], 32);
+    g.update([at(500, 230)], 48);
+    take();
+    g.update([], 56);
+    expect(g.momentum).toBe(true);
+    let now = 56;
+    let total = 0;
+    let steps = 0;
+    while (g.momentum && steps < 2000) {
+      now += 16;
+      g.step(now);
+      steps++;
+    }
+    for (const l of take()) total += Number(l.split(',')[1]);
+    expect(total).toBeGreaterThan(100);
+    expect(g.momentum).toBe(false);
+    expect(steps).toBeLessThan(2000);
+
+    g.update([at(500, 400)], 5000);
+    g.update([at(500, 360)], 5016);
+    g.update([at(500, 300)], 5032);
+    g.update([], 5400); // rested before lifting
+    expect(g.momentum).toBe(false);
+  });
+
+  it('a finger landing on a gliding page stops it', () => {
+    const { g } = rig();
+    g.update([at(500, 400)], 0);
+    g.update([at(500, 360)], 16);
+    g.update([at(500, 300)], 32);
+    g.update([at(500, 230)], 48);
+    g.update([], 56);
+    expect(g.momentum).toBe(true);
+    g.update([at(500, 250)], 70);
+    expect(g.momentum).toBe(false);
+  });
+
+  it('a long press arms a selection with a tick of the finger; nothing is pressed yet', () => {
     const { g, take } = rig();
     g.update([at(250, 125)], 0);
     g.tick(GESTURE.longPressMs - 1);
     expect(take()).toEqual([]);
     g.tick(GESTURE.longPressMs + 1);
-    expect(take()).toEqual(['move 0.25,0.25', 'right down x1 0.25,0.25', 'right up x1 0.25,0.25', 'haptic right']);
-    g.update([], 800);
-    expect(take()).toEqual([]);
+    expect(take()).toEqual(['haptic press']);
   });
 
-  it('a drag presses at the start, follows the finger, and releases where it ends', () => {
+  it('long press, then drag: presses at the start, follows the finger, releases where it ends', () => {
     const { g, take } = rig();
     g.update([at(100, 100)], 0);
-    g.update([at(104, 100)], 10); // inside the slop
+    g.tick(GESTURE.longPressMs + 1);
+    take();
+    g.update([at(104, 100)], 500); // inside the slop: still armed
     expect(take()).toEqual([]);
-    g.update([at(300, 100)], 30);
-    g.update([at(600, 300)], 60);
-    g.update([], 90);
+    g.update([at(300, 100)], 520);
+    g.update([at(600, 300)], 540);
+    g.update([], 560);
     expect(take()).toEqual([
       'move 0.10,0.20',
       'left down x1 0.10,0.20',
@@ -140,10 +205,22 @@ describe('direct mode', () => {
     ]);
   });
 
-  it('a drag that leaves the picture sticks to the edge', () => {
+  it('long press, then lift without moving: a right click under the finger', () => {
+    const { g, take } = rig();
+    g.update([at(250, 125)], 0);
+    g.tick(GESTURE.longPressMs + 1);
+    take();
+    g.update([], 800);
+    expect(take()).toEqual(['move 0.25,0.25', 'right down x1 0.25,0.25', 'right up x1 0.25,0.25', 'haptic right']);
+    g.update([], 900);
+    expect(take()).toEqual([]);
+  });
+
+  it('a selection drag that leaves the picture sticks to the edge', () => {
     const { g, take } = rig();
     g.update([at(900, 100)], 0);
-    g.update([at(1200, 100)], 20);
+    g.tick(GESTURE.longPressMs + 1);
+    g.update([at(1200, 100)], 520);
     expect(take().at(-1)).toBe('move 1.00,0.20');
   });
 
@@ -270,7 +347,8 @@ describe('two and three fingers', () => {
   it('a second finger during a drag is ignored; three fingers release a held drag', () => {
     const { g, take } = rig();
     g.update([at(100, 100)], 0);
-    g.update([at(300, 100)], 20);
+    g.tick(GESTURE.longPressMs + 1);
+    g.update([at(300, 100)], 520);
     take();
     g.update([at(300, 100), at(600, 100)], 30);
     expect(take()).toEqual([]);

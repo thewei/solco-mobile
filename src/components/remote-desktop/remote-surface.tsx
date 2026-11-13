@@ -24,6 +24,8 @@ import { RdVideo } from '@/lib/rd-native';
 import { colors } from '@/theme/tokens';
 
 const TICK_MS = 50;
+/** A flicked scroll glides in frames of this length until it slows to a stop. */
+const GLIDE_MS = 16;
 /** The screen needs the zoom only for its reset chip, so reports are throttled (and flushed when the fingers lift). */
 const REPORT_MS = 120;
 const FALLBACK_CONTENT: Size = { w: 16, h: 9 };
@@ -217,6 +219,21 @@ export function RemoteSurface({
     return () => clearInterval(id);
   }, [engine]);
 
+  // A flicked scroll keeps gliding after the finger lifts: frames run only while the engine says it is moving.
+  const glide = useRef<ReturnType<typeof setInterval> | null>(null);
+  const stopGlide = () => {
+    if (glide.current) clearInterval(glide.current);
+    glide.current = null;
+  };
+  const startGlide = () => {
+    if (glide.current) return;
+    glide.current = setInterval(() => {
+      engine.step(Date.now());
+      if (!engine.momentum) stopGlide();
+    }, GLIDE_MS);
+  };
+  useEffect(() => stopGlide, []);
+
   // A mode switch or leaving the screen must not leave a button held on the Mac.
   useEffect(() => {
     engine.reset();
@@ -280,6 +297,7 @@ export function RemoteSurface({
 
   const touches = (e: GestureResponderEvent) => {
     engine.update(e.nativeEvent.touches.map((t) => ({ x: t.locationX, y: t.locationY })), Date.now());
+    if (engine.momentum) startGlide();
     const cur = vp.current;
     const echoed = echo.current;
     if (e.nativeEvent.touches.length === 0) {
