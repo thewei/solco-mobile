@@ -69,14 +69,15 @@ export const GESTURE = {
   /** Trackpad mode, zoomed: the picture follows the cursor once it is this close to the view's edge (share of the short side). */
   followMargin: 0.12,
   trackpadGain: 1.6,
-  scrollGain: 1.15,
+  /** The page follows the finger one for one (2026-11-13: 1.15 felt too fast). */
+  scrollGain: 1,
   /** A flick glides on when the finger was still moving this recently and at least this fast (Mac points per ms). */
   momentumLiftMs: 80,
-  momentumMinSpeed: 0.08,
-  momentumMaxSpeed: 8,
-  /** Glide speed left per ms (exponential: about 0.96 per frame) and the speed below which it stops. */
-  momentumDecay: 0.9975,
-  momentumStop: 0.02,
+  momentumMinSpeed: 0.3,
+  momentumMaxSpeed: 3,
+  /** Glide speed left per ms (exponential: about 0.92 per frame, so a flick glides about 0.2 s of its speed) and the speed below which it stops. */
+  momentumDecay: 0.995,
+  momentumStop: 0.03,
 } as const;
 
 type Phase = 'idle' | 'one' | 'two' | 'cooldown';

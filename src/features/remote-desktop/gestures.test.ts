@@ -132,8 +132,7 @@ describe('direct mode', () => {
     const lines = take();
     const total = lines.reduce((sum, l) => sum + (l.startsWith('scroll') ? Number(l.split(',')[1]) : 0), 0);
     expect(lines.every((l) => l.startsWith('scroll'))).toBe(true);
-    expect(total).toBeGreaterThanOrEqual(97); // 85 px * 1.15 = 97.75, less the remainder kept for the next move; fingers up = the Mac scrolls down
-    expect(total).toBeLessThanOrEqual(98);
+    expect(total).toBe(85); // the page follows the finger one for one; fingers up = the Mac scrolls down
   });
 
   it('a flick keeps gliding after the finger lifts and slows to a stop; a finger that rested does not', () => {
@@ -155,6 +154,7 @@ describe('direct mode', () => {
     }
     for (const l of take()) total += Number(l.split(',')[1]);
     expect(total).toBeGreaterThan(100);
+    expect(total).toBeLessThan(900); // a flick glides a short way, not across the page
     expect(g.momentum).toBe(false);
     expect(steps).toBeLessThan(2000);
 
@@ -288,8 +288,7 @@ describe('two and three fingers', () => {
     g.update([at(400, 250), at(500, 250)], 40);
     g.update([at(400, 200), at(500, 200)], 60);
     const total = take().reduce((sum, l) => sum + Number(l.split(',')[1]), 0);
-    expect(total).toBeGreaterThanOrEqual(91); // 80 px * 1.15 = 92, minus <1 point of remainder kept for the next move
-    expect(total).toBeLessThanOrEqual(92);
+    expect(total).toBe(80); // 80 px of finger travel after the baseline, one for one
   });
 
   it('pinch reports zoom factors and the centroid pan', () => {
