@@ -76,6 +76,15 @@ function Pill({ children, shrink = false }: { children: React.ReactNode; shrink?
   );
 }
 
+/** Most steps of the app's own zoom the Mac stacks on one window (it refuses more). */
+const MAX_ZOOM_STEPS = 5;
+function ZoomButton({ text, label, disabled, onPress }: { text: string; label: string; disabled: boolean; onPress: () => void }) {
+  return (
+    <Tap role="button" accessibilityLabel={label} disabled={disabled} onPress={disabled ? undefined : onPress} height={32} minWidth={40} paddingHorizontal="$2" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={colors.accentSoft} opacity={disabled ? 0.4 : 1}>
+      <Text color={colors.text} fontSize={13} fontWeight="650">{text}</Text>
+    </Tap>
+  );
+}
 function RoundButton({ as, label, onPress, active = false }: { as: Glyph; label: string; onPress: () => void; active?: boolean }) {
   return (
     <Tap key={fillKey(active)} role="button" accessibilityLabel={label} onPress={onPress} width={40} height={40} borderRadius={20} alignItems="center" justifyContent="center" backgroundColor={active ? colors.accentSoft : 'transparent'}>
@@ -187,6 +196,10 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
   const fitLeft = useGraceLeft(snap.reconnecting && snap.state?.fitted ? snap.reconnecting.since : null);
   const canFit = windowMode && full && !snap.fit.blocked;
   const clamped = windowMode ? snap.state?.clamped : undefined;
+  // The app's own text zoom (the Mac presses its Zoom In): offered on the hint of a window that was clamped wide, and kept visible while on so it can be taken back.
+  const zoomSteps = snap.state?.zoom ?? 0;
+  const canZoom = windowMode && full && win != null && snap.zoomUnavailable !== win.id && (clamped != null || zoomSteps > 0);
+  const showHint = (clamped != null && snap.fit.wanted) || (canZoom && zoomSteps > 0);
   useEffect(() => {
     if (locked) wake(); // the lock banner lives in the menus: bring them up when the Mac locks
   }, [locked, wake]);
@@ -367,10 +380,18 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
               </Pill>
             </XStack>
           </View>
-          {clamped && snap.fit.wanted ? (
-            <View style={{ position: 'absolute', top: insets.top + 64, left: 10, right: 10, alignItems: 'center' }} pointerEvents="none">
-              <Pill>
-                <Text color={colors.textMuted} fontSize={12} paddingHorizontal="$2">{`${win?.app ?? 'This app'} cannot get narrower than ${Math.round(clamped.minW)} pt — shown at ${Math.round(clamped.scale * 100)}%`}</Text>
+          {showHint ? (
+            <View style={{ position: 'absolute', top: insets.top + 64, left: 10, right: 10, alignItems: 'center' }} pointerEvents={canZoom ? 'box-none' : 'none'}>
+              <Pill shrink>
+                <Text color={colors.textMuted} fontSize={12} paddingHorizontal="$2" flexShrink={1} numberOfLines={2}>
+                  {clamped && snap.fit.wanted ? `${win?.app ?? 'This app'} cannot get narrower than ${Math.round(clamped.minW)} pt — shown at ${Math.round(clamped.scale * 100)}%` : `Text size +${zoomSteps}`}
+                </Text>
+                {canZoom ? (
+                  <>
+                    <ZoomButton label="Smaller text" text="A−" disabled={zoomSteps <= 0} onPress={() => (session.zoom('out'), wake())} />
+                    <ZoomButton label="Larger text" text="A+" disabled={zoomSteps >= MAX_ZOOM_STEPS} onPress={() => (session.zoom('in'), wake())} />
+                  </>
+                ) : null}
               </Pill>
             </View>
           ) : null}

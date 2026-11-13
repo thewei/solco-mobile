@@ -132,6 +132,10 @@ export function createSender(emit: (out: Outgoing) => void, displayId?: () => st
     windowMenuInvoke(path: number[]) {
       control({ type: 'window.menu.invoke', path });
     },
+    /** Press the shown app's own Zoom In / Zoom Out once, so its text is drawn larger or smaller (full control only). */
+    windowZoom(dir: 'in' | 'out') {
+      control({ type: 'window.zoom', dir });
+    },
     appOpen(bundleId: string) {
       if (bundleId) control({ type: 'app.open', bundleId: bundleId.slice(0, RD_LIMITS.maxBundleIdLength) });
     },
