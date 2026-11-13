@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { rdAnswerSchema, type RdViewport } from '@/contracts/host-v3';
-import { FIT_DEBOUNCE_MS, FIT_GRACE_MS, RdSession, type PeerEvents, type RdPeer } from './session';
+import { FIT_DEBOUNCE_MS, FIT_GRACE_MS, FIT_OFF_WAIT_MS, RdSession, type PeerEvents, type RdPeer } from './session';
 
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, '..', '..', 'contracts', '__fixtures__', 'v3', name), 'utf8');
 const frame = (name: string) => fixture(`remote-desktop-ctl-${name}.json`);
@@ -192,5 +192,34 @@ describe('window fit', () => {
     expect(next.sent().find((m) => m.type === 'target.select')).toMatchObject({ id: '4210' });
     next.events.onControlText(fittedState); // the Mac kept it fitted through the grace
     expect(next.fits()).toEqual([{ type: 'window.fit', viewport: portrait }]);
+  });
+});
+
+describe('Original then Fit in quick succession', () => {
+  it('holds Fit back until the Mac says the window is back, then fits once and stays Fit', async () => {
+    const r = await rig();
+    r.session.setViewport(portrait);
+    r.mac(windowState);
+    r.mac(fittedState);
+    r.peer.control.length = 0;
+    r.session.setFit(false);
+    r.session.setFit(true); // before the Mac has answered
+    expect(r.peer.fits()).toEqual([{ type: 'window.fit.off' }]); // not "fit" yet: the Mac would take it for already fitted
+    r.mac(frame('window-restored'));
+    r.mac(windowState); // the window is back (fitted: false)
+    expect(r.peer.fits()).toEqual([{ type: 'window.fit.off' }, { type: 'window.fit', viewport: portrait }]);
+    expect(r.session.getSnapshot().fit.wanted).toBe(true); // our own restore is not the person at the Mac putting it back
+  });
+
+  it('a lost answer does not hold Fit back for ever', async () => {
+    const r = await rig();
+    r.session.setViewport(portrait);
+    r.mac(windowState);
+    r.mac(fittedState);
+    r.peer.control.length = 0;
+    r.session.setFit(false);
+    r.session.setFit(true);
+    await vi.advanceTimersByTimeAsync(FIT_OFF_WAIT_MS + 10);
+    expect(r.peer.fits()).toEqual([{ type: 'window.fit.off' }, { type: 'window.fit', viewport: portrait }]);
   });
 });

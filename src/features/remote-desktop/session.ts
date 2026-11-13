@@ -105,6 +105,8 @@ export interface RdSnapshot {
 export const FIT_GRACE_MS = 120_000;
 /** A rotation re-fits once the phone has settled; a burst of layout changes is one fit. */
 export const FIT_DEBOUNCE_MS = 300;
+/** How long Fit waits for the Mac to say a window it was asked to give back is back. */
+export const FIT_OFF_WAIT_MS = 3_000;
 
 export const PING_MS = 2_000;
 export const DEGRADED_MS = 5_000;
@@ -144,6 +146,8 @@ export class RdSession {
   /** The window + viewport the Mac was last asked to fit (not asked twice for the same). */
   private fitSent: string | null = null;
   private fitBlockedFor: string | null = null;
+  /** A `window.fit.off` is out and the Mac has not said the window is back yet: a fit sent now would be taken for "already fitted". */
+  private fitOffAwait: ReturnType<typeof setTimeout> | null = null;
   /** The window whose menu bar was asked for (not asked twice for the same window). */
   private menuAsked: string | null = null;
   private iconAsked = new Set<string>();
@@ -183,6 +187,8 @@ export class RdSession {
     this.resume = { mode: opts.mode, tier: opts.tier, displayId: opts.displayId, idle: opts.idle };
     this.wantWindow = null;
     this.fitSent = this.fitBlockedFor = null;
+    if (this.fitOffAwait) clearTimeout(this.fitOffAwait);
+    this.fitOffAwait = null;
     this.menuAsked = null;
     this.iconAsked.clear();
     this.thumbAsked.clear();
@@ -319,15 +325,25 @@ export class RdSession {
       return;
     }
     if (this.snap.fit.wanted) {
-      if (!this.viewport || this.fitBlockedFor === win.id) return;
+      if (!this.viewport || this.fitBlockedFor === win.id || this.fitOffAwait) return; // Fit again goes out once the window is back
       const key = `${win.id}|${JSON.stringify(this.viewport)}`;
       if (this.fitSent === key) return;
       this.fitSent = key;
       this.send.windowFit(this.viewport);
     } else {
       this.fitSent = null;
-      if (state?.fitted) this.send.windowFitOff();
+      if (state?.fitted && !this.fitOffAwait) {
+        this.send.windowFitOff();
+        this.fitOffAwait = setTimeout(() => this.endFitOffAwait(), FIT_OFF_WAIT_MS); // a lost answer must not hold Fit back for ever
+      }
     }
+  }
+
+  private endFitOffAwait(): void {
+    if (!this.fitOffAwait) return;
+    clearTimeout(this.fitOffAwait);
+    this.fitOffAwait = null;
+    this.reconcileFit();
   }
 
   /** Read the shown app's menu bar again (opening the Menu sheet shows the last one at once and refreshes it). */
@@ -467,6 +483,11 @@ export class RdSession {
         const ownerRestored = this.fitSent !== null && prev?.fitted === true && state.fitted !== true && state.window?.id === prev.window?.id && state.target === 'window';
         if (ownerRestored) this.fitSent = null;
         this.set({ state, mode: state.mode, ...(ownerRestored ? { fit: { ...this.snap.fit, wanted: false } } : null), ...(state.target === 'window' || state.target === undefined || state.target === 'display' ? { windows: { ...w, opening: null, openFailed: null, gone: null } } : null) });
+        if (state.fitted !== true && this.fitOffAwait) {
+          // the Mac gave the window back (or it never was fitted): Fit may go out again
+          clearTimeout(this.fitOffAwait);
+          this.fitOffAwait = null;
+        }
         this.reconcileFit();
         this.reconcileMenu();
         break;
@@ -512,8 +533,10 @@ export class RdSession {
         break;
       case 'error':
         if (m.code === 'menu_unavailable') {
-          if (this.snap.menu.windowId) this.set({ menu: { ...this.snap.menu, unavailable: true } }); // no notice: the button just is not there
+          // an answer about a window we have moved on from says nothing about this one
+          if (this.snap.menu.windowId && (m.windowId === undefined || m.windowId === this.snap.menu.windowId)) this.set({ menu: { ...this.snap.menu, unavailable: true } }); // no notice: the button just is not there
         } else if (m.code === 'menu_item_unavailable') {
+          if (m.windowId !== undefined && m.windowId !== this.snap.menu.windowId) break;
           this.set({ notice: 'That menu item is not available right now.' });
           this.loadMenu(); // the menu changed under the list: show the current one
         } else if (m.code === 'fit_unavailable') {
@@ -684,6 +707,8 @@ export class RdSession {
     this.resume = null;
     this.wantWindow = null;
     this.fitSent = this.fitBlockedFor = null;
+    if (this.fitOffAwait) clearTimeout(this.fitOffAwait);
+    this.fitOffAwait = null;
     if (this.viewportTimer) clearTimeout(this.viewportTimer);
     this.viewportTimer = null;
     this.controlOpen = this.pointerOpen = false;

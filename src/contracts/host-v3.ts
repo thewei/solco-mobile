@@ -2010,6 +2010,8 @@ export const rdMacMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('error'),
     code: z.enum([...RD_REFUSALS, 'view_only', 'not_connected', 'session_ended', 'capture_failed', 'unlock_unavailable', 'unlock_failed', 'privacy_unavailable', 'window_not_found', 'window_offscreen', 'app_not_found', 'app_open_failed', 'windows_unavailable', 'fit_unavailable', 'menu_unavailable', 'menu_item_unavailable']),
     message: z.string().optional(),
+    /** Set on the menu errors: the window they are about (the phone may have moved on). */
+    windowId: z.string().optional(),
   }),
   z.object({ type: z.literal('pong'), t: z.number() }),
   rdStatsSchema,

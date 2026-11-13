@@ -91,6 +91,15 @@ describe('app menu', () => {
     expect(r.session.getSnapshot().notice).toBeNull();
   });
 
+  it('a menu error about another window is not this window\'s', async () => {
+    const r = await rig();
+    r.mac(windowState);
+    r.mac(JSON.stringify({ type: 'error', code: 'menu_unavailable', windowId: '9999' }));
+    expect(r.session.getSnapshot().menu.unavailable).toBe(false);
+    r.mac(JSON.stringify({ type: 'error', code: 'menu_unavailable', windowId: '4210' }));
+    expect(r.session.getSnapshot().menu.unavailable).toBe(true);
+  });
+
   it('a refused item says so and reads the menu again', async () => {
     const r = await rig();
     r.mac(windowState);
