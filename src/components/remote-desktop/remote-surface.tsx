@@ -18,7 +18,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { Text } from 'tamagui';
 
 import { GestureEngine, type GestureMode, type Swipe3 } from '@/features/remote-desktop/gestures';
-import { containRect, IDENTITY_VIEWPORT, settleViewport, toNormalized, zoomAt, type Size, type Viewport } from '@/features/remote-desktop/geometry';
+import { containRect, fillHeightViewport, heightFill, IDENTITY_VIEWPORT, panBounds, settleViewport, SHORT_FILL, toNormalized, zoomAt, type Size, type Viewport } from '@/features/remote-desktop/geometry';
 import type { RdSnapshot, RdSession } from '@/features/remote-desktop/session';
 import { RdVideo } from '@/lib/rd-native';
 import { colors } from '@/theme/tokens';
@@ -41,6 +41,8 @@ export function RemoteSurface({
   gestureMode,
   viewport,
   onViewport,
+  fill = 'width',
+  onShort,
   onTouchBegan,
   onBackdropTap,
   onSwipe3,
@@ -50,6 +52,10 @@ export function RemoteSurface({
   gestureMode: GestureMode;
   viewport: Viewport;
   onViewport: (next: Viewport) => void;
+  /** Window mode: how the picture meets the view — whole width (bars above and below when it is short) or the full height from its left edge. */
+  fill?: 'width' | 'height';
+  /** Tells the screen whether a window's picture is short in this view (fills less of the height than SHORT_FILL). */
+  onShort?: (short: boolean) => void;
   /** First finger down — the screen hides its toolbars. */
   onTouchBegan: () => void;
   /** A tap on the black bars around the picture — the screen toggles its menus. */
@@ -134,13 +140,11 @@ export function RemoteSurface({
   }
   function toggleZoom(focal: { x: number; y: number }) {
     const cur = vp.current;
-    animateTo(cur.zoom > 1.2 ? IDENTITY_VIEWPORT : zoomAt(cur, live.current.view, focal, DOUBLE_TAP_ZOOM / cur.zoom));
+    animateTo(cur.zoom > 1.2 ? IDENTITY_VIEWPORT : zoomAt(cur, live.current.view, focal, DOUBLE_TAP_ZOOM / cur.zoom, undefined, false, live.current.content));
   }
   function startFling(v: { x: number; y: number }) {
-    const { view: vw } = live.current;
-    const z = vp.current.zoom;
-    const maxX = (vw.w * (z - 1)) / 2;
-    const maxY = (vw.h * (z - 1)) / 2;
+    const { view: vw, content: cs } = live.current;
+    const { x: maxX, y: maxY } = panBounds(vp.current.zoom, vw, cs);
     flinging.current = true;
     const settled = (finished?: boolean) => {
       'worklet';
@@ -173,7 +177,7 @@ export function RemoteSurface({
           move: (p) => live.current.control && session.send.pointerMove(p),
           button: (b, down, p, count) => live.current.control && session.send.pointerButton(p, b, down, count),
           scroll: (dx, dy) => live.current.control && session.send.pointerScroll(dx, dy),
-          zoom: (focal, factor, pan, liveFingers = true) => applyViewport(zoomAt(vp.current, live.current.view, focal, factor, pan, liveFingers)),
+          zoom: (focal, factor, pan, liveFingers = true) => applyViewport(zoomAt(vp.current, live.current.view, focal, factor, pan, liveFingers, live.current.content)),
           zoomToggle: (focal) => toggleZoom(focal),
           swipe3: (dir) => swipe.current(dir),
           cursor: () => placeCursor(),
@@ -192,6 +196,21 @@ export function RemoteSurface({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- applyViewport only touches refs and shared values
   }, [viewport]);
+
+  // A window whose picture is short in this view can be shown by its full height instead; the pan then runs along the width.
+  const short = snap.state?.target === 'window' && view.h > 0 && heightFill(view, content) < SHORT_FILL;
+  useEffect(() => {
+    onShort?.(short);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the callback is the screen's setter
+  }, [short]);
+  const lastFill = useRef<'width' | 'height'>('width');
+  useEffect(() => {
+    if (view.w <= 0) return;
+    if (fill === 'height') applyViewport(fillHeightViewport(view, content), true);
+    else if (lastFill.current === 'height') applyViewport(IDENTITY_VIEWPORT, true);
+    lastFill.current = fill;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- applyViewport only touches refs and shared values
+  }, [fill, view.w, view.h, content.w, content.h]);
 
   useEffect(() => {
     const id = setInterval(() => engine.tick(Date.now()), TICK_MS);
@@ -266,7 +285,7 @@ export function RemoteSurface({
     if (e.nativeEvent.touches.length === 0) {
       const fling = engine.takeFling();
       // Past a limit (stretched, or hardly zoomed): spring to rest. Otherwise a quick release keeps gliding.
-      const rest = settleViewport(cur, live.current.view);
+      const rest = settleViewport(cur, live.current.view, live.current.content);
       if (Math.abs(rest.zoom - cur.zoom) > 1e-3 || Math.abs(rest.panX - cur.panX) > 0.5 || Math.abs(rest.panY - cur.panY) > 0.5) {
         animateTo(rest);
         return;

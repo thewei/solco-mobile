@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { toViewPoint, clampViewport, settleViewport, containRect, deltaToNormalized, IDENTITY_VIEWPORT, MAX_ZOOM, toNormalized, toNormalizedClamped, zoomAt } from './geometry';
+import { toViewPoint, clampViewport, settleViewport, containRect, deltaToNormalized, fillHeightViewport, heightFill, IDENTITY_VIEWPORT, MAX_ZOOM, panBounds, SHORT_FILL, toNormalized, toNormalizedClamped, zoomAt } from './geometry';
 
 const view = { w: 800, h: 400 };
 const content = { w: 1600, h: 1000 }; // 16:10 on a wide view → pillarboxed
@@ -84,5 +84,39 @@ describe('geometry', () => {
       expect(back.x).toBeCloseTo(n.x, 6);
       expect(back.y).toBeCloseTo(n.y, 6);
     }
+  });
+
+  describe('a short window (the app would not narrow to the phone)', () => {
+    const phone = { w: 400, h: 800 };
+    const win = { w: 640, h: 763 }; // 400 × 477 on the phone: bars above and below
+
+    it('is short below SHORT_FILL, a full-height picture is not', () => {
+      expect(heightFill(phone, win)).toBeLessThan(SHORT_FILL);
+      expect(heightFill(phone, { w: 400, h: 800 })).toBe(1);
+    });
+
+    it('cannot pan along an axis it does not overflow', () => {
+      expect(panBounds(1, phone, win)).toEqual({ x: 0, y: 0 });
+      expect(panBounds(1.5, phone, win).y).toBe(0); // 477 × 1.5 = 715 < 800
+      expect(clampViewport({ zoom: 1.5, panX: 50, panY: 200 }, phone, win).panY).toBe(0);
+      // without the content the picture is taken to fill the view
+      expect(panBounds(2, phone)).toEqual({ x: 200, y: 400 });
+    });
+
+    it('Fill height shows the full height from the left edge, and the pan runs along the width only', () => {
+      const vp = fillHeightViewport(phone, win);
+      expect(vp.zoom).toBeCloseTo(800 / (400 * (763 / 640)), 6);
+      expect(vp.panY).toBe(0);
+      expect(toNormalized({ x: 0, y: 400 }, phone, win, vp)!.x).toBeCloseTo(0, 6);
+      expect(toNormalized({ x: 200, y: 0 }, phone, win, vp)!.y).toBeCloseTo(0, 6);
+      expect(toNormalized({ x: 200, y: 799 }, phone, win, vp)!.y).toBeCloseTo(1, 2);
+      // it rests where it was put (the left edge), and can be panned right to the other edge but not past it
+      expect(settleViewport(vp, phone, win)).toEqual(vp);
+      expect(clampViewport({ ...vp, panX: -1000 }, phone, win).panX).toBe(-vp.panX);
+    });
+
+    it('a picture that already fills the height stays at 1×', () => {
+      expect(fillHeightViewport(phone, { w: 400, h: 800 })).toEqual(IDENTITY_VIEWPORT);
+    });
   });
 });

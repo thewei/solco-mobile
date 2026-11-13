@@ -38,7 +38,7 @@ import { hydrateRdPrefs, useRdPrefs } from '@/features/remote-desktop/prefs-stor
 import { TIER_LABEL } from '@/features/remote-desktop/quality';
 import { FIT_GRACE_MS, type RdSession, type RdSnapshot } from '@/features/remote-desktop/session';
 import { useClipboardSync } from '@/features/remote-desktop/use-clipboard-sync';
-import { IconAdjustmentsHorizontal, IconAppWindow, IconArrowsMaximize, IconArrowsMinimize, IconChevronDown, IconCommand, IconDeviceDesktop, IconHandStop, IconKeyboard, IconLayoutGrid, IconMenu2, IconPointer, IconSwitchHorizontal, IconX } from '@/theme/glyphs';
+import { IconAdjustmentsHorizontal, IconAppWindow, IconArrowsHorizontal, IconArrowsMaximize, IconArrowsMinimize, IconArrowsVertical, IconChevronDown, IconCommand, IconDeviceDesktop, IconHandStop, IconKeyboard, IconLayoutGrid, IconMenu2, IconPointer, IconSwitchHorizontal, IconX } from '@/theme/glyphs';
 import { colors, radii } from '@/theme/tokens';
 
 const HIDE_AFTER_MS = 4_000;
@@ -142,6 +142,9 @@ const RECONNECT_REASON: Record<string, string> = {
 export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseApp }: { session: RdSession; snap: RdSnapshot; onEnd: () => void; /** The Mac offers window mode (`Info.capabilities.windows`). */ windowsOk?: boolean; /** Open the Apps page over this session. */ onChooseApp?: () => void }) {
   const insets = useSafeAreaInsets();
   const [viewport, setViewport] = useState<Viewport>(IDENTITY_VIEWPORT);
+  // A window the app would not narrow to the phone shows short (whole width, bars above and below); the user can switch to reading mode: the full height, panned along the width. Never automatic.
+  const [short, setShort] = useState(false);
+  const [reading, setReading] = useState(false);
   const [gestureMode, setGestureMode] = useState<GestureMode>('direct');
   const [bars, setBars] = useState(true);
   const [keys, setKeys] = useState(false);
@@ -195,6 +198,8 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
   }, [session, screen.width, screen.height, insets.top, insets.bottom, insets.left, insets.right]);
   const fitLeft = useGraceLeft(snap.reconnecting && snap.state?.fitted ? snap.reconnecting.since : null);
   const canFit = windowMode && full && !snap.fit.blocked;
+  const fillMode = reading ? 'height' : 'width';
+  useEffect(() => setReading(false), [win?.id]); // another window starts at the whole width
   const clamped = windowMode ? snap.state?.clamped : undefined;
   // The app's own text zoom (the Mac presses its Zoom In): offered on the hint of a window that was clamped wide, and kept visible while on so it can be taken back.
   const zoomSteps = snap.state?.zoom ?? 0;
@@ -270,6 +275,8 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
         gestureMode={gestureMode}
         viewport={viewport}
         onViewport={setViewport}
+        fill={fillMode}
+        onShort={setShort}
         onTouchBegan={() => {
           setBars(false);
           clearTimeout(hideTimer.current);
@@ -422,6 +429,13 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
               ) : null}
               <Pill>
                 {windowMode && onChooseApp ? <DockItem as={IconAppWindow} label="Apps" onPress={onChooseApp} /> : null}
+                {windowMode && (short || reading) ? (
+                  <DockItem
+                    as={reading ? IconArrowsHorizontal : IconArrowsVertical}
+                    label={reading ? 'Fit width' : 'Fill height'}
+                    onPress={() => (setReading(!reading), wake())}
+                  />
+                ) : null}
                 {windowMode && !snap.menu.unavailable ? <DockItem as={IconMenu2} label="Menu" onPress={() => (setMenuOpen(true), wake())} /> : null}
                 {full ? (
                   <>

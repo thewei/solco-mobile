@@ -70,17 +70,43 @@ export function deltaToNormalized(dx: number, dy: number, view: Size, content: S
   return { x: dx / vp.zoom / (r.w || 1), y: dy / vp.zoom / (r.h || 1) };
 }
 
+/**
+ * How far the zoomed picture may be panned either way. With the content known, the picture is the letterboxed one: an
+ * axis along which it is still smaller than the view cannot be panned at all (it stays centred); without it the picture
+ * is taken to fill the view.
+ */
+export function panBounds(zoom: number, view: Size, content?: Size): Pt {
+  if (!content || content.w <= 0 || content.h <= 0) return { x: (view.w * (zoom - 1)) / 2, y: (view.h * (zoom - 1)) / 2 };
+  const r = containRect(view, content);
+  return { x: Math.max(0, (r.w * zoom - view.w) / 2), y: Math.max(0, (r.h * zoom - view.h) / 2) };
+}
+
 /** Keep the zoomed picture covering the view: pan may not drag an edge past the view's. */
-export function clampViewport(vp: Viewport, view: Size): Viewport {
+export function clampViewport(vp: Viewport, view: Size, content?: Size): Viewport {
   const zoom = Math.min(MAX_ZOOM, Math.max(1, vp.zoom));
-  const maxX = (view.w * (zoom - 1)) / 2;
-  const maxY = (view.h * (zoom - 1)) / 2;
-  return { zoom, panX: Math.min(maxX, Math.max(-maxX, vp.panX)), panY: Math.min(maxY, Math.max(-maxY, vp.panY)) };
+  const b = panBounds(zoom, view, content);
+  return { zoom, panX: Math.min(b.x, Math.max(-b.x, vp.panX)), panY: Math.min(b.y, Math.max(-b.y, vp.panY)) };
+}
+
+/** Share of the view's height the fitted picture fills below which a window is "short" (the phone offers Fill height). */
+export const SHORT_FILL = 0.75;
+
+/** How much of the view's height the picture fills at zoom 1 (1 = no bars above and below). */
+export function heightFill(view: Size, content: Size): number {
+  return view.h > 0 ? containRect(view, content).h / view.h : 1;
+}
+
+/** The viewport that fills the view's height with the picture, starting at its left edge; zoom 1 when it already fills. */
+export function fillHeightViewport(view: Size, content: Size): Viewport {
+  const r = containRect(view, content);
+  if (view.w <= 0 || r.h <= 0 || r.h >= view.h - 1) return IDENTITY_VIEWPORT;
+  const zoom = Math.min(MAX_ZOOM, view.h / r.h);
+  return clampViewport({ zoom, panX: (view.w * (zoom - 1)) / 2, panY: 0 }, view, content);
 }
 
 /** Zoom by `factor` keeping the content under `focal` (a view point) fixed, then move by `pan`. */
-export function zoomAt(vp: Viewport, view: Size, focal: Pt, factor: number, pan: Pt = { x: 0, y: 0 }, elastic = false): Viewport {
-  if (elastic) return zoomAtElastic(vp, view, focal, factor, pan);
+export function zoomAt(vp: Viewport, view: Size, focal: Pt, factor: number, pan: Pt = { x: 0, y: 0 }, elastic = false, content?: Size): Viewport {
+  if (elastic) return zoomAtElastic(vp, view, focal, factor, pan, content);
   const zoom = Math.min(MAX_ZOOM, Math.max(1, vp.zoom * factor));
   const k = zoom / vp.zoom;
   const cx = view.w / 2;
@@ -88,7 +114,7 @@ export function zoomAt(vp: Viewport, view: Size, focal: Pt, factor: number, pan:
   // screen = (u - c) * zoom + c + pan  ⇒ keep u fixed at `focal`.
   const panX = focal.x - cx - (focal.x - cx - vp.panX) * k + pan.x;
   const panY = focal.y - cy - (focal.y - cy - vp.panY) * k + pan.y;
-  return clampViewport({ zoom, panX, panY }, view);
+  return clampViewport({ zoom, panX, panY }, view, content);
 }
 
 /** One axis of the rubber band: the overshoot grows with resistance going out and shrinks freely coming back. */
@@ -102,7 +128,7 @@ function elasticAxis(prev: number, raw: number, bound: number, limit: number): n
 }
 
 /** zoomAt for live fingers: limits resist instead of stopping dead; `settleViewport` is where it ends up. */
-function zoomAtElastic(vp: Viewport, view: Size, focal: Pt, factor: number, pan: Pt): Viewport {
+function zoomAtElastic(vp: Viewport, view: Size, focal: Pt, factor: number, pan: Pt, content?: Size): Viewport {
   const out = (vp.zoom <= 1 && factor < 1) || (vp.zoom >= MAX_ZOOM && factor > 1);
   const f = out ? 1 + (factor - 1) * RESISTANCE : factor;
   const zoom = Math.min(MAX_ELASTIC_ZOOM, Math.max(MIN_ELASTIC_ZOOM, vp.zoom * f));
@@ -112,8 +138,7 @@ function zoomAtElastic(vp: Viewport, view: Size, focal: Pt, factor: number, pan:
   const rawX = focal.x - cx - (focal.x - cx - vp.panX) * k + pan.x;
   const rawY = focal.y - cy - (focal.y - cy - vp.panY) * k + pan.y;
   const real = Math.min(MAX_ZOOM, Math.max(1, zoom));
-  const boundX = (view.w * (real - 1)) / 2;
-  const boundY = (view.h * (real - 1)) / 2;
+  const { x: boundX, y: boundY } = panBounds(real, view, content);
   return {
     zoom,
     panX: elasticAxis(vp.panX, rawX, boundX, view.w * MAX_OVERSCROLL),
@@ -122,8 +147,8 @@ function zoomAtElastic(vp: Viewport, view: Size, focal: Pt, factor: number, pan:
 }
 
 /** Where a released picture comes to rest: inside its limits, and exactly 1× when it was nearly there. */
-export function settleViewport(vp: Viewport, view: Size): Viewport {
-  return vp.zoom < SNAP_ZOOM ? IDENTITY_VIEWPORT : clampViewport(vp, view);
+export function settleViewport(vp: Viewport, view: Size, content?: Size): Viewport {
+  return vp.zoom < SNAP_ZOOM ? IDENTITY_VIEWPORT : clampViewport(vp, view, content);
 }
 
 /** Normalised content coordinates → view-local screen point (the inverse of toNormalized), for drawing the trackpad cursor. */

@@ -13,9 +13,11 @@ export { default as IconArrowDown } from '@tabler/icons-react-native/IconArrowDo
 export { default as IconArrowLeft } from '@tabler/icons-react-native/IconArrowLeft';
 export { default as IconArrowRight } from '@tabler/icons-react-native/IconArrowRight';
 export { default as IconArrowUp } from '@tabler/icons-react-native/IconArrowUp';
+export { default as IconArrowsHorizontal } from '@tabler/icons-react-native/IconArrowsHorizontal';
 export { default as IconArrowsLeftRight } from '@tabler/icons-react-native/IconArrowsLeftRight';
 export { default as IconArrowsMaximize } from '@tabler/icons-react-native/IconArrowsMaximize';
 export { default as IconArrowsMinimize } from '@tabler/icons-react-native/IconArrowsMinimize';
+export { default as IconArrowsVertical } from '@tabler/icons-react-native/IconArrowsVertical';
 export { default as IconBackspace } from '@tabler/icons-react-native/IconBackspace';
 export { default as IconBell } from '@tabler/icons-react-native/IconBell';
 export { default as IconBookmark } from '@tabler/icons-react-native/IconBookmark';
