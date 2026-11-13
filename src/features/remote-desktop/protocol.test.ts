@@ -41,7 +41,26 @@ describe('sender', () => {
     send.releaseAll();
     send.statsRequest();
     send.sessionEnd();
+    send.windowsList();
+    send.appsList();
+    send.appIconGet('com.apple.Notes');
+    send.windowThumbGet('4210', 9999);
+    send.targetSelect('window', '4210');
+    send.targetActivate();
+    send.appOpen('com.apple.Notes');
     for (const o of out) expect(rdPhoneMessageSchema.safeParse(o.message).success).toBe(true);
+  });
+
+  it('window requests carry only what the Mac accepts: no empty ids, thumbnails capped', () => {
+    const { out, send } = rig();
+    send.appOpen('');
+    send.targetSelect('window', '');
+    send.windowThumbGet('', 100);
+    send.windowThumbGet('7', 99999);
+    send.appIconGet('x'.repeat(400));
+    expect(out).toHaveLength(2);
+    expect(out[0]!.message).toMatchObject({ type: 'window.thumb.get', maxWidth: 480 });
+    expect((out[1]!.message as { bundleId: string }).bundleId).toHaveLength(256);
   });
 
   it('drops an all-zero scroll and caps a huge one', () => {

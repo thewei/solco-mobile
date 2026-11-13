@@ -37,7 +37,7 @@ import { hydrateRdPrefs, useRdPrefs } from '@/features/remote-desktop/prefs-stor
 import { TIER_LABEL } from '@/features/remote-desktop/quality';
 import type { RdSession, RdSnapshot } from '@/features/remote-desktop/session';
 import { useClipboardSync } from '@/features/remote-desktop/use-clipboard-sync';
-import { IconAdjustmentsHorizontal, IconArrowsMaximize, IconArrowsMinimize, IconChevronDown, IconCommand, IconDeviceDesktop, IconHandStop, IconKeyboard, IconLayoutGrid, IconPointer, IconX } from '@/theme/glyphs';
+import { IconAdjustmentsHorizontal, IconAppWindow, IconArrowsMaximize, IconArrowsMinimize, IconChevronDown, IconCommand, IconDeviceDesktop, IconHandStop, IconKeyboard, IconLayoutGrid, IconPointer, IconSwitchHorizontal, IconX } from '@/theme/glyphs';
 import { colors, radii } from '@/theme/tokens';
 
 const HIDE_AFTER_MS = 4_000;
@@ -100,7 +100,7 @@ const RECONNECT_REASON: Record<string, string> = {
   helper_failed: 'the Mac is restarting capture',
 };
 
-export function RemoteLive({ session, snap, onEnd }: { session: RdSession; snap: RdSnapshot; onEnd: () => void }) {
+export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseApp }: { session: RdSession; snap: RdSnapshot; onEnd: () => void; /** The Mac offers window mode (`Info.capabilities.windows`). */ windowsOk?: boolean; /** Open the Apps page over this session. */ onChooseApp?: () => void }) {
   const insets = useSafeAreaInsets();
   const [viewport, setViewport] = useState<Viewport>(IDENTITY_VIEWPORT);
   const [gestureMode, setGestureMode] = useState<GestureMode>('direct');
@@ -114,6 +114,10 @@ export function RemoteLive({ session, snap, onEnd }: { session: RdSession; snap:
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const full = snap.mode === 'full';
+  // Window mode: the picture is one app's window (and its popups); Mission Control and Show Desktop make no sense there.
+  const windowMode = snap.state?.target === 'window';
+  const win = snap.state?.window;
+  const offscreen = windowMode && win?.onScreen === false;
   const shortcuts = useMemo(() => new KeyComposer(session.send), [session]);
   const quickKeys = useRdPrefs((p) => p.quickKeys);
   const modeButton = useRdPrefs((p) => p.modeButton);
@@ -182,7 +186,7 @@ export function RemoteLive({ session, snap, onEnd }: { session: RdSession; snap:
 
   const displays = snap.state?.displays ?? [];
   const macPointer = snap.state?.cursor ?? true;
-  const line = [pathLabel(snap.stats?.pathType), snap.rttMs != null ? `${snap.rttMs} ms` : null, full ? null : 'View only'].filter(Boolean).join(' · ');
+  const line = [windowMode ? win?.app : null, pathLabel(snap.stats?.pathType), snap.rttMs != null ? `${snap.rttMs} ms` : null, full ? null : 'View only'].filter(Boolean).join(' · ');
   const panels = full && (keys || compose);
   // The panels sit over the bottom of the screen: the picture shrinks into what is left instead of hiding behind them.
   const [panelH, setPanelH] = useState(0);
@@ -209,6 +213,7 @@ export function RemoteLive({ session, snap, onEnd }: { session: RdSession; snap:
           clearTimeout(hideTimer.current);
         }}
         onSwipe3={(dir) => {
+          if (windowMode) return; // Spaces and Mission Control belong to the whole desktop
           shortcuts.shortcut(SWIPE3_KEY[dir]);
           say(SWIPE3_KEY[dir].label);
         }}
@@ -279,6 +284,25 @@ export function RemoteLive({ session, snap, onEnd }: { session: RdSession; snap:
         </View>
       ) : null}
 
+      {offscreen && win ? (
+        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', padding: 24 }]}>
+          <View style={{ maxWidth: 360, padding: 20, gap: 10, borderRadius: radii.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}>
+            <Icon as={IconSwitchHorizontal} size="lg" tone="muted" />
+            <Text color={colors.text} fontSize={16} fontWeight="700">{`${win.app} is not on the Mac’s screen`}</Text>
+            <Text color={colors.textMuted} fontSize={13} lineHeight={19}>
+              {full ? 'You can watch it from here. To control it the Mac has to bring it forward, which the person at the Mac will see.' : 'You can watch it from here. Controlling it needs the Control mode.'}
+            </Text>
+            {full ? (
+              <YStack gap="$2" marginTop="$1">
+                <Tap role="button" accessibilityLabel="Bring it forward on the Mac" onPress={() => session.send.targetActivate()} height={44} borderRadius={radii.md} alignItems="center" justifyContent="center" backgroundColor={colors.accent}>
+                  <Text color={colors.onAccent} fontSize={14} fontWeight="650">Bring it forward</Text>
+                </Tap>
+              </YStack>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
+
       {bars ? (
         <>
           <View style={{ position: 'absolute', top: insets.top + 8, left: 10, right: 10 }} pointerEvents="box-none">
@@ -318,10 +342,15 @@ export function RemoteLive({ session, snap, onEnd }: { session: RdSession; snap:
                 </View>
               ) : null}
               <Pill>
+                {windowMode && onChooseApp ? <DockItem as={IconAppWindow} label="Apps" onPress={onChooseApp} /> : null}
                 {full ? (
                   <>
-                    <DockItem as={IconLayoutGrid} label="Windows" onPress={() => (shortcuts.shortcut(MISSION_CONTROL), wake())} />
-                    <DockItem as={IconDeviceDesktop} label="Desktop" onPress={() => (shortcuts.shortcut(SHOW_DESKTOP), wake())} />
+                    {windowMode ? null : (
+                      <>
+                        <DockItem as={IconLayoutGrid} label="Windows" onPress={() => (shortcuts.shortcut(MISSION_CONTROL), wake())} />
+                        <DockItem as={IconDeviceDesktop} label="Desktop" onPress={() => (shortcuts.shortcut(SHOW_DESKTOP), wake())} />
+                      </>
+                    )}
                     <DockItem as={IconKeyboard} label="Type" onPress={() => setCompose(true)} />
                     <DockItem as={IconCommand} label="Keys" onPress={() => setKeys(true)} />
                   </>
@@ -372,7 +401,14 @@ export function RemoteLive({ session, snap, onEnd }: { session: RdSession; snap:
         <Group title="Quality" footer={snap.state ? TIER_LABEL[snap.state.tier].hint : undefined}>
           <SegmentedRow label="Resolution" options={TIERS} value={snap.state?.tier ?? 'standard'} onChange={(t) => session.send.qualitySet(t)} />
         </Group>
-        {displays.length > 1 ? (
+        {windowMode || (windowsOk && onChooseApp) ? (
+          <Group title="Window">
+            {windowMode && onChooseApp ? <ActionRow title="Choose another window" onPress={() => (setSheet(false), onChooseApp())} /> : null}
+            {windowMode ? <ActionRow title="Look at the whole desktop" onPress={() => (setViewport(IDENTITY_VIEWPORT), session.selectDesktop(), setSheet(false))} /> : null}
+            {!windowMode && windowsOk && onChooseApp ? <ActionRow title="Choose an app window" onPress={() => (setSheet(false), onChooseApp())} /> : null}
+          </Group>
+        ) : null}
+        {displays.length > 1 && !windowMode ? (
           <Group title="Display">
             {displays.map((d) => (
               <ChoiceRow

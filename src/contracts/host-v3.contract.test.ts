@@ -369,6 +369,8 @@ describe('v3 golden files', () => {
     expect(exact(bootstrapV3Schema, await load('bootstrap-voice.json')).capabilities.remoteDesktop).toBeUndefined();
     expect(exact(rdInfoSchema, await load('remote-desktop-info.json'))).toMatchObject({ protocol: RD_PROTOCOL, state: 'ready', requireApproval: true });
     expect(exact(rdOfferSchema, await load('remote-desktop-offer.json'))).toMatchObject({ protocol: RD_PROTOCOL, mode: 'full', tier: 'standard' });
+    expect(exact(rdOfferSchema, await load('remote-desktop-offer-idle.json'))).toMatchObject({ mode: 'view', idle: true });
+    expect(exact(rdInfoSchema, await load('remote-desktop-info.json')).capabilities).toEqual({ windows: true });
     const answer = exact(rdAnswerSchema, await load('remote-desktop-answer.json'));
     expect(answer.state).toMatchObject({ mode: 'full', width: 1728, height: 1080, fps: 30 });
     expect(answer.state.displays[0]).toMatchObject({ isMain: true, scale: 2 });
@@ -388,12 +390,14 @@ describe('v3 golden files', () => {
   });
 
   it('remote desktop control channel: the Mac\'s messages parse and the phone\'s are what the Mac decodes', async () => {
-    for (const name of ['session-state', 'session-state-locked', 'clipboard-text', 'error', 'error-message', 'error-unlock-failed', 'pong', 'stats']) {
+    for (const name of ['session-state', 'session-state-locked', 'clipboard-text', 'error', 'error-message', 'error-unlock-failed', 'pong', 'stats',
+      'session-state-window', 'session-state-idle', 'windows-snapshot', 'apps-snapshot', 'app-icon', 'window-thumb', 'app-opening', 'app-open-failed', 'window-gone', 'error-window-offscreen']) {
       exact(rdMacMessageSchema, await load(`remote-desktop-ctl-${name}.json`));
     }
     for (const name of [
       'pointer-move', 'pointer-button', 'pointer-scroll', 'key', 'text-insert', 'clipboard-set', 'clipboard-get',
       'display-select', 'quality-set', 'cursor-set', 'privacy-set', 'unlock-request', 'keyframe', 'ping', 'session-end', 'release-all', 'stats-request',
+      'windows-list', 'apps-list', 'app-icon-get', 'window-thumb-get', 'target-select-window', 'target-select-display', 'target-activate', 'app-open',
     ]) {
       exact(rdPhoneMessageSchema, await load(`remote-desktop-ctl-${name}.json`));
     }

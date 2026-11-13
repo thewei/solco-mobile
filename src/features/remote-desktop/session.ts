@@ -14,7 +14,7 @@
 //        no react-native-webrtc here.
 // [PROTOCOL]: 变更时更新此头部
 import { HostV3Error } from '@/lib/host-client-v3';
-import { RD_PROTOCOL, type P2PIceServer, type RdAnswer, type RdMode, type RdOffer, type RdSessionState, type RdStats, type RdTier } from '@/contracts/host-v3';
+import { RD_PROTOCOL, type P2PIceServer, type RdAnswer, type RdApp, type RdMode, type RdOffer, type RdSessionState, type RdStats, type RdTier, type RdWindow, type RD_APP_OPEN_FAILURES, type RD_GONE_REASONS } from '@/contracts/host-v3';
 import { REFUSAL_COPY } from './quality';
 import { ATTEMPT_TIMEOUT_MS, PROBE_MS, SIGNAL_TIMEOUT_MS, RECONNECT_TIER, RECONNECT_WINDOW_MS, RESTORE_AFTER_MS, reconnectDelay } from './reconnect';
 import { createSender, parseMacMessage, encode, type Outgoing, type Sender } from './protocol';
@@ -44,6 +44,28 @@ export interface RdHost {
   remoteDesktopSession(offer: RdOffer): Promise<RdAnswer>;
 }
 
+/**
+ * Window mode: what the Apps page shows. The Mac's window titles, app names, icons and thumbnails are its screen
+ * content: they live here in memory for this session only and are never logged or written anywhere.
+ */
+export interface RdWindowCatalog {
+  windows: RdWindow[] | null;
+  apps: RdApp[] | null;
+  /** bundleId → 64 px PNG (base64). */
+  icons: Record<string, string>;
+  /** windowId → small JPEG (base64), only for rows on screen (`forgetThumb` drops the rest). */
+  thumbs: Record<string, string>;
+  /** A launch is in flight (the Mac answered `app.open`, no window yet). */
+  opening: string | null;
+  openFailed: { bundleId: string; reason: (typeof RD_APP_OPEN_FAILURES)[number] } | null;
+  /** The shown window left (closed, its app quit, minimized, hidden): the session waits for a new choice. */
+  gone: { windowId: string; reason: (typeof RD_GONE_REASONS)[number]; /** the app it belonged to (named from the session state before it changed) */ app?: string } | null;
+}
+
+const EMPTY_CATALOG: RdWindowCatalog = { windows: null, apps: null, icons: {}, thumbs: {}, opening: null, openFailed: null, gone: null };
+/** Thumbnails kept at once: a screenful and a little more. */
+const THUMB_CACHE = 24;
+
 export interface RdSnapshot {
   status: RdStatus;
   /** What was granted (the Mac may downgrade Full to View). */
@@ -61,16 +83,17 @@ export interface RdSnapshot {
   notice: string | null;
   /** Bumped for each text the Mac's clipboard sent; `clipboardIn` is the latest. */
   clipboardIn: { text: string; n: number } | null;
+  windows: RdWindowCatalog;
 }
 
 export const PING_MS = 2_000;
 export const DEGRADED_MS = 5_000;
 export const DEAD_MS = 10_000;
 
-const INITIAL: RdSnapshot = { status: 'idle', mode: null, state: null, streamURL: null, stats: null, rttMs: null, degraded: false, reconnecting: null, error: null, notice: null, clipboardIn: null };
+const INITIAL: RdSnapshot = { status: 'idle', mode: null, state: null, streamURL: null, stats: null, rttMs: null, degraded: false, reconnecting: null, error: null, notice: null, clipboardIn: null, windows: EMPTY_CATALOG };
 
 /** Messages that still make sense without control (everything else would only earn a `view_only` error). */
-const VIEW_SAFE = new Set(['ping', 'display.select', 'quality.set', 'keyframe.request', 'session.end', 'stats.request', 'clipboard.get']);
+const VIEW_SAFE = new Set(['ping', 'display.select', 'quality.set', 'keyframe.request', 'session.end', 'stats.request', 'clipboard.get', 'windows.list', 'apps.list', 'app.icon.get', 'window.thumb.get', 'target.select']);
 
 export interface RdSessionOptions {
   host: RdHost;
@@ -92,7 +115,11 @@ export class RdSession {
   private ping: ReturnType<typeof setInterval> | null = null;
   private lastPong = 0;
   private clipboardN = 0;
-  private resume: { mode: RdMode; tier?: RdTier; displayId?: string } | null = null;
+  private resume: { mode: RdMode; tier?: RdTier; displayId?: string; idle?: boolean } | null = null;
+  /** The window being shown (window mode): chosen again after a reconnect, because a new link starts idle. */
+  private wantWindow: string | null = null;
+  private iconAsked = new Set<string>();
+  private thumbAsked = new Set<string>();
   private lostAt = 0;
   private attemptN = 0;
   private attemptStarted = 0;
@@ -121,11 +148,14 @@ export class RdSession {
   getSnapshot = (): RdSnapshot => this.snap;
 
   /** Ask the Mac for a session. Resolves when signalling is done; `status` then follows the link. */
-  async start(opts: { mode: RdMode; tier?: RdTier; displayId?: string }): Promise<void> {
+  async start(opts: { mode: RdMode; tier?: RdTier; displayId?: string; idle?: boolean }): Promise<void> {
     if (this.snap.status === 'requesting' || this.snap.status === 'connecting' || this.snap.status === 'live') return;
     const gen = ++this.generation;
     this.controlOpen = this.pointerOpen = false;
-    this.resume = { mode: opts.mode, tier: opts.tier, displayId: opts.displayId };
+    this.resume = { mode: opts.mode, tier: opts.tier, displayId: opts.displayId, idle: opts.idle };
+    this.wantWindow = null;
+    this.iconAsked.clear();
+    this.thumbAsked.clear();
     this.set({ ...INITIAL, status: 'requesting' });
     try {
       const answer = await this.negotiate(gen, this.resume);
@@ -167,7 +197,7 @@ export class RdSession {
     }, PROBE_MS);
   }
 
-  private async negotiate(gen: number, params: { mode: RdMode; tier?: RdTier; displayId?: string }): Promise<{ peer: RdPeer; sdp: string; state: RdSessionState } | null> {
+  private async negotiate(gen: number, params: { mode: RdMode; tier?: RdTier; displayId?: string; idle?: boolean }): Promise<{ peer: RdPeer; sdp: string; state: RdSessionState } | null> {
     const ice = this.opts.iceServers ? await this.opts.iceServers(this.attemptN).catch((): P2PIceServer[] => []) : [];
     if (gen !== this.generation) return null;
     const peer = this.opts.createPeer(ice, this.events(gen));
@@ -175,10 +205,70 @@ export class RdSession {
     const sdp = await peer.createOffer();
     if (this.snap.reconnecting) this.t(`offer ready ice=${ice.length}`);
     if (gen !== this.generation) return void peer.close(), null;
-    const answer = await this.opts.host.remoteDesktopSession({ protocol: RD_PROTOCOL, sdp, mode: params.mode, tier: params.tier, displayId: params.displayId });
+    const answer = await this.opts.host.remoteDesktopSession({ protocol: RD_PROTOCOL, sdp, mode: params.mode, tier: params.tier, displayId: params.displayId, idle: params.idle });
     if (gen !== this.generation) return void peer.close(), null;
     if (this.snap.reconnecting) this.t('answer');
     return { peer, sdp: answer.sdp, state: answer.state };
+  }
+
+  // ---- window mode ----
+
+  /** Refresh both lists of the Apps page (the Mac answers with `windows.snapshot` and `apps.snapshot`). */
+  refreshCatalog(): void {
+    this.send.windowsList();
+    this.send.appsList();
+  }
+
+  /** One app icon, asked for once per session. */
+  requestIcon(bundleId: string): void {
+    if (this.iconAsked.has(bundleId)) return;
+    this.iconAsked.add(bundleId);
+    this.send.appIconGet(bundleId);
+  }
+
+  /** One window thumbnail for a row now on screen; `forgetThumb` when it scrolls away. */
+  requestThumb(windowId: string): void {
+    if (this.thumbAsked.has(windowId)) return;
+    this.thumbAsked.add(windowId);
+    this.send.windowThumbGet(windowId);
+  }
+
+  forgetThumb(windowId: string): void {
+    this.thumbAsked.delete(windowId);
+    if (!(windowId in this.snap.windows.thumbs)) return;
+    const { [windowId]: _drop, ...rest } = this.snap.windows.thumbs;
+    void _drop;
+    this.set({ windows: { ...this.snap.windows, thumbs: rest } });
+  }
+
+  private setThumb(windowId: string, jpeg: string): void {
+    const next = { ...this.snap.windows.thumbs, [windowId]: jpeg };
+    for (const key of Object.keys(next)) {
+      if (Object.keys(next).length <= THUMB_CACHE) break;
+      if (key !== windowId) delete next[key];
+    }
+    this.set({ windows: { ...this.snap.windows, thumbs: next } });
+  }
+
+  /** Show this window (its picture replaces whatever the video showed). */
+  selectWindow(windowId: string): void {
+    this.send.targetSelect('window', windowId);
+  }
+
+  /** Back to the whole desktop (the display the Mac last showed, or its main one). */
+  selectDesktop(): void {
+    const id = this.snap.state?.displayId ?? this.snap.state?.displays[0]?.id;
+    if (id) this.send.targetSelect('display', id);
+  }
+
+  /** Open an app that is not running (or has no window); the Mac shows its first window when it appears. */
+  openApp(bundleId: string): void {
+    this.set({ windows: { ...this.snap.windows, openFailed: null } });
+    this.send.appOpen(bundleId);
+  }
+
+  dismissOpenFailure(): void {
+    if (this.snap.windows.openFailed || this.snap.windows.opening) this.set({ windows: { ...this.snap.windows, openFailed: null, opening: null } });
   }
 
   /** The user leaves: tell the Mac (it releases held input) and close. Also cancels a request in flight. */
@@ -223,6 +313,8 @@ export class RdSession {
           this.set({ reconnecting: null, degraded: false, streamURL: this.pendingStream ?? this.snap.streamURL });
           this.pendingStream = null;
           this.scheduleRestore();
+          // a new link of a window session starts idle: show the same window again
+          if (this.wantWindow) this.send.targetSelect('window', this.wantWindow);
         }
         if (this.snap.status === 'connecting' || this.snap.status === 'requesting') this.set({ status: 'live' });
         this.startPing();
@@ -266,7 +358,11 @@ export class RdSession {
       case 'session.state': {
         const { type: _type, ...state } = m;
         void _type;
-        this.set({ state, mode: state.mode });
+        if (state.target === 'window' && state.window) this.wantWindow = state.window.id;
+        else if (state.target !== 'none') this.wantWindow = null;
+        // a window is showing (or a display is back): a launch or an old "gone" no longer applies
+        const w = this.snap.windows;
+        this.set({ state, mode: state.mode, ...(state.target === 'window' || state.target === undefined || state.target === 'display' ? { windows: { ...w, opening: null, openFailed: null, gone: null } } : null) });
         break;
       }
       case 'pong':
@@ -279,9 +375,33 @@ export class RdSession {
       case 'clipboard.text':
         this.set({ clipboardIn: { text: m.text, n: ++this.clipboardN } });
         break;
+      case 'windows.snapshot':
+        this.set({ windows: { ...this.snap.windows, windows: m.windows } });
+        break;
+      case 'apps.snapshot':
+        this.set({ windows: { ...this.snap.windows, apps: m.apps } });
+        break;
+      case 'app.icon':
+        this.set({ windows: { ...this.snap.windows, icons: { ...this.snap.windows.icons, [m.bundleId]: m.png } } });
+        break;
+      case 'window.thumb':
+        if (this.thumbAsked.has(m.windowId)) this.setThumb(m.windowId, m.jpeg); // a row that scrolled away meanwhile is not wanted
+        break;
+      case 'app.opening':
+        this.set({ windows: { ...this.snap.windows, opening: m.bundleId, openFailed: null } });
+        break;
+      case 'app.open_failed':
+        this.set({ windows: { ...this.snap.windows, opening: null, openFailed: { bundleId: m.bundleId, reason: m.reason } } });
+        break;
+      case 'window.gone':
+        this.wantWindow = null;
+        this.set({ windows: { ...this.snap.windows, gone: { windowId: m.windowId, reason: m.reason, app: this.snap.state?.window?.app } } });
+        break;
       case 'error':
         if (m.code === 'session_ended') this.finish('ended', null);
         else if (m.code === 'view_only') this.set({ notice: 'View only — the Mac did not allow control.' });
+        else if (m.code === 'window_offscreen') this.set({ notice: 'This window is not on the Mac’s screen — bring it forward first.' });
+        else if (m.code === 'window_not_found') this.set({ notice: 'That window is gone.' });
         else if (m.code === 'capture_failed') this.set({ notice: 'The Mac could not capture its screen right now.' });
         else this.set({ notice: m.message ?? REFUSAL_COPY[m.code] ?? 'The Mac reported an error.' });
         break;
@@ -363,7 +483,7 @@ export class RdSession {
     this.armAttemptTimer(gen, SIGNAL_TIMEOUT_MS);
     try {
       // a fresh link starts light so it comes up first; the chosen tier returns once it has held
-      const answer = await this.negotiate(gen, { ...params, tier: RECONNECT_TIER });
+      const answer = await this.negotiate(gen, { ...params, tier: RECONNECT_TIER, idle: params.idle || this.wantWindow !== null });
       if (!answer) return;
       this.attemptAnswered = true;
       this.armAttemptTimer(gen, ATTEMPT_TIMEOUT_MS); // signalling is done: ICE gets the longer allowance
@@ -439,6 +559,7 @@ export class RdSession {
     this.restoreTier = null;
     this.pendingStream = null;
     this.resume = null;
+    this.wantWindow = null;
     this.controlOpen = this.pointerOpen = false;
     const peer = this.peer;
     this.peer = null;

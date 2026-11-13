@@ -13,6 +13,7 @@ import { ScrollView, Text, XStack, YStack } from 'tamagui';
 
 import { Icon } from '@/components/icon';
 import { PillButton } from '@/components/pill-button';
+import { DesktopApps } from '@/components/remote-desktop/desktop-apps';
 import { RemoteLive } from '@/components/remote-desktop/remote-live';
 import { Screen } from '@/components/screen';
 import { Card } from '@/components/section';
@@ -21,7 +22,11 @@ import type { RdInfo, RdMode, RdTier } from '@/contracts/host-v3';
 import { useHostInstance, useRemoteDesktopInfo } from '@/features/host/queries-v3';
 import { TIER_LABEL } from '@/features/remote-desktop/quality';
 import { useRemoteDesktop } from '@/features/remote-desktop/use-remote-desktop';
-import { IconClick, IconEye } from '@/theme/glyphs';
+import { hostId } from '@/lib/host-book';
+import { useHostV3 } from '@/lib/host-v3-provider';
+import { displayName } from '@/features/remote-desktop/prefs';
+import { useRdPrefs } from '@/features/remote-desktop/prefs-store';
+import { IconAppWindow, IconClick, IconDeviceDesktop, IconEye } from '@/theme/glyphs';
 import { colors, radii } from '@/theme/tokens';
 
 const STATE_COPY: Record<RdInfo['state'], { title: string; body: string; tone: 'success' | 'attention' }> = {
@@ -49,6 +54,15 @@ export default function DesktopSessionScreen() {
   const { session, snap, supported: webrtc, start, end } = useRemoteDesktop();
   const [mode, setMode] = useState<RdMode>('full');
   const [tier, setTier] = useState<RdTier>('standard');
+  const { hosts, activeId } = useHostV3();
+  const prefs = useRdPrefs();
+  const record = hosts.find((h) => hostId(h) === activeId);
+  const computer = activeId ? displayName(prefs, activeId, record?.name || 'your Mac') : 'your Mac';
+  // Window mode (a Mac that offers it): the session begins on the Apps page; `choosing` brings it back over a live window.
+  const windowsOk = info.data?.capabilities?.windows === true;
+  const [show, setShow] = useState<'window' | 'desktop' | null>(null);
+  const showWindow = (show ?? (windowsOk ? 'window' : 'desktop')) === 'window' && windowsOk;
+  const [choosing, setChoosing] = useState(false);
 
   // Coming back to the lobby (e.g. after the Mac ended it) re-reads readiness.
   useFocusEffect(
@@ -58,7 +72,20 @@ export default function DesktopSessionScreen() {
   );
 
   if (snap.status === 'connecting' || snap.status === 'live') {
-    return <RemoteLive session={session} snap={snap} onEnd={end} />;
+    const none = snap.state?.target === 'none';
+    if (snap.status === 'live' && (none || choosing)) {
+      return (
+        <DesktopApps
+          session={session}
+          snap={snap}
+          computer={computer}
+          onBack={() => (none ? end() : setChoosing(false))}
+          onDesktop={() => (session.selectDesktop(), setChoosing(false))}
+          onPicked={() => setChoosing(false)}
+        />
+      );
+    }
+    return <RemoteLive session={session} snap={snap} onEnd={end} windowsOk={windowsOk} onChooseApp={() => setChoosing(true)} />;
   }
 
   const state = info.data?.state;
@@ -104,6 +131,13 @@ export default function DesktopSessionScreen() {
               </YStack>
             </Card>
 
+            {windowsOk ? (
+              <XStack gap="$3">
+                <Choice icon={IconAppWindow} title="App window" hint="One app at a time" selected={showWindow} onPress={() => setShow('window')} />
+                <Choice icon={IconDeviceDesktop} title="Whole desktop" hint="Every screen" selected={!showWindow} onPress={() => setShow('desktop')} />
+              </XStack>
+            ) : null}
+
             <XStack gap="$3">
               <Choice icon={IconClick} title="Control" hint="Click, type, scroll" selected={mode === 'full'} onPress={() => setMode('full')} />
               <Choice icon={IconEye} title="View only" hint="Watch, no input" selected={mode === 'view'} onPress={() => setMode('view')} />
@@ -137,7 +171,7 @@ export default function DesktopSessionScreen() {
                 <PillButton tone="soft" label="Cancel" onPress={end} />
               </YStack>
             ) : (
-              <PillButton label="Connect" fill disabled={!canConnect} onPress={() => void start(mode, tier)} />
+              <PillButton label="Connect" fill disabled={!canConnect} onPress={() => void start(mode, tier, undefined, showWindow)} />
             )}
           </>
         )}

@@ -96,6 +96,29 @@ export function createSender(emit: (out: Outgoing) => void, displayId?: () => st
     statsRequest() {
       control({ type: 'stats.request' });
     },
+    windowsList() {
+      control({ type: 'windows.list' });
+    },
+    appsList() {
+      control({ type: 'apps.list' });
+    },
+    appIconGet(bundleId: string) {
+      if (bundleId) control({ type: 'app.icon.get', bundleId: bundleId.slice(0, RD_LIMITS.maxBundleIdLength) });
+    },
+    windowThumbGet(windowId: string, maxWidth: number = RD_LIMITS.maxThumbWidth) {
+      if (windowId) control({ type: 'window.thumb.get', windowId, maxWidth: Math.min(RD_LIMITS.maxThumbWidth, Math.max(1, Math.round(maxWidth))) });
+    },
+    /** What the video shows next: one window (`window`) or a display. The Mac answers with a new session.state. */
+    targetSelect(kind: 'display' | 'window', id: string) {
+      if (id) control({ type: 'target.select', kind, id });
+    },
+    /** Bring the shown window forward on the Mac (it was on another Space or minimized) — controlling it needs this. */
+    targetActivate() {
+      control({ type: 'target.activate' });
+    },
+    appOpen(bundleId: string) {
+      if (bundleId) control({ type: 'app.open', bundleId: bundleId.slice(0, RD_LIMITS.maxBundleIdLength) });
+    },
   };
 }
 export type Sender = ReturnType<typeof createSender>;

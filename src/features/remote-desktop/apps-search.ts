@@ -1,0 +1,64 @@
+// [INPUT]: the Mac's window list, its installed-app list and what the user typed.
+// [OUTPUT]: `searchCatalog` — the windows to show (all open ones, or those whose app name or title matches) and the
+//           applications to offer to open (matching apps that have no window yet).
+// [POS]: The pure model of the Apps page (window mode). Matching is case- and diacritic-insensitive; a word that
+//        starts the name ranks above one inside it. Nothing here keeps or logs a title.
+// [PROTOCOL]: 变更时更新此头部
+import type { RdApp, RdWindow } from '@/contracts/host-v3';
+
+export interface CatalogResult {
+  windows: RdWindow[];
+  /** Apps with no window of their own in the list: running without one, or not running. */
+  apps: RdApp[];
+}
+
+const fold = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** 0 = name starts with the query, 1 = a word of it does, 2 = somewhere inside, null = no match. */
+function rank(name: string, query: string): number | null {
+  const n = fold(name);
+  if (n.startsWith(query)) return 0;
+  if (n.split(/[\s\-_.]+/).some((w) => w.startsWith(query))) return 1;
+  return n.includes(query) ? 2 : null;
+}
+
+export function searchCatalog(windows: readonly RdWindow[], apps: readonly RdApp[], rawQuery: string, limitApps = 30): CatalogResult {
+  const query = fold(rawQuery.trim());
+  const withWindow = new Set(windows.map((w) => w.bundleId).filter((b): b is string => !!b));
+  const free = apps.filter((a) => !withWindow.has(a.bundleId));
+  if (!query) return { windows: [...windows], apps: [] };
+  const wins = windows
+    .map((w) => ({ w, r: Math.min(rank(w.app, query) ?? 9, rank(w.title ?? '', query) ?? 9) }))
+    .filter((x) => x.r < 9)
+    .sort((a, b) => a.r - b.r)
+    .map((x) => x.w);
+  const found = free
+    .map((a) => ({ a, r: rank(a.name, query) }))
+    .filter((x): x is { a: RdApp; r: number } => x.r !== null)
+    .sort((x, y) => x.r - y.r || Number(y.a.running) - Number(x.a.running) || x.a.name.localeCompare(y.a.name))
+    .slice(0, limitApps)
+    .map((x) => x.a);
+  return { windows: wins, apps: found };
+}
+
+/** The tag a card carries when its window cannot be controlled right away. */
+export function windowTag(w: Pick<RdWindow, 'onScreen' | 'minimized'>): string | null {
+  if (w.minimized) return 'Minimized';
+  return w.onScreen ? null : 'Other Space';
+}
+
+/** Why a launch ended without a window, in words a person can act on. */
+export const OPEN_FAILURE_COPY: Record<string, { title: (app: string) => string; body: string }> = {
+  no_window: { title: (a) => `${a} opened, but no window showed up`, body: 'It may be waiting for a sign-in or permission dialog on the Mac, or it lives in the menu bar only.' },
+  not_found: { title: (a) => `${a} is not installed on the Mac`, body: 'It may have been moved or removed since the list was made.' },
+  permission: { title: () => 'The Mac needs a permission first', body: 'Allow Screen Recording for Solco in System Settings ▸ Privacy & Security, then try again.' },
+  launch: { title: (a) => `${a} would not start`, body: 'The Mac refused to launch it. Try opening it on the Mac once.' },
+  failed: { title: (a) => `Could not open ${a}`, body: 'Something went wrong on the Mac. Try again.' },
+};
+
+export const GONE_COPY: Record<string, (app: string) => string> = {
+  closed: (a) => `${a} was closed on the Mac`,
+  app_quit: (a) => `${a} was quit on the Mac`,
+  minimized: (a) => `${a} was minimized on the Mac`,
+  hidden: (a) => `${a} was hidden on the Mac`,
+};

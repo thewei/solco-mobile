@@ -75,7 +75,7 @@ export function useRemoteDesktop() {
   }, [session]);
 
   const start = useCallback(
-    (mode: RdMode, tier?: RdTier, displayId?: string) => session.start({ mode, tier, displayId }),
+    (mode: RdMode, tier?: RdTier, displayId?: string, idle?: boolean) => session.start({ mode, tier, displayId, idle }),
     [session],
   );
   const end = useCallback(() => session.end(), [session]);

@@ -10,7 +10,7 @@ import { Icon } from '@/components/icon';
 import { IconSearch, IconX } from '@/theme/glyphs';
 import { colors, fontFamilies, metrics, radii, type as typeScale } from '@/theme/tokens';
 
-export function SearchField({ value, onChangeText, placeholder }: { value: string; onChangeText: (text: string) => void; placeholder: string }) {
+export function SearchField({ value, onChangeText, placeholder, autoFocus = true }: { value: string; onChangeText: (text: string) => void; placeholder: string; /** Off where the field sits in a page body (the keyboard should not open on arrival). */ autoFocus?: boolean }) {
   const [focused, setFocused] = useState(false);
   return (
     <View
@@ -31,7 +31,7 @@ export function SearchField({ value, onChangeText, placeholder }: { value: strin
       }}>
       <Icon as={IconSearch} size="md" tone="muted" />
       <TextInput
-        autoFocus
+        autoFocus={autoFocus}
         accessibilityLabel={placeholder}
         value={value}
         onChangeText={onChangeText}

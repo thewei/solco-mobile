@@ -7,6 +7,7 @@
 export { default as IconAdjustmentsHorizontal } from '@tabler/icons-react-native/IconAdjustmentsHorizontal';
 export { default as IconAlertCircle } from '@tabler/icons-react-native/IconAlertCircle';
 export { default as IconAlertTriangle } from '@tabler/icons-react-native/IconAlertTriangle';
+export { default as IconAppWindow } from '@tabler/icons-react-native/IconAppWindow';
 export { default as IconArchive } from '@tabler/icons-react-native/IconArchive';
 export { default as IconArrowDown } from '@tabler/icons-react-native/IconArrowDown';
 export { default as IconArrowLeft } from '@tabler/icons-react-native/IconArrowLeft';
@@ -82,6 +83,7 @@ export { default as IconShare } from '@tabler/icons-react-native/IconShare';
 export { default as IconShieldExclamation } from '@tabler/icons-react-native/IconShieldExclamation';
 export { default as IconSparkles } from '@tabler/icons-react-native/IconSparkles';
 export { default as IconStack2 } from '@tabler/icons-react-native/IconStack2';
+export { default as IconSwitchHorizontal } from '@tabler/icons-react-native/IconSwitchHorizontal';
 export { default as IconTerminal2 } from '@tabler/icons-react-native/IconTerminal2';
 export { default as IconTool } from '@tabler/icons-react-native/IconTool';
 export { default as IconTrash } from '@tabler/icons-react-native/IconTrash';

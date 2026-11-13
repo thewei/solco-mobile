@@ -1876,6 +1876,8 @@ export const rdInfoSchema = z.object({
   permissions: rdPermissionsSchema,
   requireApproval: z.boolean(),
   tiers: z.array(rdTierSchema),
+  /** Optional features of this Mac; absent on a Mac that predates them. */
+  capabilities: z.object({ windows: z.boolean().optional() }).optional(),
 });
 export type RdInfo = z.infer<typeof rdInfoSchema>;
 
@@ -1886,8 +1888,35 @@ export const rdOfferSchema = z.object({
   mode: rdModeSchema.optional(),
   displayId: z.string().optional(),
   tier: rdTierSchema.optional(),
+  /** Window mode: open without capturing anything; the first picture is the window chosen next. */
+  idle: z.boolean().optional(),
 });
 export type RdOffer = z.infer<typeof rdOfferSchema>;
+
+// Window mode: the phone chooses one application window instead of the whole desktop. Ids are opaque. Titles, thumbnails
+// and app names are the Mac's screen content: they are shown, never logged or stored.
+export const rdWindowSchema = z.object({
+  id: z.string(),
+  app: z.string(),
+  bundleId: z.string().optional(),
+  title: z.string().optional(),
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+  /** False = minimized, hidden or on another Space: it can be watched, and is brought forward on request. */
+  onScreen: z.boolean(),
+  minimized: z.boolean().optional(),
+});
+export type RdWindow = z.infer<typeof rdWindowSchema>;
+export const rdAppSchema = z.object({ bundleId: z.string(), name: z.string(), running: z.boolean() });
+export type RdApp = z.infer<typeof rdAppSchema>;
+export const rdWindowTargetSchema = z.object({ id: z.string(), app: z.string(), bundleId: z.string().optional(), title: z.string().optional(), onScreen: z.boolean() });
+export type RdWindowTarget = z.infer<typeof rdWindowTargetSchema>;
+export const RD_GONE_REASONS = ['closed', 'app_quit', 'minimized', 'hidden'] as const;
+export const RD_APP_OPEN_FAILURES = ['not_found', 'permission', 'no_window', 'launch', 'failed'] as const;
+/** What the video shows: `display` (absent = display), one `window`, or `none` (opened idle, or the window left). */
+export const rdTargetSchema = z.enum(['display', 'window', 'none']);
 
 const rdStateFields = {
   mode: rdModeSchema,
@@ -1905,6 +1934,8 @@ const rdStateFields = {
   /** The Mac's lock screen is up; `canUnlock` = the Mac holds a saved login password it can type (never sent here). */
   locked: z.boolean().optional(),
   canUnlock: z.boolean().optional(),
+  target: rdTargetSchema.optional(),
+  window: rdWindowTargetSchema.optional(),
 };
 export const rdSessionStateSchema = z.object(rdStateFields);
 export type RdSessionState = z.infer<typeof rdSessionStateSchema>;
@@ -1948,11 +1979,18 @@ export const rdMacMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('clipboard.text'), text: z.string() }),
   z.object({
     type: z.literal('error'),
-    code: z.enum([...RD_REFUSALS, 'view_only', 'not_connected', 'session_ended', 'capture_failed', 'unlock_unavailable', 'unlock_failed', 'privacy_unavailable']),
+    code: z.enum([...RD_REFUSALS, 'view_only', 'not_connected', 'session_ended', 'capture_failed', 'unlock_unavailable', 'unlock_failed', 'privacy_unavailable', 'window_not_found', 'window_offscreen', 'app_not_found', 'app_open_failed', 'windows_unavailable']),
     message: z.string().optional(),
   }),
   z.object({ type: z.literal('pong'), t: z.number() }),
   rdStatsSchema,
+  z.object({ type: z.literal('windows.snapshot'), windows: z.array(rdWindowSchema) }),
+  z.object({ type: z.literal('apps.snapshot'), apps: z.array(rdAppSchema) }),
+  z.object({ type: z.literal('app.icon'), bundleId: z.string(), png: z.string() }),
+  z.object({ type: z.literal('window.thumb'), windowId: z.string(), jpeg: z.string() }),
+  z.object({ type: z.literal('app.opening'), bundleId: z.string() }),
+  z.object({ type: z.literal('app.open_failed'), bundleId: z.string(), reason: z.enum(RD_APP_OPEN_FAILURES) }),
+  z.object({ type: z.literal('window.gone'), windowId: z.string(), reason: z.enum(RD_GONE_REASONS) }),
 ]);
 export type RdMacMessage = z.infer<typeof rdMacMessageSchema>;
 
@@ -1987,8 +2025,15 @@ export const rdPhoneMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('session.end') }),
   z.object({ type: z.literal('input.release_all') }),
   z.object({ type: z.literal('stats.request') }),
+  z.object({ type: z.literal('windows.list') }),
+  z.object({ type: z.literal('apps.list') }),
+  z.object({ type: z.literal('app.icon.get'), bundleId: z.string().min(1).max(256) }),
+  z.object({ type: z.literal('window.thumb.get'), windowId: z.string().min(1), maxWidth: z.number().int().positive().max(480).optional() }),
+  z.object({ type: z.literal('target.select'), kind: z.enum(['display', 'window']), id: z.string().min(1) }),
+  z.object({ type: z.literal('target.activate') }),
+  z.object({ type: z.literal('app.open'), bundleId: z.string().min(1).max(256) }),
 ]);
 export type RdPhoneMessage = z.infer<typeof rdPhoneMessageSchema>;
 
 /** Limits the Mac enforces on one message; the client stays under them. */
-export const RD_LIMITS = { maxMessageBytes: 64 * 1024, maxTextInsertRunes: 4096, maxClipboardBytes: 256 * 1024, maxScrollDelta: 4000 } as const;
+export const RD_LIMITS = { maxMessageBytes: 64 * 1024, maxTextInsertRunes: 4096, maxClipboardBytes: 256 * 1024, maxScrollDelta: 4000, maxThumbWidth: 480, maxBundleIdLength: 256 } as const;
