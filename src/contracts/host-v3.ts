@@ -1965,8 +1965,6 @@ const rdStateFields = {
   fitted: z.boolean().optional(),
   /** The app would not go narrower than `minW` points: the picture is scaled by `scale` (< 1) to fit the phone. */
   clamped: z.object({ minW: z.number(), scale: z.number() }).optional(),
-  /** Steps of the app's own Zoom In pressed on the shown window (the Mac gives them back with the window); absent = 0. */
-  zoom: z.number().int().min(0).max(8).optional(),
 };
 export const rdSessionStateSchema = z.object(rdStateFields);
 export type RdSessionState = z.infer<typeof rdSessionStateSchema>;
@@ -2070,7 +2068,6 @@ export const rdPhoneMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('window.fit'), viewport: rdViewportSchema }),
   z.object({ type: z.literal('window.fit.off') }),
   z.object({ type: z.literal('window.menu.get') }),
-  z.object({ type: z.literal('window.zoom'), dir: z.enum(['in', 'out']) }),
   z.object({ type: z.literal('window.menu.invoke'), path: z.array(z.number().int().min(0).max(999)).min(2).max(4) }),
 ]);
 export type RdPhoneMessage = z.infer<typeof rdPhoneMessageSchema>;

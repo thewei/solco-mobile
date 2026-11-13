@@ -98,8 +98,6 @@ export interface RdSnapshot {
   windows: RdWindowCatalog;
   /** Window fit: what the user wants (the top bar's Fit | Original) and whether the Mac said this window cannot be resized. */
   fit: { wanted: boolean; blocked: boolean };
-  /** The window whose app has no Zoom In the Mac could press (the A− / A+ buttons are not shown for it). */
-  zoomUnavailable: string | null;
   menu: RdMenuState;
 }
 
@@ -116,7 +114,7 @@ export const DEGRADED_MS = 5_000;
 export const END_LINGER_MS = 800;
 export const DEAD_MS = 10_000;
 
-const INITIAL: RdSnapshot = { status: 'idle', mode: null, state: null, streamURL: null, stats: null, rttMs: null, degraded: false, reconnecting: null, error: null, notice: null, clipboardIn: null, windows: EMPTY_CATALOG, fit: { wanted: true, blocked: false }, zoomUnavailable: null, menu: EMPTY_MENU };
+const INITIAL: RdSnapshot = { status: 'idle', mode: null, state: null, streamURL: null, stats: null, rttMs: null, degraded: false, reconnecting: null, error: null, notice: null, clipboardIn: null, windows: EMPTY_CATALOG, fit: { wanted: true, blocked: false }, menu: EMPTY_MENU };
 
 /** Messages that still make sense without control (everything else would only earn a `view_only` error). */
 const VIEW_SAFE = new Set(['ping', 'display.select', 'quality.set', 'keyframe.request', 'session.end', 'stats.request', 'clipboard.get', 'windows.list', 'apps.list', 'app.icon.get', 'window.thumb.get', 'target.select', 'window.menu.get']);
@@ -154,8 +152,6 @@ export class RdSession {
   private fitOffAwait: ReturnType<typeof setTimeout> | null = null;
   /** The window whose menu bar was asked for (not asked twice for the same window). */
   private menuAsked: string | null = null;
-  /** The window a `window.zoom` is out for (its refusal is about zoom, not about the Menu sheet). */
-  private zoomAwait: string | null = null;
   private iconAsked = new Set<string>();
   private thumbAsked = new Set<string>();
   private lostAt = 0;
@@ -196,7 +192,6 @@ export class RdSession {
     if (this.fitOffAwait) clearTimeout(this.fitOffAwait);
     this.fitOffAwait = null;
     this.menuAsked = null;
-    this.zoomAwait = null;
     this.iconAsked.clear();
     this.thumbAsked.clear();
     this.set({ ...INITIAL, status: 'requesting' });
@@ -353,14 +348,6 @@ export class RdSession {
     this.reconcileFit();
   }
 
-  /** One step of the shown app's own text zoom (the Mac presses its Zoom In / Zoom Out and gives the steps back with the window). */
-  zoom(dir: 'in' | 'out'): void {
-    const id = this.snap.state?.window?.id;
-    if (!id || this.snap.state?.target !== 'window') return;
-    this.zoomAwait = id;
-    this.send.windowZoom(dir);
-  }
-
   /** Read the shown app's menu bar again (opening the Menu sheet shows the last one at once and refreshes it). */
   loadMenu(): void {
     this.send.windowMenuGet();
@@ -489,7 +476,6 @@ export class RdSession {
       case 'session.state': {
         const { type: _type, ...state } = m;
         void _type;
-        this.zoomAwait = null;
         if (state.target === 'window' && state.window) this.wantWindow = state.window.id;
         else if (state.target !== 'none') this.wantWindow = null;
         // a window is showing (or a display is back): a launch or an old "gone" no longer applies
@@ -548,12 +534,7 @@ export class RdSession {
         else if (m.outcome === 'skipped') this.set({ notice: 'You moved that window on the Mac, so it was left where it is.' });
         break;
       case 'error':
-        if (this.zoomAwait && (m.code === 'menu_unavailable' || m.code === 'menu_item_unavailable' || m.code === 'bad_request')) {
-          // the answer to a zoom press: this app has no Zoom In the Mac can use (an older Mac answers bad_request)
-          const id = this.zoomAwait;
-          this.zoomAwait = null;
-          this.set({ zoomUnavailable: id, notice: 'This app has no text zoom the phone can press.' });
-        } else if (m.code === 'menu_unavailable') {
+        if (m.code === 'menu_unavailable') {
           // an answer about a window we have moved on from says nothing about this one
           if (this.snap.menu.windowId && (m.windowId === undefined || m.windowId === this.snap.menu.windowId)) this.set({ menu: { ...this.snap.menu, unavailable: true } }); // no notice: the button just is not there
         } else if (m.code === 'menu_item_unavailable') {
