@@ -1,0 +1,196 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { rdAnswerSchema, type RdViewport } from '@/contracts/host-v3';
+import { FIT_DEBOUNCE_MS, FIT_GRACE_MS, RdSession, type PeerEvents, type RdPeer } from './session';
+
+const fixture = (name: string) => readFileSync(join(import.meta.dirname, '..', '..', 'contracts', '__fixtures__', 'v3', name), 'utf8');
+const frame = (name: string) => fixture(`remote-desktop-ctl-${name}.json`);
+const answer = rdAnswerSchema.parse(JSON.parse(fixture('remote-desktop-answer.json')));
+const idleAnswer = { ...answer, state: { ...answer.state, target: 'none' as const } };
+const windowState = frame('session-state-window');
+const fittedState = frame('session-state-fitted');
+const otherWindow = JSON.stringify({ ...JSON.parse(windowState), window: { id: '4211', app: 'Safari', onScreen: true } });
+
+const portrait: RdViewport = { w: 390, h: 844, scale: 3, insets: { top: 47, bottom: 34, left: 0, right: 0 } };
+const landscape: RdViewport = { w: 844, h: 390, scale: 3, insets: { top: 0, bottom: 21, left: 47, right: 47 } };
+
+class FakePeer implements RdPeer {
+  control: string[] = [];
+  constructor(readonly events: PeerEvents) {}
+  async createOffer() {
+    return 'offer-sdp';
+  }
+  async accept() {}
+  sendControl(t: string) {
+    this.control.push(t);
+    return true;
+  }
+  sendPointer() {
+    return true;
+  }
+  close() {}
+  sent() {
+    return this.control.map((t) => JSON.parse(t) as { type: string; [k: string]: unknown });
+  }
+  fits() {
+    return this.sent().filter((m) => m.type === 'window.fit' || m.type === 'window.fit.off');
+  }
+}
+
+async function rig(mode: 'full' | 'view' = 'full') {
+  const peers: FakePeer[] = [];
+  const session = new RdSession({
+    host: { remoteDesktopSession: async () => ({ ...idleAnswer, state: { ...idleAnswer.state, mode } }) } as never,
+    createPeer: (_ice, events) => {
+      const p = new FakePeer(events);
+      peers.push(p);
+      return p;
+    },
+  });
+  await session.start({ mode, idle: true });
+  const peer = peers[0]!;
+  peer.events.onControlOpen();
+  peer.control.length = 0;
+  return { session, peer, peers, mac: (raw: string) => peer.events.onControlText(raw) };
+}
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+describe('window fit', () => {
+  it('fits the chosen window to the phone once, and not again for the same state', async () => {
+    const r = await rig();
+    r.session.setViewport(portrait);
+    expect(r.peer.fits()).toEqual([]); // no window yet
+    r.mac(windowState);
+    expect(r.peer.fits()).toEqual([{ type: 'window.fit', viewport: portrait }]);
+    r.mac(windowState);
+    r.mac(fittedState);
+    expect(r.peer.fits()).toHaveLength(1);
+  });
+
+  it('a window chosen before the screen was measured is fitted as soon as it is', async () => {
+    const r = await rig();
+    r.mac(windowState);
+    expect(r.peer.fits()).toEqual([]);
+    r.session.setViewport(portrait);
+    expect(r.peer.fits()).toHaveLength(1);
+  });
+
+  it('a rotation re-fits once, after the layout settled for 0.3 s', async () => {
+    const r = await rig();
+    r.session.setViewport(portrait);
+    r.mac(windowState);
+    r.mac(fittedState);
+    r.peer.control.length = 0;
+    r.session.setViewport({ ...landscape, insets: { ...landscape.insets, top: 5 } });
+    r.session.setViewport(landscape);
+    await vi.advanceTimersByTimeAsync(FIT_DEBOUNCE_MS - 10);
+    expect(r.peer.fits()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(r.peer.fits()).toEqual([{ type: 'window.fit', viewport: landscape }]);
+  });
+
+  it('choosing another window fits that one', async () => {
+    const r = await rig();
+    r.session.setViewport(portrait);
+    r.mac(windowState);
+    r.mac(fittedState);
+    r.peer.control.length = 0;
+    r.mac(otherWindow);
+    expect(r.peer.fits()).toEqual([{ type: 'window.fit', viewport: portrait }]);
+  });
+
+  it('Original gives the window back, and Fit again resizes it', async () => {
+    const r = await rig();
+    r.session.setViewport(portrait);
+    r.mac(windowState);
+    r.mac(fittedState);
+    r.peer.control.length = 0;
+    r.session.setFit(false);
+    expect(r.peer.fits()).toEqual([{ type: 'window.fit.off' }]);
+    r.mac(frame('window-restored'));
+    expect(r.session.getSnapshot().notice).toMatch(/own size/);
+    r.mac(windowState); // the Mac's state after the restore
+    r.peer.control.length = 0;
+    expect(r.peer.fits()).toEqual([]); // Original stays Original
+    r.session.setFit(true);
+    expect(r.peer.fits()).toEqual([{ type: 'window.fit', viewport: portrait }]);
+  });
+
+  it('Original on a window that is not fitted sends nothing', async () => {
+    const r = await rig();
+    r.session.setFit(false);
+    r.session.setViewport(portrait);
+    r.mac(windowState);
+    expect(r.peer.fits()).toEqual([]);
+  });
+
+  it('a view-only session never moves a window', async () => {
+    const r = await rig('view');
+    r.session.setViewport(portrait);
+    r.mac(JSON.stringify({ ...JSON.parse(windowState), mode: 'view' }));
+    expect(r.peer.fits()).toEqual([]);
+  });
+
+  it('a window the Mac cannot resize is shown as it is, said once, and not asked again', async () => {
+    const r = await rig();
+    r.session.setViewport(portrait);
+    r.mac(windowState);
+    r.mac(frame('error-fit-unavailable'));
+    expect(r.session.getSnapshot().fit.blocked).toBe(true);
+    expect(r.session.getSnapshot().notice).toMatch(/cannot be resized/);
+    r.mac(windowState);
+    r.session.setViewport(landscape);
+    await vi.advanceTimersByTimeAsync(FIT_DEBOUNCE_MS + 10);
+    expect(r.peer.fits()).toHaveLength(1);
+    r.mac(otherWindow); // another window may well be resizable
+    expect(r.session.getSnapshot().fit.blocked).toBe(false);
+    expect(r.peer.fits()).toHaveLength(2);
+  });
+
+  it('when the person at the Mac puts the window back, the phone follows and does not fit it again', async () => {
+    const r = await rig();
+    r.session.setViewport(portrait);
+    r.mac(windowState);
+    r.mac(fittedState);
+    r.peer.control.length = 0;
+    r.mac(frame('window-restored'));
+    r.mac(windowState);
+    expect(r.session.getSnapshot().fit.wanted).toBe(false);
+    expect(r.peer.fits()).toEqual([]);
+  });
+
+  it('says so when a window was left where the user put it', async () => {
+    const r = await rig();
+    r.mac(frame('window-restored-skipped'));
+    expect(r.session.getSnapshot().notice).toMatch(/moved that window/);
+  });
+
+  it('the clamped state is kept for the hint bar', async () => {
+    const r = await rig();
+    r.mac(frame('session-state-clamped'));
+    expect(r.session.getSnapshot().state).toMatchObject({ fitted: true, clamped: { minW: 520, scale: 0.75 } });
+  });
+
+  it('after a lost link the same window is fitted again once it is chosen, and the loss is timed from when it began', async () => {
+    const r = await rig();
+    r.session.setViewport(portrait);
+    r.mac(windowState);
+    r.mac(fittedState);
+    r.peer.events.onState('failed');
+    await vi.advanceTimersByTimeAsync(1);
+    const lost = r.session.getSnapshot().reconnecting;
+    expect(lost).not.toBeNull();
+    expect(lost!.since).toBeGreaterThan(0);
+    expect(FIT_GRACE_MS).toBe(2 * 60 * 1000);
+    const next = r.peers.at(-1)!;
+    next.events.onControlOpen();
+    expect(next.sent().find((m) => m.type === 'target.select')).toMatchObject({ id: '4210' });
+    next.events.onControlText(fittedState); // the Mac kept it fitted through the grace
+    expect(next.fits()).toEqual([{ type: 'window.fit', viewport: portrait }]);
+  });
+});

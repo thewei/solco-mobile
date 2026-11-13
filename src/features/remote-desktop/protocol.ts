@@ -3,7 +3,7 @@
 //           what the Mac would drop — and `parseMacMessage`.
 // [POS]: The one place a control message is composed or decoded; screens and gestures never hand-write JSON.
 // [PROTOCOL]: 变更时更新此头部，然后检查 ../CLAUDE.md（如存在）与 contracts/host-v3.ts
-import { RD_LIMITS, rdMacMessageSchema, type RdButton, type RdMacMessage, type RdPhoneMessage, type RdTier } from '@/contracts/host-v3';
+import { RD_LIMITS, rdMacMessageSchema, type RdButton, type RdMacMessage, type RdPhoneMessage, type RdTier, type RdViewport } from '@/contracts/host-v3';
 
 export type RdChannelName = 'control' | 'pointer';
 
@@ -115,6 +115,14 @@ export function createSender(emit: (out: Outgoing) => void, displayId?: () => st
     /** Bring the shown window forward on the Mac (it was on another Space or minimized) — controlling it needs this. */
     targetActivate() {
       control({ type: 'target.activate' });
+    },
+    /** Resize the shown window to the phone's screen (the Mac journals the original frame first and gives it back later). */
+    windowFit(viewport: RdViewport) {
+      control({ type: 'window.fit', viewport });
+    },
+    /** Give the shown window back its own size now (the session goes on). */
+    windowFitOff() {
+      control({ type: 'window.fit.off' });
     },
     appOpen(bundleId: string) {
       if (bundleId) control({ type: 'app.open', bundleId: bundleId.slice(0, RD_LIMITS.maxBundleIdLength) });

@@ -10,11 +10,14 @@
 //        session stays `live` with `reconnecting` set, the last picture stays frozen on screen, and new
 //        offers are made on a short ladder (the Mac swaps in the new link of the same phone at once) until
 //        the first control message returns and the picture resumes — or two minutes pass and it fails.
-//        `nudge()` (network changed, app foregrounded) probes a live link or skips the wait. No React and
-//        no react-native-webrtc here.
+//        `nudge()` (network changed, app foregrounded) probes a live link or skips the wait. Window fit
+//        (`setViewport` / `setFit`, `reconcileFit`): the shown window is fitted to the phone's screen once per
+//        window + viewport (rotation debounced 0.3 s), given back on Original, left alone when the Mac says it
+//        cannot be resized or the person at the Mac put it back; a new link starts unfitted and is reconciled
+//        after the window is chosen again. No React and no react-native-webrtc here.
 // [PROTOCOL]: 变更时更新此头部
 import { HostV3Error } from '@/lib/host-client-v3';
-import { RD_PROTOCOL, type P2PIceServer, type RdAnswer, type RdApp, type RdMode, type RdOffer, type RdSessionState, type RdStats, type RdTier, type RdWindow, type RD_APP_OPEN_FAILURES, type RD_GONE_REASONS } from '@/contracts/host-v3';
+import { RD_PROTOCOL, type P2PIceServer, type RdAnswer, type RdApp, type RdMode, type RdOffer, type RdSessionState, type RdStats, type RdTier, type RdViewport, type RdWindow, type RD_APP_OPEN_FAILURES, type RD_GONE_REASONS } from '@/contracts/host-v3';
 import { REFUSAL_COPY } from './quality';
 import { ATTEMPT_TIMEOUT_MS, PROBE_MS, SIGNAL_TIMEOUT_MS, RECONNECT_TIER, RECONNECT_WINDOW_MS, RESTORE_AFTER_MS, reconnectDelay } from './reconnect';
 import { createSender, parseMacMessage, encode, type Outgoing, type Sender } from './protocol';
@@ -77,20 +80,27 @@ export interface RdSnapshot {
   /** No pong for a while: the picture may be stale. */
   degraded: boolean;
   /** The link died after it was live: the picture is frozen while new links are tried (status stays `live`). */
-  reconnecting: { attempt: number; /** why the previous attempt failed (a code, never text) */ last?: string } | null;
+  reconnecting: { attempt: number; /** why the previous attempt failed (a code, never text) */ last?: string; /** when the link was lost (ms, the session clock): a fitted window goes back after two minutes */ since: number } | null;
   error: { code: string; message: string } | null;
   /** A one-line transient remark (View only, capture failed …); cleared by the next one or `dismissNotice`. */
   notice: string | null;
   /** Bumped for each text the Mac's clipboard sent; `clipboardIn` is the latest. */
   clipboardIn: { text: string; n: number } | null;
   windows: RdWindowCatalog;
+  /** Window fit: what the user wants (the top bar's Fit | Original) and whether the Mac said this window cannot be resized. */
+  fit: { wanted: boolean; blocked: boolean };
 }
+
+/** How long a fitted window waits on the Mac after the link was lost before it goes back (the Mac's own grace). */
+export const FIT_GRACE_MS = 120_000;
+/** A rotation re-fits once the phone has settled; a burst of layout changes is one fit. */
+export const FIT_DEBOUNCE_MS = 300;
 
 export const PING_MS = 2_000;
 export const DEGRADED_MS = 5_000;
 export const DEAD_MS = 10_000;
 
-const INITIAL: RdSnapshot = { status: 'idle', mode: null, state: null, streamURL: null, stats: null, rttMs: null, degraded: false, reconnecting: null, error: null, notice: null, clipboardIn: null, windows: EMPTY_CATALOG };
+const INITIAL: RdSnapshot = { status: 'idle', mode: null, state: null, streamURL: null, stats: null, rttMs: null, degraded: false, reconnecting: null, error: null, notice: null, clipboardIn: null, windows: EMPTY_CATALOG, fit: { wanted: true, blocked: false } };
 
 /** Messages that still make sense without control (everything else would only earn a `view_only` error). */
 const VIEW_SAFE = new Set(['ping', 'display.select', 'quality.set', 'keyframe.request', 'session.end', 'stats.request', 'clipboard.get', 'windows.list', 'apps.list', 'app.icon.get', 'window.thumb.get', 'target.select']);
@@ -118,6 +128,12 @@ export class RdSession {
   private resume: { mode: RdMode; tier?: RdTier; displayId?: string; idle?: boolean } | null = null;
   /** The window being shown (window mode): chosen again after a reconnect, because a new link starts idle. */
   private wantWindow: string | null = null;
+  /** The phone's screen, as the UI last measured it (null until it has). */
+  private viewport: RdViewport | null = null;
+  private viewportTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The window + viewport the Mac was last asked to fit (not asked twice for the same). */
+  private fitSent: string | null = null;
+  private fitBlockedFor: string | null = null;
   private iconAsked = new Set<string>();
   private thumbAsked = new Set<string>();
   private lostAt = 0;
@@ -154,6 +170,7 @@ export class RdSession {
     this.controlOpen = this.pointerOpen = false;
     this.resume = { mode: opts.mode, tier: opts.tier, displayId: opts.displayId, idle: opts.idle };
     this.wantWindow = null;
+    this.fitSent = this.fitBlockedFor = null;
     this.iconAsked.clear();
     this.thumbAsked.clear();
     this.set({ ...INITIAL, status: 'requesting' });
@@ -248,6 +265,56 @@ export class RdSession {
       if (key !== windowId) delete next[key];
     }
     this.set({ windows: { ...this.snap.windows, thumbs: next } });
+  }
+
+  /**
+   * The phone's screen as measured now (points, device pixel ratio, safe-area insets). The first measure fits at once; a
+   * rotation or any later change waits for the layout to settle (0.3 s), so one turn is one fit.
+   */
+  setViewport(vp: RdViewport): void {
+    if (this.viewport && JSON.stringify(this.viewport) === JSON.stringify(vp)) return;
+    const first = this.viewport === null;
+    this.viewport = vp;
+    if (this.viewportTimer) clearTimeout(this.viewportTimer);
+    this.viewportTimer = null;
+    if (first) return this.reconcileFit();
+    this.viewportTimer = setTimeout(() => {
+      this.viewportTimer = null;
+      this.reconcileFit();
+    }, FIT_DEBOUNCE_MS);
+  }
+
+  /** The top bar's Fit | Original: Fit resizes the shown window to the phone, Original gives it back its own size. */
+  setFit(wanted: boolean): void {
+    if (this.snap.fit.wanted === wanted) return;
+    this.set({ fit: { ...this.snap.fit, wanted } });
+    this.reconcileFit();
+  }
+
+  /**
+   * Make the Mac's window match what the user wants: fit it when it is not fitted for this viewport, hand it back when
+   * Original is chosen. Idempotent — it is called after every state message and viewport change.
+   */
+  private reconcileFit(): void {
+    const { state, mode, status, reconnecting } = this.snap;
+    const win = state?.target === 'window' ? state.window : undefined;
+    if (this.fitBlockedFor !== (win?.id ?? null)) this.fitBlockedFor = null; // the refusal was about another window
+    if (this.snap.fit.blocked !== (this.fitBlockedFor !== null)) this.set({ fit: { ...this.snap.fit, blocked: this.fitBlockedFor !== null } });
+    if (status !== 'live' || reconnecting || !this.controlOpen || mode !== 'full') return;
+    if (!win) {
+      this.fitSent = null;
+      return;
+    }
+    if (this.snap.fit.wanted) {
+      if (!this.viewport || this.fitBlockedFor === win.id) return;
+      const key = `${win.id}|${JSON.stringify(this.viewport)}`;
+      if (this.fitSent === key) return;
+      this.fitSent = key;
+      this.send.windowFit(this.viewport);
+    } else {
+      this.fitSent = null;
+      if (state?.fitted) this.send.windowFitOff();
+    }
   }
 
   /** Show this window (its picture replaces whatever the video showed). */
@@ -362,7 +429,12 @@ export class RdSession {
         else if (state.target !== 'none') this.wantWindow = null;
         // a window is showing (or a display is back): a launch or an old "gone" no longer applies
         const w = this.snap.windows;
-        this.set({ state, mode: state.mode, ...(state.target === 'window' || state.target === undefined || state.target === 'display' ? { windows: { ...w, opening: null, openFailed: null, gone: null } } : null) });
+        // the person at the Mac put the window back (or it was moved there): Original is what the picture now is
+        const prev = this.snap.state;
+        const ownerRestored = this.fitSent !== null && prev?.fitted === true && state.fitted !== true && state.window?.id === prev.window?.id && state.target === 'window';
+        if (ownerRestored) this.fitSent = null;
+        this.set({ state, mode: state.mode, ...(ownerRestored ? { fit: { ...this.snap.fit, wanted: false } } : null), ...(state.target === 'window' || state.target === undefined || state.target === 'display' ? { windows: { ...w, opening: null, openFailed: null, gone: null } } : null) });
+        this.reconcileFit();
         break;
       }
       case 'pong':
@@ -397,8 +469,16 @@ export class RdSession {
         this.wantWindow = null;
         this.set({ windows: { ...this.snap.windows, gone: { windowId: m.windowId, reason: m.reason, app: this.snap.state?.window?.app } } });
         break;
+      case 'window.restored':
+        if (m.outcome === 'restored') this.set({ notice: 'The window is back at its own size.' });
+        else if (m.outcome === 'skipped') this.set({ notice: 'You moved that window on the Mac, so it was left where it is.' });
+        break;
       case 'error':
-        if (m.code === 'session_ended') this.finish('ended', null);
+        if (m.code === 'fit_unavailable') {
+          this.fitBlockedFor = this.snap.state?.window?.id ?? null;
+          this.fitSent = null;
+          this.set({ fit: { ...this.snap.fit, blocked: this.fitBlockedFor !== null }, notice: 'This window cannot be resized, so it is shown at its own size.' });
+        } else if (m.code === 'session_ended') this.finish('ended', null);
         else if (m.code === 'view_only') this.set({ notice: 'View only — the Mac did not allow control.' });
         else if (m.code === 'window_offscreen') this.set({ notice: 'This window is not on the Mac’s screen — bring it forward first.' });
         else if (m.code === 'window_not_found') this.set({ notice: 'That window is gone.' });
@@ -452,7 +532,8 @@ export class RdSession {
     this.attemptN = 0;
     this.clearRestore();
     this.restoreTier = this.snap.state?.tier ?? this.resume.tier ?? null;
-    this.set({ reconnecting: { attempt: 0 }, degraded: false });
+    this.fitSent = null; // the new link starts idle: what is fitted is settled again after the window is chosen
+    this.set({ reconnecting: { attempt: 0, since: this.lostAt }, degraded: false });
     this.t('lost');
     void this.attempt(0);
   }
@@ -477,7 +558,7 @@ export class RdSession {
     this.attemptStarted = this.now();
     this.attemptN += 1;
     this.pendingStream = null;
-    this.set({ reconnecting: { attempt: this.attemptN, last: this.snap.reconnecting?.last } });
+    this.set({ reconnecting: { attempt: this.attemptN, last: this.snap.reconnecting?.last, since: this.lostAt } });
     this.t(`attempt ${this.attemptN}`);
     this.attemptAnswered = false;
     this.armAttemptTimer(gen, SIGNAL_TIMEOUT_MS);
@@ -507,7 +588,7 @@ export class RdSession {
     // only the Mac's own refusal code can stop an outage; a relay hiccup, a timeout or a bug is a bad moment
     const code = error instanceof HostV3Error && error.code ? error.code : 'unreachable';
     this.t(`attempt ${this.attemptN} failed ${code}`);
-    this.set({ reconnecting: { attempt: this.attemptN, last: code } });
+    this.set({ reconnecting: { attempt: this.attemptN, last: code, since: this.lostAt } });
     const delay = reconnectDelay(this.attemptN - 1, code);
     if (delay === null) return this.fail(error); // a refusal is the Mac's answer: stop and say so
     this.retryTimer = setTimeout(() => void this.attempt(), delay);
@@ -560,6 +641,9 @@ export class RdSession {
     this.pendingStream = null;
     this.resume = null;
     this.wantWindow = null;
+    this.fitSent = this.fitBlockedFor = null;
+    if (this.viewportTimer) clearTimeout(this.viewportTimer);
+    this.viewportTimer = null;
     this.controlOpen = this.pointerOpen = false;
     const peer = this.peer;
     this.peer = null;

@@ -15,7 +15,7 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard as SoftKeyboard, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Keyboard as SoftKeyboard, PixelRatio, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, XStack, YStack } from 'tamagui';
 
@@ -35,7 +35,7 @@ import { IDENTITY_VIEWPORT, type Viewport } from '@/features/remote-desktop/geom
 import { APP_EXPOSE, KeyComposer, MISSION_CONTROL, SHOW_DESKTOP, SPACE_LEFT, SPACE_RIGHT, type Shortcut } from '@/features/remote-desktop/keys';
 import { hydrateRdPrefs, useRdPrefs } from '@/features/remote-desktop/prefs-store';
 import { TIER_LABEL } from '@/features/remote-desktop/quality';
-import type { RdSession, RdSnapshot } from '@/features/remote-desktop/session';
+import { FIT_GRACE_MS, type RdSession, type RdSnapshot } from '@/features/remote-desktop/session';
 import { useClipboardSync } from '@/features/remote-desktop/use-clipboard-sync';
 import { IconAdjustmentsHorizontal, IconAppWindow, IconArrowsMaximize, IconArrowsMinimize, IconChevronDown, IconCommand, IconDeviceDesktop, IconHandStop, IconKeyboard, IconLayoutGrid, IconPointer, IconSwitchHorizontal, IconX } from '@/theme/glyphs';
 import { colors, radii } from '@/theme/tokens';
@@ -92,6 +92,35 @@ function DockItem({ as, label, onPress, active = false }: { as: Glyph; label: st
   );
 }
 
+/** Fit | Original: the shown window at the phone's size, or at its own (the Mac gives it back at once). */
+function FitSwitch({ fit, onChange }: { fit: boolean; onChange: (fit: boolean) => void }) {
+  const seg = (on: boolean, label: string) => (
+    <Tap role="button" accessibilityLabel={label} accessibilityState={{ selected: fit === on }} onPress={() => onChange(on)} height={32} paddingHorizontal="$2.5" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={fit === on ? colors.accentSoft : 'transparent'}>
+      <Text color={fit === on ? colors.accentText : colors.textMuted} fontSize={12} fontWeight="650">{label}</Text>
+    </Tap>
+  );
+  return (
+    <XStack alignItems="center">
+      {seg(true, 'Fit')}
+      {seg(false, 'Original')}
+    </XStack>
+  );
+}
+
+/** "1:42" — the time left before a fitted window goes back on the Mac after the link was lost. */
+function useGraceLeft(since: number | null): string | null {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (since === null) return undefined;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(id);
+  }, [since]);
+  if (since === null) return null;
+  const left = Math.max(0, Math.ceil((since + FIT_GRACE_MS - now) / 1_000));
+  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+}
+
 /** Why the last reconnect attempt failed, in the words a person can act on. */
 const RECONNECT_REASON: Record<string, string> = {
   unreachable: 'waiting for a route to the Mac',
@@ -138,6 +167,19 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
   }, [wake]);
   useEffect(() => () => clearTimeout(toastTimer.current), []);
   const locked = snap.state?.locked === true;
+  // Window fit: the session fits the shown window to this screen (and re-fits after a rotation, once it settled).
+  const screen = useWindowDimensions();
+  useEffect(() => {
+    session.setViewport({
+      w: Math.round(screen.width),
+      h: Math.round(screen.height),
+      scale: PixelRatio.get(),
+      insets: { top: Math.round(insets.top), bottom: Math.round(insets.bottom), left: Math.round(insets.left), right: Math.round(insets.right) },
+    });
+  }, [session, screen.width, screen.height, insets.top, insets.bottom, insets.left, insets.right]);
+  const fitLeft = useGraceLeft(snap.reconnecting && snap.state?.fitted ? snap.reconnecting.since : null);
+  const canFit = windowMode && full && !snap.fit.blocked;
+  const clamped = windowMode ? snap.state?.clamped : undefined;
   useEffect(() => {
     if (locked) wake(); // the lock banner lives in the menus: bring them up when the Mac locks
   }, [locked, wake]);
@@ -276,6 +318,7 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
             <YStack paddingHorizontal="$2" flexShrink={1}>
               <Text color={colors.text} fontSize={13} fontWeight="600">Reconnecting to your Mac…</Text>
               {snap.reconnecting.attempt > 1 ? <Text color={colors.textMuted} fontSize={11}>{`Attempt ${snap.reconnecting.attempt} · ${RECONNECT_REASON[snap.reconnecting.last ?? ''] ?? 'retrying'}`}</Text> : null}
+              {fitLeft ? <Text color={colors.textMuted} fontSize={11}>{`The window goes back to its own size in ${fitLeft}`}</Text> : null}
             </YStack>
             <Tap role="button" accessibilityLabel="Cancel reconnecting" onPress={onEnd} height={32} paddingHorizontal="$3" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={colors.surfaceRaised}>
               <Text color={colors.text} fontSize={13} fontWeight="600">End</Text>
@@ -312,10 +355,18 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
                 <Text color={colors.textMuted} fontSize={12} paddingRight="$2.5" numberOfLines={1} flexShrink={1}>{line}</Text>
               </Pill>
               <Pill>
+                {canFit ? <FitSwitch fit={snap.fit.wanted} onChange={(on) => (session.setFit(on), wake())} /> : null}
                 <RoundButton as={landscape ? IconArrowsMinimize : IconArrowsMaximize} label={landscape ? 'Portrait' : 'Landscape'} onPress={() => (setLandscape((v) => !v), wake())} />
               </Pill>
             </XStack>
           </View>
+          {clamped && snap.fit.wanted ? (
+            <View style={{ position: 'absolute', top: insets.top + 64, left: 10, right: 10, alignItems: 'center' }} pointerEvents="none">
+              <Pill>
+                <Text color={colors.textMuted} fontSize={12} paddingHorizontal="$2">{`${win?.app ?? 'This app'} cannot get narrower than ${Math.round(clamped.minW)} pt — shown at ${Math.round(clamped.scale * 100)}%`}</Text>
+              </Pill>
+            </View>
+          ) : null}
           {snap.state?.locked ? (
             <View style={{ position: 'absolute', top: insets.top + 64, left: 10, right: 10, alignItems: 'center' }} pointerEvents="box-none">
               <Pill>

@@ -1917,6 +1917,16 @@ export const RD_GONE_REASONS = ['closed', 'app_quit', 'minimized', 'hidden'] as 
 export const RD_APP_OPEN_FAILURES = ['not_found', 'permission', 'no_window', 'launch', 'failed'] as const;
 /** What the video shows: `display` (absent = display), one `window`, or `none` (opened idle, or the window left). */
 export const rdTargetSchema = z.enum(['display', 'window', 'none']);
+/** The phone's screen in points, and what covers it (status bar, home indicator): the window is fitted to the rest. */
+export const rdViewportSchema = z.object({
+  w: z.number().positive(),
+  h: z.number().positive(),
+  scale: z.number().positive(),
+  insets: z.object({ top: z.number(), bottom: z.number(), left: z.number(), right: z.number() }),
+});
+export type RdViewport = z.infer<typeof rdViewportSchema>;
+/** `window.restored`: what became of a fitted window the Mac gave back. `skipped` = the user moved it on the Mac meanwhile. */
+export const RD_RESTORE_OUTCOMES = ['restored', 'skipped', 'gone'] as const;
 
 const rdStateFields = {
   mode: rdModeSchema,
@@ -1936,6 +1946,10 @@ const rdStateFields = {
   canUnlock: z.boolean().optional(),
   target: rdTargetSchema.optional(),
   window: rdWindowTargetSchema.optional(),
+  /** The shown window was resized to this phone's screen (and is given back when the session lets go of it). */
+  fitted: z.boolean().optional(),
+  /** The app would not go narrower than `minW` points: the picture is scaled by `scale` (< 1) to fit the phone. */
+  clamped: z.object({ minW: z.number(), scale: z.number() }).optional(),
 };
 export const rdSessionStateSchema = z.object(rdStateFields);
 export type RdSessionState = z.infer<typeof rdSessionStateSchema>;
@@ -1979,7 +1993,7 @@ export const rdMacMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('clipboard.text'), text: z.string() }),
   z.object({
     type: z.literal('error'),
-    code: z.enum([...RD_REFUSALS, 'view_only', 'not_connected', 'session_ended', 'capture_failed', 'unlock_unavailable', 'unlock_failed', 'privacy_unavailable', 'window_not_found', 'window_offscreen', 'app_not_found', 'app_open_failed', 'windows_unavailable']),
+    code: z.enum([...RD_REFUSALS, 'view_only', 'not_connected', 'session_ended', 'capture_failed', 'unlock_unavailable', 'unlock_failed', 'privacy_unavailable', 'window_not_found', 'window_offscreen', 'app_not_found', 'app_open_failed', 'windows_unavailable', 'fit_unavailable']),
     message: z.string().optional(),
   }),
   z.object({ type: z.literal('pong'), t: z.number() }),
@@ -1991,6 +2005,7 @@ export const rdMacMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('app.opening'), bundleId: z.string() }),
   z.object({ type: z.literal('app.open_failed'), bundleId: z.string(), reason: z.enum(RD_APP_OPEN_FAILURES) }),
   z.object({ type: z.literal('window.gone'), windowId: z.string(), reason: z.enum(RD_GONE_REASONS) }),
+  z.object({ type: z.literal('window.restored'), windowId: z.string(), outcome: z.enum(RD_RESTORE_OUTCOMES) }),
 ]);
 export type RdMacMessage = z.infer<typeof rdMacMessageSchema>;
 
@@ -2032,6 +2047,8 @@ export const rdPhoneMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('target.select'), kind: z.enum(['display', 'window']), id: z.string().min(1) }),
   z.object({ type: z.literal('target.activate') }),
   z.object({ type: z.literal('app.open'), bundleId: z.string().min(1).max(256) }),
+  z.object({ type: z.literal('window.fit'), viewport: rdViewportSchema }),
+  z.object({ type: z.literal('window.fit.off') }),
 ]);
 export type RdPhoneMessage = z.infer<typeof rdPhoneMessageSchema>;
 
