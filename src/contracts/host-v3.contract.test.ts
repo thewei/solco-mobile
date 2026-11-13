@@ -392,13 +392,13 @@ describe('v3 golden files', () => {
   it('remote desktop control channel: the Mac\'s messages parse and the phone\'s are what the Mac decodes', async () => {
     for (const name of ['session-state', 'session-state-locked', 'clipboard-text', 'error', 'error-message', 'error-unlock-failed', 'pong', 'stats',
       'session-state-window', 'session-state-idle', 'windows-snapshot', 'apps-snapshot', 'app-icon', 'window-thumb', 'app-opening', 'app-open-failed', 'window-gone', 'error-window-offscreen',
-      'session-state-fitted', 'session-state-clamped', 'window-restored', 'window-restored-skipped', 'error-fit-unavailable']) {
+      'session-state-fitted', 'session-state-clamped', 'window-restored', 'window-restored-skipped', 'error-fit-unavailable', 'error-menu-unavailable', 'error-menu-item', 'window-menu']) {
       exact(rdMacMessageSchema, await load(`remote-desktop-ctl-${name}.json`));
     }
     for (const name of [
       'pointer-move', 'pointer-button', 'pointer-scroll', 'key', 'text-insert', 'clipboard-set', 'clipboard-get',
       'display-select', 'quality-set', 'cursor-set', 'privacy-set', 'unlock-request', 'keyframe', 'ping', 'session-end', 'release-all', 'stats-request',
-      'windows-list', 'apps-list', 'app-icon-get', 'window-thumb-get', 'target-select-window', 'target-select-display', 'target-activate', 'app-open', 'window-fit', 'window-fit-off',
+      'windows-list', 'apps-list', 'app-icon-get', 'window-thumb-get', 'target-select-window', 'target-select-display', 'target-activate', 'app-open', 'window-fit', 'window-fit-off', 'window-menu-get', 'window-menu-invoke',
     ]) {
       exact(rdPhoneMessageSchema, await load(`remote-desktop-ctl-${name}.json`));
     }

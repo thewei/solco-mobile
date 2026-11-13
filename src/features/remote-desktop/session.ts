@@ -14,10 +14,11 @@
 //        (`setViewport` / `setFit`, `reconcileFit`): the shown window is fitted to the phone's screen once per
 //        window + viewport (rotation debounced 0.3 s), given back on Original, left alone when the Mac says it
 //        cannot be resized or the person at the Mac put it back; a new link starts unfitted and is reconciled
-//        after the window is chosen again. No React and no react-native-webrtc here.
+//        after the window is chosen again. App menu (`menu`, `loadMenu` / `pressMenu`): the shown window's menu bar
+//        is asked for once per window, forgotten with it; `menu_unavailable` hides the button. No React and no react-native-webrtc here.
 // [PROTOCOL]: 变更时更新此头部
 import { HostV3Error } from '@/lib/host-client-v3';
-import { RD_PROTOCOL, type P2PIceServer, type RdAnswer, type RdApp, type RdMode, type RdOffer, type RdSessionState, type RdStats, type RdTier, type RdViewport, type RdWindow, type RD_APP_OPEN_FAILURES, type RD_GONE_REASONS } from '@/contracts/host-v3';
+import { RD_PROTOCOL, type P2PIceServer, type RdAnswer, type RdApp, type RdMenuItem, type RdMode, type RdOffer, type RdSessionState, type RdStats, type RdTier, type RdViewport, type RdWindow, type RD_APP_OPEN_FAILURES, type RD_GONE_REASONS } from '@/contracts/host-v3';
 import { REFUSAL_COPY } from './quality';
 import { ATTEMPT_TIMEOUT_MS, PROBE_MS, SIGNAL_TIMEOUT_MS, RECONNECT_TIER, RECONNECT_WINDOW_MS, RESTORE_AFTER_MS, reconnectDelay } from './reconnect';
 import { createSender, parseMacMessage, encode, type Outgoing, type Sender } from './protocol';
@@ -69,6 +70,14 @@ const EMPTY_CATALOG: RdWindowCatalog = { windows: null, apps: null, icons: {}, t
 /** Thumbnails kept at once: a screenful and a little more. */
 const THUMB_CACHE = 24;
 
+/** The shown app's menu bar: asked for once per window; `unavailable` (the app has none we can read) hides the Menu button. */
+export interface RdMenuState {
+  windowId: string | null;
+  items: RdMenuItem[] | null;
+  unavailable: boolean;
+}
+const EMPTY_MENU: RdMenuState = { windowId: null, items: null, unavailable: false };
+
 export interface RdSnapshot {
   status: RdStatus;
   /** What was granted (the Mac may downgrade Full to View). */
@@ -89,6 +98,7 @@ export interface RdSnapshot {
   windows: RdWindowCatalog;
   /** Window fit: what the user wants (the top bar's Fit | Original) and whether the Mac said this window cannot be resized. */
   fit: { wanted: boolean; blocked: boolean };
+  menu: RdMenuState;
 }
 
 /** How long a fitted window waits on the Mac after the link was lost before it goes back (the Mac's own grace). */
@@ -100,10 +110,10 @@ export const PING_MS = 2_000;
 export const DEGRADED_MS = 5_000;
 export const DEAD_MS = 10_000;
 
-const INITIAL: RdSnapshot = { status: 'idle', mode: null, state: null, streamURL: null, stats: null, rttMs: null, degraded: false, reconnecting: null, error: null, notice: null, clipboardIn: null, windows: EMPTY_CATALOG, fit: { wanted: true, blocked: false } };
+const INITIAL: RdSnapshot = { status: 'idle', mode: null, state: null, streamURL: null, stats: null, rttMs: null, degraded: false, reconnecting: null, error: null, notice: null, clipboardIn: null, windows: EMPTY_CATALOG, fit: { wanted: true, blocked: false }, menu: EMPTY_MENU };
 
 /** Messages that still make sense without control (everything else would only earn a `view_only` error). */
-const VIEW_SAFE = new Set(['ping', 'display.select', 'quality.set', 'keyframe.request', 'session.end', 'stats.request', 'clipboard.get', 'windows.list', 'apps.list', 'app.icon.get', 'window.thumb.get', 'target.select']);
+const VIEW_SAFE = new Set(['ping', 'display.select', 'quality.set', 'keyframe.request', 'session.end', 'stats.request', 'clipboard.get', 'windows.list', 'apps.list', 'app.icon.get', 'window.thumb.get', 'target.select', 'window.menu.get']);
 
 export interface RdSessionOptions {
   host: RdHost;
@@ -134,6 +144,8 @@ export class RdSession {
   /** The window + viewport the Mac was last asked to fit (not asked twice for the same). */
   private fitSent: string | null = null;
   private fitBlockedFor: string | null = null;
+  /** The window whose menu bar was asked for (not asked twice for the same window). */
+  private menuAsked: string | null = null;
   private iconAsked = new Set<string>();
   private thumbAsked = new Set<string>();
   private lostAt = 0;
@@ -171,6 +183,7 @@ export class RdSession {
     this.resume = { mode: opts.mode, tier: opts.tier, displayId: opts.displayId, idle: opts.idle };
     this.wantWindow = null;
     this.fitSent = this.fitBlockedFor = null;
+    this.menuAsked = null;
     this.iconAsked.clear();
     this.thumbAsked.clear();
     this.set({ ...INITIAL, status: 'requesting' });
@@ -317,6 +330,26 @@ export class RdSession {
     }
   }
 
+  /** Read the shown app's menu bar again (opening the Menu sheet shows the last one at once and refreshes it). */
+  loadMenu(): void {
+    this.send.windowMenuGet();
+  }
+
+  /** Press one menu item by its index path (a menu, then items); the Mac refuses a disabled or changed one. */
+  pressMenu(path: number[]): void {
+    this.send.windowMenuInvoke(path);
+  }
+
+  /** Ask for the menu of a window the first time it is shown; forget the previous window's menu. */
+  private reconcileMenu(): void {
+    const state = this.snap.state;
+    const id = state?.target === 'window' ? state.window?.id ?? null : null;
+    if (id === this.snap.menu.windowId && (id === null || this.menuAsked === id)) return;
+    this.menuAsked = id;
+    this.set({ menu: { windowId: id, items: null, unavailable: false } });
+    if (id) this.send.windowMenuGet();
+  }
+
   /** Show this window (its picture replaces whatever the video showed). */
   selectWindow(windowId: string): void {
     this.send.targetSelect('window', windowId);
@@ -435,6 +468,7 @@ export class RdSession {
         if (ownerRestored) this.fitSent = null;
         this.set({ state, mode: state.mode, ...(ownerRestored ? { fit: { ...this.snap.fit, wanted: false } } : null), ...(state.target === 'window' || state.target === undefined || state.target === 'display' ? { windows: { ...w, opening: null, openFailed: null, gone: null } } : null) });
         this.reconcileFit();
+        this.reconcileMenu();
         break;
       }
       case 'pong':
@@ -469,12 +503,20 @@ export class RdSession {
         this.wantWindow = null;
         this.set({ windows: { ...this.snap.windows, gone: { windowId: m.windowId, reason: m.reason, app: this.snap.state?.window?.app } } });
         break;
+      case 'window.menu':
+        if (m.windowId === this.snap.menu.windowId) this.set({ menu: { windowId: m.windowId, items: m.items, unavailable: false } });
+        break;
       case 'window.restored':
         if (m.outcome === 'restored') this.set({ notice: 'The window is back at its own size.' });
         else if (m.outcome === 'skipped') this.set({ notice: 'You moved that window on the Mac, so it was left where it is.' });
         break;
       case 'error':
-        if (m.code === 'fit_unavailable') {
+        if (m.code === 'menu_unavailable') {
+          if (this.snap.menu.windowId) this.set({ menu: { ...this.snap.menu, unavailable: true } }); // no notice: the button just is not there
+        } else if (m.code === 'menu_item_unavailable') {
+          this.set({ notice: 'That menu item is not available right now.' });
+          this.loadMenu(); // the menu changed under the list: show the current one
+        } else if (m.code === 'fit_unavailable') {
           this.fitBlockedFor = this.snap.state?.window?.id ?? null;
           this.fitSent = null;
           this.set({ fit: { ...this.snap.fit, blocked: this.fitBlockedFor !== null }, notice: 'This window cannot be resized, so it is shown at its own size.' });

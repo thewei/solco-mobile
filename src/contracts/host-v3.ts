@@ -1927,6 +1927,21 @@ export const rdViewportSchema = z.object({
 export type RdViewport = z.infer<typeof rdViewportSchema>;
 /** `window.restored`: what became of a fitted window the Mac gave back. `skipped` = the user moved it on the Mac meanwhile. */
 export const RD_RESTORE_OUTCOMES = ['restored', 'skipped', 'gone'] as const;
+/**
+ * One entry of the shown app's menu bar (`window.menu`). Titles are the app's screen content: shown, never logged. A separator has
+ * no title; `children` is a submenu. The index of an item in its array is what `window.menu.invoke` names.
+ */
+export interface RdMenuItem {
+  title: string;
+  enabled: boolean;
+  checked?: boolean | undefined;
+  separator?: boolean | undefined;
+  shortcut?: string | undefined;
+  children?: RdMenuItem[] | undefined;
+}
+export const rdMenuItemSchema: z.ZodType<RdMenuItem> = z.lazy(() =>
+  z.object({ title: z.string(), enabled: z.boolean(), checked: z.boolean().optional(), separator: z.boolean().optional(), shortcut: z.string().optional(), children: z.array(rdMenuItemSchema).optional() }),
+);
 
 const rdStateFields = {
   mode: rdModeSchema,
@@ -1993,7 +2008,7 @@ export const rdMacMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('clipboard.text'), text: z.string() }),
   z.object({
     type: z.literal('error'),
-    code: z.enum([...RD_REFUSALS, 'view_only', 'not_connected', 'session_ended', 'capture_failed', 'unlock_unavailable', 'unlock_failed', 'privacy_unavailable', 'window_not_found', 'window_offscreen', 'app_not_found', 'app_open_failed', 'windows_unavailable', 'fit_unavailable']),
+    code: z.enum([...RD_REFUSALS, 'view_only', 'not_connected', 'session_ended', 'capture_failed', 'unlock_unavailable', 'unlock_failed', 'privacy_unavailable', 'window_not_found', 'window_offscreen', 'app_not_found', 'app_open_failed', 'windows_unavailable', 'fit_unavailable', 'menu_unavailable', 'menu_item_unavailable']),
     message: z.string().optional(),
   }),
   z.object({ type: z.literal('pong'), t: z.number() }),
@@ -2006,6 +2021,7 @@ export const rdMacMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('app.open_failed'), bundleId: z.string(), reason: z.enum(RD_APP_OPEN_FAILURES) }),
   z.object({ type: z.literal('window.gone'), windowId: z.string(), reason: z.enum(RD_GONE_REASONS) }),
   z.object({ type: z.literal('window.restored'), windowId: z.string(), outcome: z.enum(RD_RESTORE_OUTCOMES) }),
+  z.object({ type: z.literal('window.menu'), windowId: z.string(), items: z.array(rdMenuItemSchema) }),
 ]);
 export type RdMacMessage = z.infer<typeof rdMacMessageSchema>;
 
@@ -2049,6 +2065,8 @@ export const rdPhoneMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('app.open'), bundleId: z.string().min(1).max(256) }),
   z.object({ type: z.literal('window.fit'), viewport: rdViewportSchema }),
   z.object({ type: z.literal('window.fit.off') }),
+  z.object({ type: z.literal('window.menu.get') }),
+  z.object({ type: z.literal('window.menu.invoke'), path: z.array(z.number().int().min(0).max(999)).min(2).max(4) }),
 ]);
 export type RdPhoneMessage = z.infer<typeof rdPhoneMessageSchema>;
 

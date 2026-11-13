@@ -58,6 +58,7 @@ export { default as IconLayoutGrid } from '@tabler/icons-react-native/IconLayout
 export { default as IconLink } from '@tabler/icons-react-native/IconLink';
 export { default as IconLoader2 } from '@tabler/icons-react-native/IconLoader2';
 export { default as IconLock } from '@tabler/icons-react-native/IconLock';
+export { default as IconMenu2 } from '@tabler/icons-react-native/IconMenu2';
 export { default as IconMessage } from '@tabler/icons-react-native/IconMessage';
 export { default as IconMessageCircle } from '@tabler/icons-react-native/IconMessageCircle';
 export { default as IconMessageFilled } from '@tabler/icons-react-native/IconMessageFilled';

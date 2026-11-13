@@ -124,6 +124,14 @@ export function createSender(emit: (out: Outgoing) => void, displayId?: () => st
     windowFitOff() {
       control({ type: 'window.fit.off' });
     },
+    /** Ask for the menu bar of the app that owns the shown window (reading is allowed without control). */
+    windowMenuGet() {
+      control({ type: 'window.menu.get' });
+    },
+    /** Press one item: an index into the menus, then into each submenu (full control only). */
+    windowMenuInvoke(path: number[]) {
+      control({ type: 'window.menu.invoke', path });
+    },
     appOpen(bundleId: string) {
       if (bundleId) control({ type: 'app.open', bundleId: bundleId.slice(0, RD_LIMITS.maxBundleIdLength) });
     },

@@ -1,7 +1,7 @@
 // [INPUT]: a live RdSession and its snapshot.
 // [OUTPUT]: RemoteLive — the full-bleed session screen: the Mac's picture, an auto-hiding top row (End, link
 //           line, landscape) and bottom dock (Windows = Mission Control, Desktop, Type, Keys, More), a
-//           floating touch/trackpad button, the key panel and compose bar docked above the soft keyboard,
+//           floating touch/trackpad button, the App menu sheet (window mode's Menu), the key panel and compose bar docked above the soft keyboard,
 //           an options sheet (pointer mode, Mac pointer, quality, displays, landscape, clipboard, stats) and
 //           transient notices.
 // [POS]: Everything a connected user sees. It owns screen-level state only (viewport, gesture mode,
@@ -22,6 +22,7 @@ import { Text, XStack, YStack } from 'tamagui';
 import { fillKey } from '@/components/fill-key';
 import { Icon, type Glyph } from '@/components/icon';
 import { KeyboardDock } from '@/components/keyboard-inset';
+import { AppMenuSheet } from '@/components/remote-desktop/app-menu-sheet';
 import { DragButton } from '@/components/remote-desktop/drag-button';
 import { OptionSheet } from '@/components/option-sheet';
 import { ActionRow, ChoiceRow, Group, SegmentedRow, ToggleRow } from '@/components/remote-desktop/remote-controls';
@@ -37,7 +38,7 @@ import { hydrateRdPrefs, useRdPrefs } from '@/features/remote-desktop/prefs-stor
 import { TIER_LABEL } from '@/features/remote-desktop/quality';
 import { FIT_GRACE_MS, type RdSession, type RdSnapshot } from '@/features/remote-desktop/session';
 import { useClipboardSync } from '@/features/remote-desktop/use-clipboard-sync';
-import { IconAdjustmentsHorizontal, IconAppWindow, IconArrowsMaximize, IconArrowsMinimize, IconChevronDown, IconCommand, IconDeviceDesktop, IconHandStop, IconKeyboard, IconLayoutGrid, IconPointer, IconSwitchHorizontal, IconX } from '@/theme/glyphs';
+import { IconAdjustmentsHorizontal, IconAppWindow, IconArrowsMaximize, IconArrowsMinimize, IconChevronDown, IconCommand, IconDeviceDesktop, IconHandStop, IconKeyboard, IconLayoutGrid, IconMenu2, IconPointer, IconSwitchHorizontal, IconX } from '@/theme/glyphs';
 import { colors, radii } from '@/theme/tokens';
 
 const HIDE_AFTER_MS = 4_000;
@@ -137,6 +138,7 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
   const [keys, setKeys] = useState(false);
   const [compose, setCompose] = useState(false);
   const [sheet, setSheet] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [landscape, setLandscape] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -394,6 +396,7 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
               ) : null}
               <Pill>
                 {windowMode && onChooseApp ? <DockItem as={IconAppWindow} label="Apps" onPress={onChooseApp} /> : null}
+                {windowMode && !snap.menu.unavailable ? <DockItem as={IconMenu2} label="Menu" onPress={() => (setMenuOpen(true), wake())} /> : null}
                 {full ? (
                   <>
                     {windowMode ? null : (
@@ -437,6 +440,7 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
         </KeyboardDock>
       ) : null}
 
+      <AppMenuSheet visible={menuOpen} app={win?.app ?? 'Menu'} items={snap.menu.items} canPress={full} onPress={(path) => session.pressMenu(path)} onRefresh={() => session.loadMenu()} onClose={() => setMenuOpen(false)} />
       <OptionSheet visible={sheet} title="Remote Desktop" onClose={() => setSheet(false)}>
         {full ? (
           <Group title="Pointer">
