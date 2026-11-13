@@ -158,6 +158,11 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
   const setClipboardSync = useRdPrefs((p) => p.setClipboardSync);
   useEffect(() => void hydrateRdPrefs(), []);
 
+  // the app turned out to have no readable menu while its sheet was open: close it (the button is gone too)
+  useEffect(() => {
+    if (snap.menu.unavailable) setMenuOpen(false);
+  }, [snap.menu.unavailable]);
+
   const wake = useCallback(() => {
     setBars(true);
     clearTimeout(hideTimer.current);

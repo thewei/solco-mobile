@@ -28,15 +28,20 @@ export function AppMenuSheet({ visible, app, items, canPress, onPress, onRefresh
     // refresh once per opening, not when the caller's callback changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
-  // the menu changed under the drill-down (a refresh with fewer items): fall back to the bar rather than a stale level
-  const level = items ? menuAt(items, path) ?? (path.length ? menuAt(items, []) : null) : null;
+  // the menu changed under the drill-down (a refresh with fewer items): fall back to the bar, and never press through a stale path
+  const resolved = items ? menuAt(items, path) : null;
+  useEffect(() => {
+    if (items && path.length > 0 && !resolved) setPath([]);
+  }, [items, path, resolved]);
+  const here = resolved ? path : [];
+  const level = resolved ?? (items ? menuAt(items, []) : null);
   const shown = level?.items ?? [];
   const title = level && level.titles.length ? level.titles[level.titles.length - 1]! : app;
 
   return (
     <OptionSheet visible={visible} title={title} subtitle={canPress ? undefined : 'View only — you can look at the menus but not press them.'} onClose={onClose}>
       <YStack paddingHorizontal="$4" gap="$1.5" paddingTop="$1">
-        {path.length > 0 ? (
+        {here.length > 0 ? (
           <Tap role="button" accessibilityLabel="Back" onPress={() => setPath((p) => p.slice(0, -1))} flexDirection="row" alignItems="center" gap="$2" paddingVertical="$2.5" paddingHorizontal="$2">
             <Icon as={IconChevronLeft} tone="accent" />
             <Text color={colors.accentText} fontSize={15} fontWeight="600">Back</Text>
@@ -58,9 +63,9 @@ export function AppMenuSheet({ visible, app, items, canPress, onPress, onRefresh
                       canPress={canPress}
                       onPress={() => {
                         if (!item.enabled) return;
-                        if (item.children) setPath((p) => [...p, i]);
+                        if (item.children) setPath([...here, i]);
                         else if (canPress) {
-                          onPress([...path, i]);
+                          onPress([...here, i]);
                           onClose();
                         }
                       }}
