@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rdAnswerSchema } from '@/contracts/host-v3';
 import { HostV3Error } from '@/lib/host-client-v3';
 import { PROBE_MS, RESTORE_AFTER_MS, SIGNAL_TIMEOUT_MS } from './reconnect';
-import { DEAD_MS, DEGRADED_MS, PING_MS, RdSession, type PeerEvents, type RdPeer } from './session';
+import { DEAD_MS, DEGRADED_MS, END_LINGER_MS, PING_MS, RdSession, type PeerEvents, type RdPeer } from './session';
 
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, '..', '..', 'contracts', '__fixtures__', 'v3', name), 'utf8');
 const answer = rdAnswerSchema.parse(JSON.parse(fixture('remote-desktop-answer.json')));
@@ -96,8 +96,11 @@ describe('RdSession lifecycle', () => {
     peer.control.length = 0;
     r.session.end();
     expect(peer.types(peer.control)).toEqual(['session.end']);
-    expect(peer.closed).toBe(true);
     expect(r.session.getSnapshot().status).toBe('ended');
+    // the channel outlives the message by a moment, so the Mac really gets it (and gives the app window back)
+    expect(peer.closed).toBe(false);
+    r.advance(END_LINGER_MS);
+    expect(peer.closed).toBe(true);
     peer.events.onState('failed');
     expect(r.session.getSnapshot().status).toBe('ended');
   });

@@ -112,6 +112,8 @@ export const FIT_OFF_WAIT_MS = 3_000;
 
 export const PING_MS = 2_000;
 export const DEGRADED_MS = 5_000;
+/** How long the peer stays open after `session.end` is sent, so the message is on the wire before the channel closes. */
+export const END_LINGER_MS = 800;
 export const DEAD_MS = 10_000;
 
 const INITIAL: RdSnapshot = { status: 'idle', mode: null, state: null, streamURL: null, stats: null, rttMs: null, degraded: false, reconnecting: null, error: null, notice: null, clipboardIn: null, windows: EMPTY_CATALOG, fit: { wanted: true, blocked: false }, zoomUnavailable: null, menu: EMPTY_MENU };
@@ -404,7 +406,7 @@ export class RdSession {
   end(): void {
     if (this.snap.status === 'idle' || this.snap.status === 'ended' || this.snap.status === 'failed') return;
     this.send.sessionEnd();
-    this.finish('ended', null);
+    this.finish('ended', null, END_LINGER_MS);
   }
 
   /** Everything held on the Mac goes up (screen blurred, app backgrounded). */
@@ -715,7 +717,7 @@ export class RdSession {
     this.probeTimer = null;
   }
 
-  private finish(status: RdStatus, error: RdSnapshot['error']): void {
+  private finish(status: RdStatus, error: RdSnapshot['error'], lingerMs = 0): void {
     this.generation++; // late events from the old peer are ignored
     this.stopPing();
     this.clearAttemptTimers();
@@ -735,11 +737,16 @@ export class RdSession {
     this.peer = null;
     // close after the snapshot is set so listeners see the end state first
     this.set(status === 'idle' ? { ...INITIAL } : { ...INITIAL, status, error, mode: this.snap.mode, state: this.snap.state, clipboardIn: this.snap.clipboardIn });
-    try {
-      peer?.close();
-    } catch {
-      // already closed
-    }
+    // `linger`: a closing channel can drop the message sent a moment ago; session.end is what makes the Mac give the app window back at once
+    const close = () => {
+      try {
+        peer?.close();
+      } catch {
+        // already closed
+      }
+    };
+    if (peer && lingerMs > 0) setTimeout(close, lingerMs);
+    else close();
   }
 
   private set(patch: Partial<RdSnapshot>): void {
