@@ -745,7 +745,7 @@ diff --git a/ios/ExpoLibghosttyModule.swift b/ios/ExpoLibghosttyModule.swift
 diff --git a/ios/ExpoLibghosttyView.swift b/ios/ExpoLibghosttyView.swift
 --- a/ios/ExpoLibghosttyView.swift
 +++ b/ios/ExpoLibghosttyView.swift
-@@ -1,25 +1,105 @@
+@@ -1,25 +1,216 @@
  import ExpoModulesCore
  import GhosttyTerminal
 +import UIKit
@@ -783,6 +783,109 @@ diff --git a/ios/ExpoLibghosttyView.swift b/ios/ExpoLibghosttyView.swift
 +    guard !wasFirstResponderAtTouch else { return }
 +    touching = false
 +    _ = becomeFirstResponder()
++  }
++}
++
++// Long-press selection: the library hands the visible text and a pre-selected word to its delegate, which is
++// meant to present a selection page. The wrapper draws one over the terminal, cell-aligned, as a read-only
++// UITextView, so iOS supplies the handles, the magnifier and the Copy / Look Up / Share menu.
++@MainActor
++final class TerminalSelectionBridge: NSObject, TerminalSurfaceTextSelectionRequestDelegate {
++  weak var owner: ExpoLibghosttyView?
++
++  func terminalDidRequestTextSelection(_ request: TerminalTextSelectionRequest) {
++    owner?.presentSelection(request)
++  }
++}
++
++final class TerminalSelectionOverlay: UIView, UITextViewDelegate, UIGestureRecognizerDelegate {
++  private let textView = UITextView()
++  private let doneButton = UIButton(type: .system)
++  private let text: String
++  private let anchor: NSRange?
++  var onDismiss: (() -> Void)?
++
++  init(
++    text: String, anchor: NSRange?, cellWidth: CGFloat, cellHeight: CGFloat, contentFrame: CGRect,
++    background: UIColor, foreground: UIColor, tint: UIColor
++  ) {
++    self.text = text
++    self.anchor = anchor
++    super.init(frame: .zero)
++    clipsToBounds = true
++    backgroundColor = background
++
++    // One monospaced advance equals one terminal cell, one line equals one row: the text sits over the grid.
++    let probe = UIFont.monospacedSystemFont(ofSize: 100, weight: .regular)
++    let advance = ("0" as NSString).size(withAttributes: [.font: probe]).width / 100
++    let font = UIFont.monospacedSystemFont(ofSize: cellWidth / max(advance, 0.1), weight: .regular)
++    let style = NSMutableParagraphStyle()
++    style.minimumLineHeight = cellHeight
++    style.maximumLineHeight = cellHeight
++    style.lineBreakMode = .byClipping
++    textView.attributedText = NSAttributedString(
++      string: text,
++      attributes: [
++        .font: font, .foregroundColor: foreground, .paragraphStyle: style,
++        .baselineOffset: (cellHeight - font.lineHeight) / 2,
++      ])
++    textView.frame = contentFrame
++    textView.backgroundColor = .clear
++    textView.isEditable = false
++    textView.isSelectable = true
++    textView.isScrollEnabled = false
++    textView.textContainerInset = .zero
++    textView.textContainer.lineFragmentPadding = 0
++    textView.textContainer.widthTracksTextView = false
++    textView.textContainer.lineBreakMode = .byClipping
++    textView.textContainer.size = CGSize(width: max(contentFrame.width, 4000), height: .greatestFiniteMagnitude)
++    textView.tintColor = tint
++    textView.delegate = self
++    addSubview(textView)
++
++    var configuration = UIButton.Configuration.filled()
++    configuration.title = "Done"
++    configuration.cornerStyle = .capsule
++    configuration.baseBackgroundColor = foreground.withAlphaComponent(0.14)
++    configuration.baseForegroundColor = foreground
++    doneButton.configuration = configuration
++    doneButton.addAction(UIAction { [weak self] _ in self?.onDismiss?() }, for: .touchUpInside)
++    addSubview(doneButton)
++
++    // A tap that leaves nothing selected is the way out (a tap on a selection first clears it, as in Notes).
++    let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
++    tap.cancelsTouchesInView = false
++    tap.delegate = self
++    addGestureRecognizer(tap)
++  }
++
++  required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
++
++  func begin() {
++    _ = textView.becomeFirstResponder()
++    textView.selectedRange = anchor ?? NSRange(location: 0, length: (text as NSString).length)
++  }
++
++  func end() {
++    _ = textView.resignFirstResponder()
++    removeFromSuperview()
++  }
++
++  override func layoutSubviews() {
++    super.layoutSubviews()
++    let size = doneButton.sizeThatFits(CGSize(width: 200, height: 44))
++    doneButton.frame = CGRect(x: bounds.width - size.width - 12, y: 8, width: size.width, height: max(size.height, 32))
++  }
++
++  @objc private func tapped() {
++    DispatchQueue.main.async { [weak self] in
++      guard let self, self.textView.selectedRange.length == 0 else { return }
++      self.onDismiss?()
++    }
++  }
++
++  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
++    true
 +  }
 +}
 +
@@ -826,6 +929,14 @@ diff --git a/ios/ExpoLibghosttyView.swift b/ios/ExpoLibghosttyView.swift
 +  private var flingLink: CADisplayLink?
 +  private var flingVelocity: CGFloat = 0
 +
++  private let selectionBridge = TerminalSelectionBridge()
++  private var selectionOverlay: TerminalSelectionOverlay?
++  private var selectionBoundsSize = CGSize.zero
++  private var tapWaitsForLongPress = false
++  private var themeBackground: String?
++  private var themeForeground: String?
++  private var themeCursor: String?
++
 +  private var scrollPan: UIPanGestureRecognizer!
 +  private var tapGesture: UITapGestureRecognizer!
 +  private var mouseGesture: UILongPressGestureRecognizer!
@@ -860,9 +971,13 @@ diff --git a/ios/ExpoLibghosttyView.swift b/ios/ExpoLibghosttyView.swift
  
    /// Theme colors, applied through the shared controller's ghostty config —
    /// on iOS the theme is app-wide (every terminal view of the controller),
-@@ -28,22 +108,45 @@
+@@ -27,23 +218,52 @@
+   /// syntax; nil clears back to the defaults.
    func applyTheme(_ theme: TerminalThemeRecord?) {
      var config = TerminalConfiguration()
++    themeBackground = nil
++    themeForeground = nil
++    themeCursor = nil
      if let theme {
 -      if let value = theme.background { config = config.background(value) }
 -      if let value = theme.foreground { config = config.foreground(value) }
@@ -872,6 +987,9 @@ diff --git a/ios/ExpoLibghosttyView.swift b/ios/ExpoLibghosttyView.swift
 +      // Ghostty's config takes #RRGGBB only and rejects the whole theme on anything else, so a
 +      // #RRGGBBAA color (the JS themes use one for the selection) is flattened onto the background.
 +      let ground = theme.background
++      themeBackground = theme.background
++      themeForeground = theme.foreground
++      themeCursor = theme.cursorColor
 +      func solid(_ value: String) -> String { Self.flatten(value, over: ground) }
 +      if let value = theme.background { config = config.background(solid(value)) }
 +      if let value = theme.foreground { config = config.foreground(solid(value)) }
@@ -913,7 +1031,7 @@ diff --git a/ios/ExpoLibghosttyView.swift b/ios/ExpoLibghosttyView.swift
  
    required init(appContext: AppContext? = nil) {
      super.init(appContext: appContext)
-@@ -58,6 +161,11 @@
+@@ -58,6 +278,11 @@
        },
        resize: { [weak self] viewport in
          self?.onResize(["cols": viewport.columns, "rows": viewport.rows])
@@ -925,11 +1043,13 @@ diff --git a/ios/ExpoLibghosttyView.swift b/ios/ExpoLibghosttyView.swift
        }
      )
      self.session = session
-@@ -65,10 +173,253 @@
+@@ -65,10 +290,400 @@
      // ("surface rebuild skipped: missing controller").
      terminalView.controller = TerminalController.shared
      terminalView.configuration = TerminalSurfaceOptions(backend: .inMemory(session))
 -    terminalView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
++    selectionBridge.owner = self
++    terminalView.delegate = selectionBridge
      addSubview(terminalView)
 +
 +    scrollPan = UIPanGestureRecognizer(target: self, action: #selector(handleScrollPan(_:)))
@@ -961,6 +1081,7 @@ diff --git a/ios/ExpoLibghosttyView.swift b/ios/ExpoLibghosttyView.swift
 +  override func layoutSubviews() {
 +    super.layoutSubviews()
 +    applyTerminalFrame()
++    if selectionOverlay != nil, bounds.size != selectionBoundsSize { dismissSelection() }
 +  }
 +
 +  private var scale: CGFloat { max(terminalView.contentScaleFactor, 1) }
@@ -1039,6 +1160,14 @@ diff --git a/ios/ExpoLibghosttyView.swift b/ios/ExpoLibghosttyView.swift
 +      if recognizer === scrollPan || recognizer === tapGesture || recognizer === mouseGesture { continue }
 +      if recognizer is UIPinchGestureRecognizer {
 +        recognizer.isEnabled = false
++      } else if recognizer is UILongPressGestureRecognizer {
++        // The library's selection long press; in mouse mode the finger is a mouse, so it yields.
++        recognizer.isEnabled = !remoteMouse
++        if !tapWaitsForLongPress {
++          // A press that turns into a selection must not also count as a tap (keyboard, link, cell).
++          tapGesture.require(toFail: recognizer)
++          tapWaitsForLongPress = true
++        }
 +      } else if recognizer is UIPanGestureRecognizer, recognizer.allowedTouchTypes.contains(direct) {
 +        recognizer.isEnabled = libraryScrolls
 +      }
@@ -1146,10 +1275,12 @@ diff --git a/ios/ExpoLibghosttyView.swift b/ios/ExpoLibghosttyView.swift
 +
 +  @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
 +    guard gesture.state == .ended else { return }
-+    if remoteScroll {
-+      let c = cell(at: gesture.location(in: terminalView))
-+      onTap(["col": c.col, "row": c.row])
++    let c = cell(at: gesture.location(in: terminalView))
++    if let url = urlAt(col: c.col, row: c.row) {
++      offerLink(url)
++      return
 +    }
++    if remoteScroll { onTap(["col": c.col, "row": c.row]) }
 +    terminalView.showKeyboardForTap()
 +  }
 +
@@ -1173,6 +1304,140 @@ diff --git a/ios/ExpoLibghosttyView.swift b/ios/ExpoLibghosttyView.swift
 +    default:
 +      break
 +    }
++  }
++
++  // MARK: - Selection and links
++
++  fileprivate func presentSelection(_ request: TerminalTextSelectionRequest) {
++    dismissSelection()
++    guard cellWidthPt > 0, cellHeightPt > 0, window != nil else { return }
++    let foreground = Self.color(themeForeground) ?? .white
++    let overlay = TerminalSelectionOverlay(
++      text: request.text, anchor: request.anchorRange, cellWidth: cellWidthPt, cellHeight: cellHeightPt,
++      contentFrame: terminalView.frame, background: Self.color(themeBackground) ?? UIColor(white: 0.1, alpha: 1),
++      foreground: foreground, tint: Self.color(themeCursor) ?? foreground)
++    overlay.frame = bounds
++    overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
++    overlay.onDismiss = { [weak self] in self?.dismissSelection() }
++    addSubview(overlay)
++    selectionOverlay = overlay
++    selectionBoundsSize = bounds.size
++    stopFling()
++    overlay.begin()
++  }
++
++  private func dismissSelection() {
++    selectionOverlay?.end()
++    selectionOverlay = nil
++  }
++
++  private static func color(_ hex: String?) -> UIColor? {
++    guard var hex else { return nil }
++    if hex.hasPrefix("#") { hex.removeFirst() }
++    guard hex.count == 6 || hex.count == 8, let value = UInt32(hex, radix: 16) else { return nil }
++    let rgb = hex.count == 8 ? value >> 8 : value
++    return UIColor(
++      red: CGFloat((rgb >> 16) & 0xFF) / 255, green: CGFloat((rgb >> 8) & 0xFF) / 255,
++      blue: CGFloat(rgb & 0xFF) / 255, alpha: 1)
++  }
++
++  private static let linkPattern = try! NSRegularExpression(pattern: #"https?://[^\s<>"'`]+"#)
++  private static let linkTrailing = Set(".,;:!?)]}>'\"")
++  private static let linkMaxRows = 4
++
++  /// Cells a character takes: East Asian wide and emoji forms take two.
++  private static func cellWidth(of character: Character) -> Int {
++    guard let v = character.unicodeScalars.first?.value else { return 1 }
++    switch v {
++    case 0x1100...0x115F, 0x2E80...0xA4CF, 0xAC00...0xD7A3, 0xF900...0xFAFF, 0xFE30...0xFE6F,
++      0xFF00...0xFF60, 0xFFE0...0xFFE6, 0x1F300...0x1F64F, 0x1F900...0x1F9FF, 0x20000...0x3FFFD:
++      return 2
++    default:
++      return 1
++    }
++  }
++
++  /// A row's characters, the cell each starts at, and its width in cells.
++  private static func layout(_ line: String) -> (chars: [Character], starts: [Int], width: Int) {
++    var chars: [Character] = []
++    var starts: [Int] = []
++    var cell = 0
++    for character in line {
++      chars.append(character)
++      starts.append(cell)
++      cell += cellWidth(of: character)
++    }
++    return (chars, starts, cell)
++  }
++
++  /// An http(s) URL under the tapped cell, read from the visible text (a URL the program wrapped over full rows is
++  /// followed across up to four rows each way), or nil.
++  private func urlAt(col: Int, row: Int) -> String? {
++    guard let text = session?.readViewportText(), !text.isEmpty else { return nil }
++    let rows = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
++    guard row >= 0, row < rows.count else { return nil }
++    let here = Self.layout(rows[row])
++    guard let index = here.starts.lastIndex(where: { $0 <= col }), !here.chars[index].isWhitespace else { return nil }
++    var lo = index
++    while lo > 0, !here.chars[lo - 1].isWhitespace { lo -= 1 }
++    var hi = index
++    while hi + 1 < here.chars.count, !here.chars[hi + 1].isWhitespace { hi += 1 }
++    var token = String(here.chars[lo...hi])
++
++    if lo == 0 {
++      var r = row - 1
++      var hops = 0
++      while r >= 0, hops < Self.linkMaxRows {
++        let above = Self.layout(rows[r])
++        guard above.width >= gridCols, let last = above.chars.last, !last.isWhitespace else { break }
++        var start = above.chars.count - 1
++        while start > 0, !above.chars[start - 1].isWhitespace { start -= 1 }
++        token = String(above.chars[start...]) + token
++        if start > 0 { break }
++        r -= 1
++        hops += 1
++      }
++    }
++    if hi == here.chars.count - 1, here.width >= gridCols {
++      var r = row + 1
++      var hops = 0
++      while r < rows.count, hops < Self.linkMaxRows {
++        let below = Self.layout(rows[r])
++        guard let first = below.chars.first, !first.isWhitespace else { break }
++        var end = 0
++        while end + 1 < below.chars.count, !below.chars[end + 1].isWhitespace { end += 1 }
++        token += String(below.chars[...end])
++        if end < below.chars.count - 1 || below.width < gridCols { break }
++        r += 1
++        hops += 1
++      }
++    }
++
++    let whole = NSRange(token.startIndex..., in: token)
++    guard let match = Self.linkPattern.firstMatch(in: token, range: whole), let range = Range(match.range, in: token)
++    else { return nil }
++    var url = String(token[range])
++    while let last = url.last, Self.linkTrailing.contains(last) { url.removeLast() }
++    return url.count > 8 ? url : nil
++  }
++
++  private func offerLink(_ url: String) {
++    var presenter: UIViewController?
++    var responder: UIResponder? = self
++    while let current = responder {
++      if let controller = current as? UIViewController { presenter = controller; break }
++      responder = current.next
++    }
++    presenter = presenter ?? window?.rootViewController
++    while let presented = presenter?.presentedViewController { presenter = presented }
++    guard let presenter else { return }
++    let alert = UIAlertController(title: "Open link?", message: url, preferredStyle: .alert)
++    alert.addAction(UIAlertAction(title: "Open", style: .default) { _ in
++      if let target = URL(string: url) { UIApplication.shared.open(target) }
++    })
++    alert.addAction(UIAlertAction(title: "Copy", style: .default) { _ in UIPasteboard.general.string = url })
++    alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
++    presenter.present(alert, animated: true)
 +  }
 +
 +  // MARK: - Output

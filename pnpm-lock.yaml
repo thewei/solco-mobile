@@ -14,7 +14,7 @@ overrides:
   '@react-navigation/routers': 7.6.4
 
 patchedDependencies:
-  expo-libghostty: 9110330f809df330d60e84635fa41a83569b92fc8d716bef235b447eb4540d63
+  expo-libghostty: 94919ac2a71d781ff8151a892039e308db3eb3b897b8b4763f4efebc03832e5a
   react-native-svg@15.12.1: a27800c1085c1118ea03690f9799ff24dee7bc4d9cdfd57894c02e45f6aa2090
 
 importers:
@@ -74,7 +74,7 @@ importers:
         version: 15.0.8(expo@54.0.37)(react@19.1.0)
       expo-libghostty:
         specifier: 0.8.1
-        version: 0.8.1(patch_hash=9110330f809df330d60e84635fa41a83569b92fc8d716bef235b447eb4540d63)(expo@54.0.37)(react-native@0.81.5(@babel/core@7.29.7(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0)
+        version: 0.8.1(patch_hash=94919ac2a71d781ff8151a892039e308db3eb3b897b8b4763f4efebc03832e5a)(expo@54.0.37)(react-native@0.81.5(@babel/core@7.29.7(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0)
       expo-linking:
         specifier: ~8.0.12
         version: 8.0.12(expo@54.0.37)(react-native@0.81.5(@babel/core@7.29.7(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0)(supports-color@8.1.1)
@@ -9754,7 +9754,7 @@ snapshots:
       expo: 54.0.37(@babel/core@7.29.7(supports-color@8.1.1))(@expo/dom-webview@57.0.1)(@expo/metro-runtime@6.1.2)(expo-router@6.0.24)(react-native-webview@14.0.1(react-native@0.81.5(@babel/core@7.29.7(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0))(react-native@0.81.5(@babel/core@7.29.7(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0)(supports-color@8.1.1)(typescript@5.9.3)
       react: 19.1.0
 
-  expo-libghostty@0.8.1(patch_hash=9110330f809df330d60e84635fa41a83569b92fc8d716bef235b447eb4540d63)(expo@54.0.37)(react-native@0.81.5(@babel/core@7.29.7(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0):
+  expo-libghostty@0.8.1(patch_hash=94919ac2a71d781ff8151a892039e308db3eb3b897b8b4763f4efebc03832e5a)(expo@54.0.37)(react-native@0.81.5(@babel/core@7.29.7(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0):
     dependencies:
       expo: 54.0.37(@babel/core@7.29.7(supports-color@8.1.1))(@expo/dom-webview@57.0.1)(@expo/metro-runtime@6.1.2)(expo-router@6.0.24)(react-native-webview@14.0.1(react-native@0.81.5(@babel/core@7.29.7(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0))(react-native@0.81.5(@babel/core@7.29.7(supports-color@8.1.1))(@types/react@19.1.17)(react@19.1.0)(supports-color@8.1.1))(react@19.1.0)(supports-color@8.1.1)(typescript@5.9.3)
       react: 19.1.0
