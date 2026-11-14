@@ -67,7 +67,7 @@ export function HostChoices({ onDone }: { onDone: () => void }) {
           {sessions.map((session) => (
             <MenuItem
               key={session.id}
-              label={session.id}
+              label={session.label ?? session.id}
               checked={session.id === current}
               onPress={() => {
                 onDone();

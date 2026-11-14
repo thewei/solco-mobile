@@ -92,7 +92,9 @@ export default function TerminalScreen() {
   // Opening a terminal takes it over (the PTY follows the phone's width, scrolling is Herdr's) when the Host can.
   const autoControlTried = useRef(false);
   const canControlRef = useRef(false);
-  canControlRef.current = bootstrap.data?.capabilities.terminalControl === true;
+  // A herdr-core instance has no takeover (the Host marks it kind "core"): its terminal is watched at its own grid and typed into.
+  const instanceKind = bootstrap.data?.instances.find((item) => item.id === instance)?.kind;
+  canControlRef.current = bootstrap.data?.capabilities.terminalControl === true && instanceKind !== 'core';
   const stopped = useRef(false);
   // Bumped by every open; a closed session's late callbacks (resize restart, a newer open) are ignored.
   const generation = useRef(0);
@@ -253,7 +255,7 @@ export default function TerminalScreen() {
     }, TAKEOVER_FIT_MS);
   }, [open]);
   // A cold start (deep link) can open the stream before the capabilities arrive: take over as soon as they say so.
-  const canControl = bootstrap.data?.capabilities.terminalControl === true;
+  const canControl = bootstrap.data?.capabilities.terminalControl === true && instanceKind !== 'core';
   useEffect(() => {
     if (!canControl || autoControlTried.current || !gridRef.current) return;
     autoControlTried.current = true;
