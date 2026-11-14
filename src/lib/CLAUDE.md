@@ -27,7 +27,7 @@ Members:
 - `terminal-snippets.ts` — the composer's snippets (single lines, ≤50, persisted by the page via `readBlob('snippets')`) and this session's recent lines (`rememberLine/getRecent`, memory only, never written to disk).
 - `terminal-protocol-v3.ts` — pure codec for the Go Host terminal stream: stream path, input/resize/ping encoders that mirror the Host's limits, server-frame decoding and the header+binary frame assembler. No sockets or timers. Also `mode=control` in the stream path, `encodeScroll/encodeTap`, and the `control` server event (takeover). `encodeMouse` (`{t:mouse,a,col,row}`).
 - `pinned-transport.ts` — typed seam over the native pinned HTTPS/WebSocket module (`PinMismatchError`, id-routed socket events, `resetConnections?` pool eviction, base64 glue); pure TS, tested with a fake.
-- `pinned-transport-native.ts` — the only file that binds `SolcoPinnedTransport`; returns null on iOS/Web so callers degrade explicitly, never to an unpinned fetch.
+- `pinned-transport-native.ts` — the only file that binds `SolcoPinnedTransport`; returns null on Web (Android and iOS have the module) so callers degrade explicitly, never to an unpinned fetch.
 - `foreground-service.ts` — typed seam over the keep-alive native module; `start(status)` swallows the Android 12+ from-background refusal (best effort); `update(status)` rewrites the notification's title/text and never throws. Pure TS, tested with a fake.
 - `foreground-service-native.ts` — the only file that binds `SolcoForegroundService`; returns null on iOS/Web so keep-alive degrades to "not held".
 - `attachment.ts` — `PickedAttachment` (base64 + MIME + name) and the 32 MB ceiling shared with the Host (`internal/chatattach`); pure.
@@ -50,4 +50,4 @@ Rule: transport utilities expose typed Host contracts; no direct Herdr socket/CL
 自根 AGENTS.md「Web / PWA local integration」原样迁入（2026-11-11）：
 
 - WebSocket credentials travel as the subprotocol pair `['solco.bearer', token]` (browsers cannot set the Authorization header on WS). Do not reintroduce header-based WS auth.
-- The device credential (token + pinned fingerprint) lives only in SecureStore through `src/lib/host-connection-v3.ts`. Pairing needs the native pinned transport (`modules/solco-pinned-transport`, Android first); iOS and Web have none, so LAN/Tailscale direct connections never fall back to an unpinned fetch; a relay host is one the user registered explicitly at pairing — an explicit new path, not a fallback. Tokens never enter Zustand or logs.
+- The device credential (token + pinned fingerprint) lives only in SecureStore through `src/lib/host-connection-v3.ts`. Pairing needs the native pinned transport (`modules/solco-pinned-transport`, Android and iOS); Web has none, so LAN/Tailscale direct connections never fall back to an unpinned fetch; a relay host is one the user registered explicitly at pairing — an explicit new path, not a fallback. Tokens never enter Zustand or logs.

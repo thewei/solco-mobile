@@ -24,7 +24,11 @@ const config: ExpoConfig = {
   ios: {
     bundleIdentifier: `com.whstudio.solco.mobile${idSuffix}`,
     supportsTablet: true,
-    infoPlist: { NSMicrophoneUsageDescription: 'Dictate a message to your coding agent; the Mac turns it into text.' },
+    infoPlist: {
+      NSMicrophoneUsageDescription: 'Dictate a message to your coding agent; the Mac turns it into text.',
+      // iOS asks before an app talks to a device on the local network; without this text the Mac on the same Wi-Fi is silently unreachable.
+      NSLocalNetworkUsageDescription: 'Connect to Solco on your Mac over the local network.',
+    },
   },
   android: {
     package: `com.whstudio.solco.mobile${idSuffix}`,
