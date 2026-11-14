@@ -28,7 +28,6 @@ import { PillButton } from '@/components/pill-button';
 import { Screen } from '@/components/screen';
 import { useToast } from '@/components/toast';
 import type { NativeTerminalHandle } from '@/components/ghostty-terminal';
-import { PageScrollRail } from '@/components/page-scroll-rail';
 import { TerminalKeyRow } from '@/components/terminal-key-row';
 import { TerminalSnippetsSheet } from '@/components/terminal-snippets-sheet';
 import { TerminalStyleSheet } from '@/components/terminal-style-sheet';
@@ -39,7 +38,6 @@ import { useGitStatus, useHostInstance, useTreeV3 } from '@/features/host/querie
 import { historyFailure } from '@/features/host/terminal-history-model';
 import type { TerminalSession } from '@/lib/host-client-v3';
 import { useHostV3 } from '@/lib/host-v3-provider';
-import { PAGE_DOWN, PAGE_UP } from '@/lib/page-keys';
 import { adoptPaneGrid } from '@/lib/pane-grid';
 import { composeTyped, ignoresMods, keyInput } from '@/lib/terminal-keys';
 import { clampFontSize, DEFAULT_PREFS, snapshotTheme, TERMINAL_THEMES, type TerminalThemeName } from '@/lib/terminal-prefs';
@@ -316,9 +314,6 @@ export default function TerminalScreen() {
   const scrollLines = useCallback((lines: number) => {
     sessionRef.current?.scroll(lines);
   }, []);
-  const sendPage = (direction: 'up' | 'down') => {
-    sessionRef.current?.sendInput({ text: direction === 'up' ? PAGE_UP : PAGE_DOWN });
-  };
   const sendKey = (key: string) => {
     const input = keyInput(key, { ctrl: ctrlArmed, alt: altArmed });
     // Esc/Tab/^C, the paging literals and F-keys ignore the sticky modifiers, so they stay armed for the next real key.
@@ -360,7 +355,7 @@ export default function TerminalScreen() {
       altArmed={altArmed}
       onToggleMod={toggleMod}
       onKey={sendKey}
-      mouse={controlling && Platform.OS === 'android' ? { armed: mouseMode, onToggle: () => setMouseMode((on) => !on) } : undefined}
+      mouse={controlling ? { armed: mouseMode, onToggle: () => setMouseMode((on) => !on) } : undefined}
     />
   );
   const hasText = draft.trim() !== '';
@@ -468,7 +463,6 @@ export default function TerminalScreen() {
                 onScrollBottom={setAtLive}
               />
             ) : null}
-            {Platform.OS === 'ios' && !gone ? <PageScrollRail onPage={sendPage} onLines={controlling ? scrollLines : undefined} /> : null}
             {!atLive && phase !== 'connecting' ? (
               <View style={{ position: 'absolute', bottom: 12, right: 12 }}>
                 <PillButton

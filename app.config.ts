@@ -49,13 +49,16 @@ const config: ExpoConfig = {
     favicon: './public/favicon.png',
   },
   plugins: [
-    // Expo SDK 54 lacks UIScene bootstrap required by Xcode 27 / iOS 27.
-    // Remove once migrated to SDK 58's official scene lifecycle.
-    './plugins/with-ios27-scene-lifecycle',
+    // Expo SDK 54 lacks UIScene bootstrap required by Xcode 27 / iOS 27, so this is opt-in (SOLCO_IOS_SCENES=1):
+    // it moves window creation into the scene delegate, which crashes expo-dev-client at launch ("Cannot find the
+    // keyWindow") and is not needed on Xcode <= 26. Remove once migrated to SDK 58's official scene lifecycle.
+    ...(process.env.SOLCO_IOS_SCENES === '1' ? ['./plugins/with-ios27-scene-lifecycle'] : []),
     // expo-libghostty (terminal renderer experiment) never sets ndkVersion; see the plugin header.
     './plugins/with-libghostty-ndk',
     // expo-libghostty's iOS pod needs iOS 16.4 (SDK 54 default 15.1 silently drops the pod); see the plugin header.
     './plugins/with-libghostty-ios-target',
+    // Free Personal Team cannot sign `aps-environment`; iOS has no push path yet (Android-only), so drop it.
+    './plugins/with-ios-no-push-entitlement',
     'expo-router',
     'expo-secure-store',
     // Local alerts always work with an active app process. Expo OS push is

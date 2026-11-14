@@ -19,8 +19,11 @@ describe('adoptPaneGrid', () => {
     expect(adoptPaneGrid('android', null, { cols: 900, rows: 500 })).toEqual({ fixed: { cols: 400, rows: 200 }, resize: true });
   });
 
-  it('leaves iOS and web fitting their own view', () => {
-    expect(adoptPaneGrid('ios', null, { cols: 120, rows: 40 })).toEqual({ fixed: null, resize: false });
+  it('pins iOS to the pane like Android', () => {
+    expect(adoptPaneGrid('ios', null, { cols: 120, rows: 40 })).toEqual({ fixed: { cols: 120, rows: 40 }, resize: true });
+  });
+
+  it('leaves web fitting its own view', () => {
     expect(adoptPaneGrid('web', null, { cols: 120, rows: 40 })).toEqual({ fixed: null, resize: false });
   });
 });

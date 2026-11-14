@@ -24,7 +24,7 @@ docs/ - [private: link into ../solco-docs] canonical mobile architecture, UX ref
 
 <config>
 package.json - dependency/version and script policy (`main` is `index.ts`, not `expo-router/entry`: it imports the router entry and registers the Android widget's headless task at bundle load)
-pnpm-workspace.yaml - overrides: reanimated/worklets pins and one copy of React Navigation (expo-router's; every navigator must share its NavigationContainer); patchedDependencies in `patches/` (react-native-svg; expo-libghostty — Android: a drag with no local scrollback sends PageUp/PageDown so the program scrolls its own pages)
+pnpm-workspace.yaml - overrides: reanimated/worklets pins and one copy of React Navigation (expo-router's; every navigator must share its NavigationContainer); patchedDependencies in `patches/` (react-native-svg; expo-libghostty — Android: a drag with no local scrollback sends PageUp/PageDown so the program scrolls its own pages; Android and iOS: the takeover set `remoteScroll`/`onTap`/`remoteMouse`/`fixedGrid`/`accessoryBar`, on iOS in the Swift wrapper)
 app.config.ts - Expo application/native configuration (expo-camera plugin for QR pairing; RECORD_AUDIO declared for dictation, expo-camera's own mic request off; iOS NSMicrophoneUsageDescription); expo-share-intent (Android `text/*` only, iOS disabled); react-native-android-widget (the `SolcoAgents` home-screen widget, 4×2, `not_keyguard`, 30-minute system tick)
 .prox.yaml - local dev domain wiring (solco.dev.local via hosts transport; web/export tasks)
 .env.example - optional Solco Host endpoint for preconfiguring the real HTTP adapter

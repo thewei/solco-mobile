@@ -10,7 +10,6 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { TerminalView, type TerminalViewRef } from 'expo-libghostty';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
-import { Platform } from 'react-native';
 
 import { concatBytes } from '@/lib/byte-chunks';
 import { base64Encode } from '@/lib/p2p-codec';
@@ -107,15 +106,15 @@ const GhosttyTerminal = forwardRef<NativeTerminalHandle, NativeTerminalProps>(fu
       ref={viewRef}
       style={{ flex: 1, backgroundColor: theme.background }}
       fontSize={fontSize ?? FONT_SIZE}
-      accessoryBar={Platform.OS === 'android' ? false : undefined}
+      accessoryBar={false}
       onFontSize={({ nativeEvent }) => onFontSize?.(nativeEvent.size)}
-      fixedGrid={Platform.OS === 'android' ? (fixedGrid ?? undefined) : undefined}
-      remoteScroll={Platform.OS === 'android' && !!onScrollLines}
+      fixedGrid={fixedGrid ?? undefined}
+      remoteScroll={!!onScrollLines}
       theme={theme}
       onInput={({ nativeEvent }) => onInput?.(nativeEvent.text)}
       onScrollLines={({ nativeEvent }) => onScrollLines?.(nativeEvent.lines)}
       onTap={({ nativeEvent }) => onTap?.(nativeEvent.col, nativeEvent.row)}
-      remoteMouse={Platform.OS === 'android' && !!onMouse}
+      remoteMouse={!!onMouse}
       onMouse={({ nativeEvent }) => onMouse?.(MOUSE_ACTIONS[nativeEvent.action] ?? 'up', nativeEvent.col, nativeEvent.row)}
       onResize={({ nativeEvent }) => {
         geometryRef.current = { cols: nativeEvent.cols, rows: nativeEvent.rows };

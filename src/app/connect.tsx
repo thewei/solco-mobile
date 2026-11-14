@@ -85,13 +85,17 @@ export default function HostsScreen() {
       },
     ]);
 
-  const pairRows = pinnedAvailable ? (
-    <Section>
-      <ListRow icon={IconQrcode} label="Pair a new host" description="Scan the code Solco shows on your Mac" onPress={() => router.push('/scan')} />
-      <ListRow icon={IconLink} label="Paste a pairing link" onPress={() => setPasting(true)} />
-    </Section>
-  ) : (
-    <Hint>Pairing requires the Android app.</Hint>
+  // Without the native pinned transport (iOS) a direct pair is refused by pairWithHost, but a relay pair works,
+  // so the entries stay and the hint names what that phone needs.
+  const relayOnlyHint = pinnedAvailable ? null : <Hint>This phone pairs through a relay: use a pairing code that includes one.</Hint>;
+  const pairRows = (
+    <>
+      <Section>
+        <ListRow icon={IconQrcode} label="Pair a new host" description="Scan the code Solco shows on your Mac" onPress={() => router.push('/scan')} />
+        <ListRow icon={IconLink} label="Paste a pairing link" onPress={() => setPasting(true)} />
+      </Section>
+      {relayOnlyHint}
+    </>
   );
 
   const chosenId = chosen ? hostId(chosen) : null;
@@ -105,18 +109,15 @@ export default function HostsScreen() {
             icon={IconDeviceDesktop}
             title="Pair your first host"
             text={PAIR_HOW}
-            action={pinnedAvailable ? 'Scan code' : undefined}
+            action="Scan code"
             onAction={() => router.push('/scan')}
           />
-          {pinnedAvailable ? (
-            <View style={{ paddingTop: 8, paddingBottom: 16 }}>
-              <Section>
-                <ListRow icon={IconLink} label="Paste a pairing link" onPress={() => setPasting(true)} />
-              </Section>
-            </View>
-          ) : (
-            <Hint>Pairing requires the Android app.</Hint>
-          )}
+          <View style={{ paddingTop: 8, paddingBottom: 16 }}>
+            <Section>
+              <ListRow icon={IconLink} label="Paste a pairing link" onPress={() => setPasting(true)} />
+            </Section>
+            {relayOnlyHint}
+          </View>
         </View>
       ) : (
         <ScrollView contentContainerStyle={{ paddingBottom: 16 }}>

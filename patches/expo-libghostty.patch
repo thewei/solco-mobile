@@ -666,3 +666,517 @@ index cbd0ab4128aa22b18c65f633dd81cbd0d737f51b..76a1f2587e045e3c4a324b3876930774
    /**
     * Theme colors. Android applies them per view; on iOS the theme is
     * app-wide (all terminal views share the controller's config). Omit or
+diff --git a/ios/vendor/GhosttyTerminal/Platform/UIKit/TerminalInputAccessoryView.swift b/ios/vendor/GhosttyTerminal/Platform/UIKit/TerminalInputAccessoryView.swift
+index 18da09bd3b9424401a7a7cb84bb07b8c1479f471..08592ffc2a0324c52b67b02eef7fdf4ba58519ea 100644
+--- a/ios/vendor/GhosttyTerminal/Platform/UIKit/TerminalInputAccessoryView.swift
++++ b/ios/vendor/GhosttyTerminal/Platform/UIKit/TerminalInputAccessoryView.swift
+@@ -278,13 +278,15 @@
+         }
+ 
+         private func makeBarEffect() -> UIVisualEffect {
++            // UIGlassEffect exists only in the iOS 26 SDK (Swift 6.2+); older Xcode takes the blur branch.
++            #if compiler(>=6.2)
+             if #available(iOS 26, *) {
+                 let effect = UIGlassEffect(style: .regular)
+                 effect.isInteractive = true
+                 return effect
+-            } else {
+-                return UIBlurEffect(style: .systemUltraThinMaterial)
+             }
++            #endif
++            return UIBlurEffect(style: .systemUltraThinMaterial)
+         }
+ 
+         private func applyBarChrome() {
+diff --git a/ios/ExpoLibghosttyModule.swift b/ios/ExpoLibghosttyModule.swift
+--- a/ios/ExpoLibghosttyModule.swift
++++ b/ios/ExpoLibghosttyModule.swift
+@@ -5,7 +5,8 @@
+     Name("ExpoLibghostty")
+ 
+     View(ExpoLibghosttyView.self) {
+-      Events("onInput", "onResize")
++      // onFontSize is declared for parity with Android; iOS pinch zoom is off, so it never fires.
++      Events("onInput", "onResize", "onScrollLines", "onFontSize", "onTap", "onMouse")
+ 
+       // Base font size in points (default 14). Changing it after mount
+       // rebuilds the surface and resets the grid.
+@@ -13,6 +14,28 @@
+         view.fontSize = size
+       }
+ 
++      // Pin the grid to the program's own size (e.g. the Mac pane's); the view then pans over it.
++      // nil = fit the view.
++      Prop("fixedGrid") { (view: ExpoLibghosttyView, grid: FixedGridRecord?) in
++        view.setFixedGrid(cols: grid?.cols ?? 0, rows: grid?.rows ?? 0)
++      }
++
++      // false hides the built-in key row (the host app draws one key row of its own).
++      Prop("accessoryBar") { (view: ExpoLibghosttyView, on: Bool?) in
++        view.setAccessoryBar(on != false)
++      }
++
++      // Takeover scroll: drags and flings report whole lines (positive = older output) through
++      // onScrollLines; a plain tap reports its 0-based cell through onTap.
++      Prop("remoteScroll") { (view: ExpoLibghosttyView, on: Bool?) in
++        view.setRemoteScroll(on == true)
++      }
++
++      // Takeover mouse: one finger is a mouse (onMouse: 0 down / 1 drag / 2 up at a 0-based cell).
++      Prop("remoteMouse") { (view: ExpoLibghosttyView, on: Bool?) in
++        view.setRemoteMouse(on == true)
++      }
++
+       // Theme colors (ghostty config syntax); nil clears to the defaults.
+       // App-wide on iOS: applied through the shared controller's config.
+       Prop("theme") { (view: ExpoLibghosttyView, theme: TerminalThemeRecord?) in
+@@ -46,6 +69,11 @@
+   }
+ }
+ 
++internal struct FixedGridRecord: Record {
++  @Field var cols: Int = 0
++  @Field var rows: Int = 0
++}
++
+ internal struct TerminalThemeRecord: Record {
+   @Field var background: String?
+   @Field var foreground: String?
+diff --git a/ios/ExpoLibghosttyView.swift b/ios/ExpoLibghosttyView.swift
+--- a/ios/ExpoLibghosttyView.swift
++++ b/ios/ExpoLibghosttyView.swift
+@@ -1,25 +1,105 @@
+ import ExpoModulesCore
+ import GhosttyTerminal
++import UIKit
+ 
++// The library's terminal view opens the keyboard the moment a finger lands (`touchesBegan`), so a scroll
++// drag always raised it. This subclass refuses first-responder status while a touch is in progress; the
++// wrapper asks for the keyboard itself when the touch turns out to be a tap.
++final class ExpoTerminalView: TerminalView {
++  private var touching = false
++  private var wasFirstResponderAtTouch = false
++
++  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
++    touching = true
++    wasFirstResponderAtTouch = isFirstResponder
++    super.touchesBegan(touches, with: event)
++  }
++
++  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
++    touching = false
++    super.touchesEnded(touches, with: event)
++  }
++
++  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
++    touching = false
++    super.touchesCancelled(touches, with: event)
++  }
++
++  override func becomeFirstResponder() -> Bool {
++    if touching { return false }
++    return super.becomeFirstResponder()
++  }
++
++  /// A tap raises the keyboard; a tap while it is up is the library's dismiss gesture and is left to it.
++  func showKeyboardForTap() {
++    guard !wasFirstResponderAtTouch else { return }
++    touching = false
++    _ = becomeFirstResponder()
++  }
++}
++
+ // Ghostty-backed terminal view. The JS side owns transport and session
+ // lifecycle; this view only renders bytes pushed via `write` and reports
+ // user input / grid resizes back through events.
+-class ExpoLibghosttyView: ExpoView {
+-  private let terminalView = TerminalView(frame: .zero)
++//
++// Takeover gestures (the phone owns a Mac pane through a controller that scrolls Herdr's own viewport):
++// the library's local scrolling has nothing to scroll there, so while `remoteScroll` / `remoteMouse` are on
++// this view swaps the library's one-finger pan for its own recognizers and reports lines / cells instead.
++class ExpoLibghosttyView: ExpoView, UIGestureRecognizerDelegate {
++  private let terminalView = ExpoTerminalView(frame: .zero)
+   private var session: InMemoryTerminalSession?
+ 
+-  /// Base font size in points (nil → ghostty's default, 14). Changing it on a
+-  /// mounted view rebuilds the surface, which resets the grid — set it before
+-  /// mounting. Pinch-to-zoom steps from this value.
++  // Surface metrics from the viewport callback (pixels), used to turn points into lines and cells.
++  private var cellWidthPx: CGFloat = 0
++  private var cellHeightPx: CGFloat = 0
++  private var gridCols = 0
++  private var gridRows = 0
++
++  // Fixed grid: the terminal is sized to exactly fixedCols × fixedRows cells and this view is a window onto it.
++  // Horizontally a drag pans (panX); vertically the window sits at the bottom, where a prompt lives.
++  private var fixedCols = 0
++  private var fixedRows = 0
++  private var panX: CGFloat = 0
++
++  private var remoteScroll = false
++  private var remoteMouse = false
++  private var remoteAccum: CGFloat = 0
++  private var axisLocked = false
++  private var panHorizontal = false
++  private var mouseDown = false
++  private var mouseCol = -1
++  private var mouseRow = -1
++
++  private var flingLink: CADisplayLink?
++  private var flingVelocity: CGFloat = 0
++
++  private var scrollPan: UIPanGestureRecognizer!
++  private var tapGesture: UITapGestureRecognizer!
++  private var mouseGesture: UILongPressGestureRecognizer!
++
++  /// Base font size in points (nil → ghostty's default, 14). Before the view is on screen it
++  /// is the surface's initial size. Afterwards the size is stepped on the live surface with
++  /// Ghostty's own font actions: rebuilding the surface under the render thread crashed
++  /// (`Renderer.drawFrame` on a freed surface).
+   var fontSize: Float? {
+     didSet {
+       guard fontSize != oldValue, let session else { return }
+-      terminalView.configuration = TerminalSurfaceOptions(
+-        backend: .inMemory(session),
+-        fontSize: fontSize
+-      )
++      if terminalView.window == nil {
++        terminalView.configuration = TerminalSurfaceOptions(
++          backend: .inMemory(session),
++          fontSize: fontSize
++        )
++        liveFontSize = fontSize ?? 14
++        return
++      }
++      let target = fontSize ?? 14
++      let delta = target - liveFontSize
++      guard delta != 0 else { return }
++      _ = terminalView.performBindingAction("\(delta > 0 ? "increase" : "decrease")_font_size:\(abs(delta))")
++      liveFontSize = target
+     }
+   }
++  private var liveFontSize: Float = 14
+ 
+   /// Theme colors, applied through the shared controller's ghostty config —
+   /// on iOS the theme is app-wide (every terminal view of the controller),
+@@ -28,22 +108,45 @@
+   func applyTheme(_ theme: TerminalThemeRecord?) {
+     var config = TerminalConfiguration()
+     if let theme {
+-      if let value = theme.background { config = config.background(value) }
+-      if let value = theme.foreground { config = config.foreground(value) }
+-      if let value = theme.cursorColor { config = config.cursorColor(value) }
+-      if let value = theme.selectionBackground { config = config.selectionBackground(value) }
+-      if let value = theme.selectionForeground { config = config.selectionForeground(value) }
++      // Ghostty's config takes #RRGGBB only and rejects the whole theme on anything else, so a
++      // #RRGGBBAA color (the JS themes use one for the selection) is flattened onto the background.
++      let ground = theme.background
++      func solid(_ value: String) -> String { Self.flatten(value, over: ground) }
++      if let value = theme.background { config = config.background(solid(value)) }
++      if let value = theme.foreground { config = config.foreground(solid(value)) }
++      if let value = theme.cursorColor { config = config.cursorColor(solid(value)) }
++      if let value = theme.selectionBackground { config = config.selectionBackground(solid(value)) }
++      if let value = theme.selectionForeground { config = config.selectionForeground(solid(value)) }
+       if let palette = theme.palette {
+         for (index, color) in palette.enumerated() where index < 256 {
+-          if let color { config = config.palette(index, color: color) }
++          if let color { config = config.palette(index, color: solid(color)) }
+         }
+       }
+     }
+-    _ = TerminalController.shared.setTheme(TerminalTheme(light: config, dark: config))
++    TerminalController.shared.setTheme(TerminalTheme(light: config, dark: config))
+   }
+ 
++  /// "#RRGGBBAA" → "#RRGGBB" blended over `ground` ("#RRGGBB"); anything else is returned untouched.
++  private static func flatten(_ value: String, over ground: String?) -> String {
++    guard value.hasPrefix("#"), value.count == 9, let rgba = UInt32(value.dropFirst(), radix: 16) else { return value }
++    let alpha = CGFloat(rgba & 0xFF) / 255
++    var base: (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
++    if let ground, ground.hasPrefix("#"), ground.count >= 7, let rgb = UInt32(ground.dropFirst().prefix(6), radix: 16) {
++      base = (CGFloat((rgb >> 16) & 0xFF), CGFloat((rgb >> 8) & 0xFF), CGFloat(rgb & 0xFF))
++    }
++    func mix(_ over: UInt32, _ under: CGFloat) -> Int { Int((CGFloat(over) * alpha + under * (1 - alpha)).rounded()) }
++    let r = mix((rgba >> 24) & 0xFF, base.0)
++    let g = mix((rgba >> 16) & 0xFF, base.1)
++    let b = mix((rgba >> 8) & 0xFF, base.2)
++    return String(format: "#%02X%02X%02X", r, g, b)
++  }
++
+   let onInput = EventDispatcher()
+   let onResize = EventDispatcher()
++  let onScrollLines = EventDispatcher()
++  let onFontSize = EventDispatcher()
++  let onTap = EventDispatcher()
++  let onMouse = EventDispatcher()
+ 
+   required init(appContext: AppContext? = nil) {
+     super.init(appContext: appContext)
+@@ -58,6 +161,11 @@
+       },
+       resize: { [weak self] viewport in
+         self?.onResize(["cols": viewport.columns, "rows": viewport.rows])
++        let metrics = (
++          cols: Int(viewport.columns), rows: Int(viewport.rows),
++          cellWidth: CGFloat(viewport.cellWidthPixels), cellHeight: CGFloat(viewport.cellHeightPixels)
++        )
++        DispatchQueue.main.async { self?.viewportChanged(metrics) }
+       }
+     )
+     self.session = session
+@@ -65,10 +173,253 @@
+     // ("surface rebuild skipped: missing controller").
+     terminalView.controller = TerminalController.shared
+     terminalView.configuration = TerminalSurfaceOptions(backend: .inMemory(session))
+-    terminalView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+     addSubview(terminalView)
++
++    scrollPan = UIPanGestureRecognizer(target: self, action: #selector(handleScrollPan(_:)))
++    scrollPan.maximumNumberOfTouches = 1
++    scrollPan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
++    scrollPan.delegate = self
++    terminalView.addGestureRecognizer(scrollPan)
++
++    tapGesture = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
++    tapGesture.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
++    tapGesture.cancelsTouchesInView = false
++    tapGesture.delegate = self
++    terminalView.addGestureRecognizer(tapGesture)
++
++    // A zero-duration long press is the idiom for "report the touch from the first contact".
++    mouseGesture = UILongPressGestureRecognizer(target: self, action: #selector(handleMouse(_:)))
++    mouseGesture.minimumPressDuration = 0
++    mouseGesture.allowableMovement = .greatestFiniteMagnitude
++    mouseGesture.numberOfTouchesRequired = 1
++    mouseGesture.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
++    mouseGesture.delegate = self
++    terminalView.addGestureRecognizer(mouseGesture)
++
++    updateGestures()
+   }
+ 
++  // MARK: - Layout
++
++  override func layoutSubviews() {
++    super.layoutSubviews()
++    applyTerminalFrame()
++  }
++
++  private var scale: CGFloat { max(terminalView.contentScaleFactor, 1) }
++  private var cellWidthPt: CGFloat { cellWidthPx / scale }
++  private var cellHeightPt: CGFloat { cellHeightPx / scale }
++
++  private var fixedActive: Bool { fixedCols > 0 && fixedRows > 0 && cellWidthPx > 0 && cellHeightPx > 0 }
++
++  private func maxPanX() -> CGFloat {
++    guard fixedActive else { return 0 }
++    return max(0, CGFloat(fixedCols) * cellWidthPt - bounds.width)
++  }
++
++  private func applyTerminalFrame() {
++    let target: CGRect
++    if fixedActive {
++      // One pixel of slack so the surface's floor() lands on exactly fixedCols × fixedRows.
++      let width = (CGFloat(fixedCols) * cellWidthPx + 1) / scale
++      let height = (CGFloat(fixedRows) * cellHeightPx + 1) / scale
++      panX = min(max(panX, 0), maxPanX())
++      let y = height > bounds.height ? bounds.height - height : 0
++      target = CGRect(x: -panX, y: y, width: width, height: height)
++    } else {
++      panX = 0
++      target = bounds
++    }
++    if terminalView.frame != target { terminalView.frame = target }
++  }
++
++  private func viewportChanged(_ metrics: (cols: Int, rows: Int, cellWidth: CGFloat, cellHeight: CGFloat)) {
++    let cellChanged = metrics.cellWidth != cellWidthPx || metrics.cellHeight != cellHeightPx
++    cellWidthPx = metrics.cellWidth
++    cellHeightPx = metrics.cellHeight
++    gridCols = metrics.cols
++    gridRows = metrics.rows
++    if cellChanged && fixedCols > 0 { setNeedsLayout() }
++  }
++
++  func setFixedGrid(cols: Int, rows: Int) {
++    let c = cols > 0 && rows > 0 ? cols : 0
++    let r = c > 0 ? rows : 0
++    guard c != fixedCols || r != fixedRows else { return }
++    fixedCols = c
++    fixedRows = r
++    panX = 0
++    setNeedsLayout()
++  }
++
++  // MARK: - Modes
++
++  func setAccessoryBar(_ on: Bool) {
++    terminalView.inputAccessoryItems = on ? TerminalInputAccessoryItem.defaultItems : []
++  }
++
++  func setRemoteScroll(_ on: Bool) {
++    guard on != remoteScroll else { return }
++    remoteScroll = on
++    stopFling()
++    remoteAccum = 0
++    updateGestures()
++  }
++
++  func setRemoteMouse(_ on: Bool) {
++    guard on != remoteMouse else { return }
++    remoteMouse = on
++    stopFling()
++    updateGestures()
++  }
++
++  /// The library's own recognizers: pinch zoom is off for good (not wanted on the phone); its one-finger scroll pan
++  /// has nothing to scroll in takeover, so it yields to ours there.
++  private func updateGestures() {
++    let direct = NSNumber(value: UITouch.TouchType.direct.rawValue)
++    let libraryScrolls = !(remoteScroll || remoteMouse)
++    for recognizer in terminalView.gestureRecognizers ?? [] {
++      if recognizer === scrollPan || recognizer === tapGesture || recognizer === mouseGesture { continue }
++      if recognizer is UIPinchGestureRecognizer {
++        recognizer.isEnabled = false
++      } else if recognizer is UIPanGestureRecognizer, recognizer.allowedTouchTypes.contains(direct) {
++        recognizer.isEnabled = libraryScrolls
++      }
++    }
++    scrollPan.isEnabled = remoteScroll && !remoteMouse
++    tapGesture.isEnabled = !remoteMouse  // a tap raises the keyboard (and reports its cell while remoteScroll)
++    mouseGesture.isEnabled = remoteMouse
++  }
++
++  func gestureRecognizer(
++    _ gestureRecognizer: UIGestureRecognizer,
++    shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
++  ) -> Bool {
++    true
++  }
++
++  // MARK: - Scroll
++
++  private func cell(at point: CGPoint) -> (col: Int, row: Int) {
++    guard cellWidthPt > 0, cellHeightPt > 0 else { return (0, 0) }
++    let col = min(max(Int(point.x / cellWidthPt), 0), max(gridCols - 1, 0))
++    let row = min(max(Int(point.y / cellHeightPt), 0), max(gridRows - 1, 0))
++    return (col, row)
++  }
++
++  /// Spend the accumulated drag distance as whole lines (finger down = older = positive).
++  private func emitLines() {
++    guard cellHeightPt > 0 else { return }
++    let lines = Int(remoteAccum / cellHeightPt)
++    if lines != 0 {
++      remoteAccum -= CGFloat(lines) * cellHeightPt
++      onScrollLines(["lines": lines])
++    }
++  }
++
++  @objc private func handleScrollPan(_ gesture: UIPanGestureRecognizer) {
++    switch gesture.state {
++    case .began:
++      stopFling()
++      remoteAccum = 0
++      axisLocked = false
++      panHorizontal = false
++    case .changed:
++      let t = gesture.translation(in: self)
++      gesture.setTranslation(.zero, in: self)
++      // A pinned grid wider than the view: a mostly-horizontal drag pans the window instead of scrolling.
++      if maxPanX() > 0 {
++        if !axisLocked {
++          axisLocked = true
++          panHorizontal = abs(t.x) > abs(t.y)
++        }
++        if panHorizontal {
++          panX = min(max(panX - t.x, 0), maxPanX())
++          applyTerminalFrame()
++          return
++        }
++      }
++      remoteAccum += t.y
++      emitLines()
++    case .ended:
++      if panHorizontal { return }
++      startFling(gesture.velocity(in: self).y)
++    default:
++      stopFling()
++    }
++  }
++
++  private func startFling(_ velocity: CGFloat) {
++    guard abs(velocity) > 120 else { return }
++    flingVelocity = velocity
++    let link = CADisplayLink(target: self, selector: #selector(flingFrame(_:)))
++    link.add(to: .main, forMode: .common)
++    flingLink = link
++  }
++
++  @objc private func flingFrame(_ link: CADisplayLink) {
++    let dt = CGFloat(link.targetTimestamp - link.timestamp)
++    // UIScrollView's normal deceleration, so momentum feels native.
++    flingVelocity *= pow(0.998, dt * 1000)
++    if abs(flingVelocity) < 40 {
++      stopFling()
++      return
++    }
++    remoteAccum += flingVelocity * dt
++    emitLines()
++  }
++
++  private func stopFling() {
++    flingLink?.invalidate()
++    flingLink = nil
++    flingVelocity = 0
++  }
++
++  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
++    stopFling()
++    super.touchesBegan(touches, with: event)
++  }
++
++  override func didMoveToWindow() {
++    super.didMoveToWindow()
++    if window == nil { stopFling() }
++  }
++
++  // MARK: - Tap and mouse
++
++  @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
++    guard gesture.state == .ended else { return }
++    if remoteScroll {
++      let c = cell(at: gesture.location(in: terminalView))
++      onTap(["col": c.col, "row": c.row])
++    }
++    terminalView.showKeyboardForTap()
++  }
++
++  @objc private func handleMouse(_ gesture: UILongPressGestureRecognizer) {
++    let c = cell(at: gesture.location(in: terminalView))
++    switch gesture.state {
++    case .began:
++      mouseDown = true
++      mouseCol = c.col
++      mouseRow = c.row
++      onMouse(["action": 0, "col": c.col, "row": c.row])
++    case .changed:
++      guard mouseDown, c.col != mouseCol || c.row != mouseRow else { return }
++      mouseCol = c.col
++      mouseRow = c.row
++      onMouse(["action": 1, "col": c.col, "row": c.row])
++    case .ended, .cancelled, .failed:
++      guard mouseDown else { return }
++      mouseDown = false
++      onMouse(["action": 2, "col": c.col, "row": c.row])
++    default:
++      break
++    }
++  }
++
++  // MARK: - Output
++
+   /// Feed PTY output (terminal.output on the wire) into the grid.
+   func write(_ data: Data) {
+     session?.receive(data)
