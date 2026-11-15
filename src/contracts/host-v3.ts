@@ -1847,6 +1847,8 @@ export type P2PSessionAnswer = z.infer<typeof p2pSessionSchema>;
 export const RD_PROTOCOL = 1;
 export const RD_CHANNEL_CONTROL = 'control';
 export const RD_CHANNEL_POINTER = 'pointer';
+/** Binary chunks of a clipboard image or file (`capabilities.clipboardMedia`); reliable and ordered, one transfer at a time. */
+export const RD_CHANNEL_TRANSFER = 'transfer';
 
 export const rdTierSchema = z.enum(['smooth', 'standard', 'high']);
 export type RdTier = z.infer<typeof rdTierSchema>;
@@ -1867,6 +1869,8 @@ export const rdDisplaySchema = z.object({
   pixelHeight: z.number().int(),
   scale: z.number(),
   isMain: z.boolean(),
+  /** The Mac's Stage (a virtual display of its own), not a real screen. `id: 'stage'` is the offer: picking it makes it. */
+  stage: z.boolean().optional(),
 });
 export type RdDisplay = z.infer<typeof rdDisplaySchema>;
 
@@ -1879,7 +1883,7 @@ export const rdInfoSchema = z.object({
   requireApproval: z.boolean(),
   tiers: z.array(rdTierSchema),
   /** Optional features of this Mac; absent on a Mac that predates them. */
-  capabilities: z.object({ windows: z.boolean().optional() }).optional(),
+  capabilities: z.object({ windows: z.boolean().optional(), stage: z.boolean().optional(), clipboardMedia: z.boolean().optional() }).optional(),
 });
 export type RdInfo = z.infer<typeof rdInfoSchema>;
 
@@ -1967,6 +1971,12 @@ const rdStateFields = {
   fitted: z.boolean().optional(),
   /** The app would not go narrower than `minW` points: the picture is scaled by `scale` (< 1) to fit the phone. */
   clamped: z.object({ minW: z.number(), scale: z.number() }).optional(),
+  /** The fitted window sits on the Stage, a phone-shaped virtual display of the Mac's own, not on one of its screens. */
+  stage: z.boolean().optional(),
+  /** On the Stage: the window's width in points after the Display Size and the app's own minimum. */
+  stageWidth: z.number().optional(),
+  /** Bundle id of the app in front on the Mac (a Full Control session only): picks the phone's per-app shortcut bar. */
+  frontApp: z.string().optional(),
 };
 export const rdSessionStateSchema = z.object(rdStateFields);
 export type RdSessionState = z.infer<typeof rdSessionStateSchema>;
@@ -1989,6 +1999,13 @@ export const RD_REFUSALS = [
   'helper_failed',
   'internal',
 ] as const;
+
+/** What can travel between the phone and the Mac's clipboard (one at a time; images ≤ 8 MiB, files ≤ 50 MiB). */
+export const RD_TRANSFER_KINDS = ['image', 'file'] as const;
+export type RdTransferKind = (typeof RD_TRANSFER_KINDS)[number];
+/** Why the Mac refused (or the phone gave up on) a transfer: stable words, never content. */
+export const RD_TRANSFER_REASONS = ['view_only', 'busy', 'too_large', 'empty', 'unsupported', 'bad_content', 'failed', 'no_channel'] as const;
+export const RD_TRANSFER_LIMITS = { imageBytes: 8 * 1024 * 1024, fileBytes: 50 * 1024 * 1024, chunkBytes: 16 * 1024, windowBytes: 256 * 1024 } as const;
 
 /** Mac → phone, on the control channel. */
 export const rdStatsSchema = z.object({
@@ -2026,6 +2043,13 @@ export const rdMacMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('window.gone'), windowId: z.string(), reason: z.enum(RD_GONE_REASONS) }),
   z.object({ type: z.literal('window.restored'), windowId: z.string(), outcome: z.enum(RD_RESTORE_OUTCOMES) }),
   z.object({ type: z.literal('window.menu'), windowId: z.string(), items: z.array(rdMenuItemSchema) }),
+  // Clipboard images and files (Full Control only). `offer` answers a `transfer.pull`; the others answer a `transfer.send`.
+  z.object({ type: z.literal('transfer.offer'), id: z.string(), kind: z.enum(RD_TRANSFER_KINDS), size: z.number().int().positive(), name: z.string().optional(), mime: z.string().optional() }),
+  z.object({ type: z.literal('transfer.ready'), id: z.string() }),
+  z.object({ type: z.literal('transfer.ack'), id: z.string(), bytes: z.number().int().optional() }),
+  z.object({ type: z.literal('transfer.end'), id: z.string(), bytes: z.number().int().optional() }),
+  z.object({ type: z.literal('transfer.done'), id: z.string(), bytes: z.number().int().optional() }),
+  z.object({ type: z.literal('transfer.refused'), id: z.string().optional(), reason: z.string() }),
 ]);
 export type RdMacMessage = z.infer<typeof rdMacMessageSchema>;
 
@@ -2051,7 +2075,7 @@ export const rdPhoneMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('clipboard.set'), text: z.string() }),
   z.object({ type: z.literal('clipboard.get') }),
   z.object({ type: z.literal('display.select'), displayId: z.string() }),
-  z.object({ type: z.literal('quality.set'), tier: rdTierSchema }),
+  z.object({ type: z.literal('quality.set'), tier: rdTierSchema, fps: z.union([z.literal(30), z.literal(60)]).optional() }),
   z.object({ type: z.literal('cursor.set'), visible: z.boolean() }),
   z.object({ type: z.literal('privacy.set'), on: z.boolean() }),
   z.object({ type: z.literal('unlock.request') }),
@@ -2067,10 +2091,17 @@ export const rdPhoneMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('target.select'), kind: z.enum(['display', 'window']), id: z.string().min(1) }),
   z.object({ type: z.literal('target.activate') }),
   z.object({ type: z.literal('app.open'), bundleId: z.string().min(1).max(256) }),
-  z.object({ type: z.literal('window.fit'), viewport: rdViewportSchema }),
+  z.object({ type: z.literal('window.fit'), viewport: rdViewportSchema, stageWidth: z.number().min(320).max(1400).optional() }),
   z.object({ type: z.literal('window.fit.off') }),
   z.object({ type: z.literal('window.menu.get') }),
   z.object({ type: z.literal('window.menu.invoke'), path: z.array(z.number().int().min(0).max(999)).min(2).max(4) }),
+  z.object({ type: z.literal('transfer.send'), id: z.string().regex(/^[A-Za-z0-9_-]{1,32}$/), kind: z.enum(RD_TRANSFER_KINDS), size: z.number().int().positive(), name: z.string().max(255).optional(), mime: z.string().max(100).optional() }),
+  z.object({ type: z.literal('transfer.pull'), kind: z.enum(RD_TRANSFER_KINDS) }),
+  z.object({ type: z.literal('transfer.ready'), id: z.string() }),
+  z.object({ type: z.literal('transfer.end'), id: z.string(), bytes: z.number().int() }),
+  z.object({ type: z.literal('transfer.ack'), id: z.string(), bytes: z.number().int() }),
+  z.object({ type: z.literal('transfer.done'), id: z.string() }),
+  z.object({ type: z.literal('transfer.cancel'), id: z.string() }),
 ]);
 export type RdPhoneMessage = z.infer<typeof rdPhoneMessageSchema>;
 

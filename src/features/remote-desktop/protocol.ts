@@ -3,7 +3,7 @@
 //           what the Mac would drop — and `parseMacMessage`.
 // [POS]: The one place a control message is composed or decoded; screens and gestures never hand-write JSON.
 // [PROTOCOL]: 变更时更新此头部，然后检查 ../CLAUDE.md（如存在）与 contracts/host-v3.ts
-import { RD_LIMITS, rdMacMessageSchema, type RdButton, type RdMacMessage, type RdPhoneMessage, type RdTier, type RdViewport } from '@/contracts/host-v3';
+import { RD_LIMITS, rdMacMessageSchema, type RdButton, type RdMacMessage, type RdPhoneMessage, type RdTier, type RdTransferKind, type RdViewport } from '@/contracts/host-v3';
 
 export type RdChannelName = 'control' | 'pointer';
 
@@ -69,8 +69,9 @@ export function createSender(emit: (out: Outgoing) => void, displayId?: () => st
     displaySelect(displayId: string) {
       control({ type: 'display.select', displayId });
     },
-    qualitySet(tier: RdTier) {
-      control({ type: 'quality.set', tier });
+    /** The resolution tier, and the frame rate (30 | 60) when it is named; a Mac that predates `fps` keeps its 30. */
+    qualitySet(tier: RdTier, fps?: 30 | 60) {
+      control(fps ? { type: 'quality.set', tier, fps } : { type: 'quality.set', tier });
     },
     cursorSet(visible: boolean) {
       control({ type: 'cursor.set', visible });
@@ -117,8 +118,8 @@ export function createSender(emit: (out: Outgoing) => void, displayId?: () => st
       control({ type: 'target.activate' });
     },
     /** Resize the shown window to the phone's screen (the Mac journals the original frame first and gives it back later). */
-    windowFit(viewport: RdViewport) {
-      control({ type: 'window.fit', viewport });
+    windowFit(viewport: RdViewport, stageWidth?: number) {
+      control(stageWidth ? { type: 'window.fit', viewport, stageWidth } : { type: 'window.fit', viewport });
     },
     /** Give the shown window back its own size now (the session goes on). */
     windowFitOff() {
@@ -131,6 +132,29 @@ export function createSender(emit: (out: Outgoing) => void, displayId?: () => st
     /** Press one item: an index into the menus, then into each submenu (full control only). */
     windowMenuInvoke(path: number[]) {
       control({ type: 'window.menu.invoke', path });
+    },
+    /** Clipboard media (Full Control): offer one image or file for the Mac's clipboard; the bytes follow on the transfer channel. */
+    transferSend(id: string, kind: RdTransferKind, size: number, meta?: { name?: string; mime?: string }) {
+      control({ type: 'transfer.send', id, kind, size, ...(meta?.name ? { name: truncateRunes(meta.name, 255) } : null), ...(meta?.mime ? { mime: meta.mime.slice(0, 100) } : null) });
+    },
+    /** Ask for what the Mac's clipboard holds (an image or its first file). */
+    transferPull(kind: RdTransferKind) {
+      control({ type: 'transfer.pull', kind });
+    },
+    transferReady(id: string) {
+      control({ type: 'transfer.ready', id });
+    },
+    transferEnd(id: string, bytes: number) {
+      control({ type: 'transfer.end', id, bytes });
+    },
+    transferAck(id: string, bytes: number) {
+      control({ type: 'transfer.ack', id, bytes });
+    },
+    transferDone(id: string) {
+      control({ type: 'transfer.done', id });
+    },
+    transferCancel(id: string) {
+      control({ type: 'transfer.cancel', id });
     },
     appOpen(bundleId: string) {
       if (bundleId) control({ type: 'app.open', bundleId: bundleId.slice(0, RD_LIMITS.maxBundleIdLength) });

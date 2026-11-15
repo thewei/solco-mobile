@@ -4,6 +4,7 @@
 //        switch, device nicknames, last-opened times and where the floating mode button rests. Preferences, not secrets: the store file lives beside the
 //        Home composer's last pick (prefs-store.ts). A damaged or foreign file degrades to the defaults.
 // [PROTOCOL]: 变更时更新此头部
+import { DEFAULT_DISPLAY_SIZE, parseDisplaySize, type DisplaySize } from './display-size';
 import type { Modifier, Shortcut } from './keys';
 
 export const MAX_PINNED = 12;
@@ -20,6 +21,12 @@ export interface RdPrefs {
   lastOpened: Record<string, number>;
   /** Where the floating Touch/Trackpad button rests: the screen edge it snapped to and its height (0–1 of the screen). */
   modeButton: ModeButtonPos;
+  /** Display Size on the Mac's Stage: Larger Text | Default | More Space. */
+  displaySize: DisplaySize;
+  /** The per-app shortcut bar above the dock (on by default). */
+  appToolbar: boolean;
+  /** Frame rate asked of the Mac: 30 (default) or the opt-in 60. */
+  fps: 30 | 60;
 }
 
 export interface ModeButtonPos {
@@ -28,7 +35,7 @@ export interface ModeButtonPos {
 }
 
 export const DEFAULT_MODE_BUTTON: ModeButtonPos = { side: 'right', y: 0.42 };
-export const DEFAULT_PREFS: RdPrefs = { quickKeys: [], clipboardSync: false, aliases: {}, lastOpened: {}, modeButton: DEFAULT_MODE_BUTTON };
+export const DEFAULT_PREFS: RdPrefs = { quickKeys: [], clipboardSync: false, aliases: {}, lastOpened: {}, modeButton: DEFAULT_MODE_BUTTON, displaySize: DEFAULT_DISPLAY_SIZE, appToolbar: true, fps: 30 };
 
 function parseModeButton(v: unknown): ModeButtonPos {
   if (typeof v !== 'object' || v === null) return DEFAULT_MODE_BUTTON;
@@ -64,6 +71,9 @@ export function parseRdPrefs(text: string | null): RdPrefs {
       aliases: stringMap(raw.aliases, (x) => typeof x === 'string' && x.trim() !== ''),
       lastOpened: stringMap(raw.lastOpened, (x) => typeof x === 'number' && Number.isFinite(x)),
       modeButton: parseModeButton(raw.modeButton),
+      displaySize: parseDisplaySize(raw.displaySize),
+      appToolbar: raw.appToolbar !== false,
+      fps: raw.fps === 60 ? 60 : 30,
     };
   } catch {
     return DEFAULT_PREFS;

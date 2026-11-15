@@ -370,7 +370,7 @@ describe('v3 golden files', () => {
     expect(exact(rdInfoSchema, await load('remote-desktop-info.json'))).toMatchObject({ protocol: RD_PROTOCOL, state: 'ready', requireApproval: true });
     expect(exact(rdOfferSchema, await load('remote-desktop-offer.json'))).toMatchObject({ protocol: RD_PROTOCOL, mode: 'full', tier: 'standard' });
     expect(exact(rdOfferSchema, await load('remote-desktop-offer-idle.json'))).toMatchObject({ mode: 'view', idle: true });
-    expect(exact(rdInfoSchema, await load('remote-desktop-info.json')).capabilities).toEqual({ windows: true });
+    expect(exact(rdInfoSchema, await load('remote-desktop-info.json')).capabilities).toEqual({ windows: true, stage: true, clipboardMedia: true });
     const answer = exact(rdAnswerSchema, await load('remote-desktop-answer.json'));
     expect(answer.state).toMatchObject({ mode: 'full', width: 1728, height: 1080, fps: 30 });
     expect(answer.state.displays[0]).toMatchObject({ isMain: true, scale: 2 });
@@ -392,13 +392,15 @@ describe('v3 golden files', () => {
   it('remote desktop control channel: the Mac\'s messages parse and the phone\'s are what the Mac decodes', async () => {
     for (const name of ['session-state', 'session-state-locked', 'clipboard-text', 'error', 'error-message', 'error-unlock-failed', 'pong', 'stats',
       'session-state-window', 'session-state-idle', 'windows-snapshot', 'apps-snapshot', 'app-icon', 'window-thumb', 'app-opening', 'app-open-failed', 'window-gone', 'error-window-offscreen',
-      'session-state-fitted', 'session-state-clamped', 'window-restored', 'window-restored-skipped', 'error-fit-unavailable', 'error-menu-unavailable', 'error-menu-item', 'window-menu']) {
+      'session-state-fitted', 'session-state-clamped', 'session-state-stage', 'session-state-stage-offer', 'session-state-front-app', 'window-restored', 'window-restored-skipped', 'error-fit-unavailable', 'error-menu-unavailable', 'error-menu-item', 'window-menu',
+      'transfer-offer', 'transfer-ready-up', 'transfer-ack-up', 'transfer-end-down', 'transfer-done-up', 'transfer-refused', 'transfer-refused-empty']) {
       exact(rdMacMessageSchema, await load(`remote-desktop-ctl-${name}.json`));
     }
     for (const name of [
       'pointer-move', 'pointer-button', 'pointer-scroll', 'key', 'text-insert', 'clipboard-set', 'clipboard-get',
-      'display-select', 'quality-set', 'cursor-set', 'privacy-set', 'unlock-request', 'keyframe', 'ping', 'session-end', 'release-all', 'stats-request',
-      'windows-list', 'apps-list', 'app-icon-get', 'window-thumb-get', 'target-select-window', 'target-select-display', 'target-activate', 'app-open', 'window-fit', 'window-fit-off', 'window-menu-get', 'window-menu-invoke',
+      'display-select', 'quality-set', 'quality-set-60', 'cursor-set', 'privacy-set', 'unlock-request', 'keyframe', 'ping', 'session-end', 'release-all', 'stats-request',
+      'windows-list', 'apps-list', 'app-icon-get', 'window-thumb-get', 'target-select-window', 'target-select-display', 'target-activate', 'app-open', 'window-fit', 'window-fit-stage', 'window-fit-off', 'window-menu-get', 'window-menu-invoke',
+      'transfer-send-image', 'transfer-send-file', 'transfer-pull', 'transfer-ready', 'transfer-end', 'transfer-ack', 'transfer-done', 'transfer-cancel',
     ]) {
       exact(rdPhoneMessageSchema, await load(`remote-desktop-ctl-${name}.json`));
     }

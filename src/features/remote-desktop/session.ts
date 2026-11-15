@@ -15,13 +15,15 @@
 //        window + viewport (rotation debounced 0.3 s), given back on Original, left alone when the Mac says it
 //        cannot be resized or the person at the Mac put it back; a new link starts unfitted and is reconciled
 //        after the window is chosen again. App menu (`menu`, `loadMenu` / `pressMenu`): the shown window's menu bar
-//        is asked for once per window, forgotten with it; `menu_unavailable` hides the button. No React and no react-native-webrtc here.
+//        is asked for once per window, forgotten with it; `menu_unavailable` hides the button. Clipboard media (`transferUpload` / `transferDownload`, snapshot `transfer`): one image or file at a time through `TransferClient` (transfer.ts), Full Control on a live link only, failed with `link` when the link goes. No React and no react-native-webrtc here.
 // [PROTOCOL]: 变更时更新此头部
 import { HostV3Error } from '@/lib/host-client-v3';
-import { RD_PROTOCOL, type P2PIceServer, type RdAnswer, type RdApp, type RdMenuItem, type RdMode, type RdOffer, type RdSessionState, type RdStats, type RdTier, type RdViewport, type RdWindow, type RD_APP_OPEN_FAILURES, type RD_GONE_REASONS } from '@/contracts/host-v3';
+import { RD_PROTOCOL, type RdTransferKind, type P2PIceServer, type RdAnswer, type RdApp, type RdMenuItem, type RdMode, type RdOffer, type RdSessionState, type RdStats, type RdTier, type RdViewport, type RdWindow, type RD_APP_OPEN_FAILURES, type RD_GONE_REASONS } from '@/contracts/host-v3';
+import { DEFAULT_DISPLAY_SIZE, stageWidthFor, type DisplaySize } from './display-size';
 import { REFUSAL_COPY } from './quality';
 import { ATTEMPT_TIMEOUT_MS, PROBE_MS, SIGNAL_TIMEOUT_MS, RECONNECT_TIER, RECONNECT_WINDOW_MS, RESTORE_AFTER_MS, reconnectDelay } from './reconnect';
 import { createSender, parseMacMessage, encode, type Outgoing, type Sender } from './protocol';
+import { TransferClient, type DownloadOffer, type DownloadSink, type TransferSender, type TransferView, type UploadSource } from './transfer';
 
 export type RdStatus = 'idle' | 'requesting' | 'connecting' | 'live' | 'ended' | 'failed';
 export type PeerState = 'connected' | 'disconnected' | 'failed' | 'closed';
@@ -32,6 +34,8 @@ export interface PeerEvents {
   onControlClose(): void;
   onPointerOpen(): void;
   onControlText(text: string): void;
+  /** A binary chunk on the `transfer` channel (a Mac → phone clipboard transfer); optional so a peer without the channel stays valid. */
+  onTransferData?(data: Uint8Array): void;
   onState(state: PeerState): void;
 }
 export interface RdPeer {
@@ -40,6 +44,8 @@ export interface RdPeer {
   accept(answerSdp: string): Promise<void>;
   sendControl(text: string): boolean;
   sendPointer(text: string): boolean;
+  /** One binary chunk on the reliable `transfer` channel; false when it is not open (absent = no such channel). */
+  sendTransfer?(data: Uint8Array): boolean;
   close(): void;
 }
 export type RdPeerFactory = (iceServers: P2PIceServer[], events: PeerEvents) => RdPeer;
@@ -97,8 +103,10 @@ export interface RdSnapshot {
   clipboardIn: { text: string; n: number } | null;
   windows: RdWindowCatalog;
   /** Window fit: what the user wants (the top bar's Fit | Original) and whether the Mac said this window cannot be resized. */
-  fit: { wanted: boolean; blocked: boolean };
+  fit: { wanted: boolean; blocked: boolean; size: DisplaySize };
   menu: RdMenuState;
+  /** The clipboard image or file moving to or from the Mac (null = none): kind, size and progress only, never names. */
+  transfer: TransferView | null;
 }
 
 /** How long a fitted window waits on the Mac after the link was lost before it goes back (the Mac's own grace). */
@@ -114,7 +122,7 @@ export const DEGRADED_MS = 5_000;
 export const END_LINGER_MS = 800;
 export const DEAD_MS = 10_000;
 
-const INITIAL: RdSnapshot = { status: 'idle', mode: null, state: null, streamURL: null, stats: null, rttMs: null, degraded: false, reconnecting: null, error: null, notice: null, clipboardIn: null, windows: EMPTY_CATALOG, fit: { wanted: true, blocked: false }, menu: EMPTY_MENU };
+const INITIAL: RdSnapshot = { status: 'idle', mode: null, state: null, streamURL: null, stats: null, rttMs: null, degraded: false, reconnecting: null, error: null, notice: null, clipboardIn: null, windows: EMPTY_CATALOG, fit: { wanted: true, blocked: false, size: DEFAULT_DISPLAY_SIZE }, menu: EMPTY_MENU, transfer: null };
 
 /** Messages that still make sense without control (everything else would only earn a `view_only` error). */
 const VIEW_SAFE = new Set(['ping', 'display.select', 'quality.set', 'keyframe.request', 'session.end', 'stats.request', 'clipboard.get', 'windows.list', 'apps.list', 'app.icon.get', 'window.thumb.get', 'target.select', 'window.menu.get']);
@@ -147,6 +155,8 @@ export class RdSession {
   private viewportTimer: ReturnType<typeof setTimeout> | null = null;
   /** The window + viewport the Mac was last asked to fit (not asked twice for the same). */
   private fitSent: string | null = null;
+  /** The frame rate the user chose; 0 = never chose (the Mac's own 30). */
+  private fpsWanted: 0 | 30 | 60 = 0;
   private fitBlockedFor: string | null = null;
   /** A `window.fit.off` is out and the Mac has not said the window is back yet: a fit sent now would be taken for "already fitted". */
   private fitOffAwait: ReturnType<typeof setTimeout> | null = null;
@@ -169,10 +179,43 @@ export class RdSession {
 
   /** Stable for the object's life; messages sent while not live are dropped. */
   readonly send: Sender;
+  private readonly transfers: TransferClient;
 
   constructor(private readonly opts: RdSessionOptions) {
     this.now = opts.now ?? Date.now;
     this.send = createSender((out) => this.route(out), () => this.snap.state?.displayId);
+    this.transfers = new TransferClient({
+      send: this.send as TransferSender,
+      sendChunk: (chunk) => this.peer?.sendTransfer?.(chunk) ?? false,
+      onChange: (transfer) => this.set({ transfer }),
+    });
+  }
+
+  /** Put an image or file on the Mac's clipboard (Full Control, live link). False when it cannot start now. */
+  transferUpload(kind: RdTransferKind, source: UploadSource): boolean {
+    if (!this.canTransfer()) {
+      source.close?.();
+      return false;
+    }
+    return this.transfers.upload(kind, source);
+  }
+
+  /** Take the Mac's clipboard image or file; `open` makes the sink once the Mac has offered. False when it cannot start now. */
+  transferDownload(kind: RdTransferKind, open: (offer: DownloadOffer) => Promise<DownloadSink>): boolean {
+    return this.canTransfer() && this.transfers.download(kind, open);
+  }
+
+  transferCancel(): void {
+    this.transfers.cancel();
+  }
+
+  /** Clear a finished transfer (done or failed) from view. */
+  transferDismiss(): void {
+    this.transfers.dismiss();
+  }
+
+  private canTransfer(): boolean {
+    return this.snap.status === 'live' && this.snap.mode === 'full' && !this.snap.reconnecting && this.controlOpen;
   }
 
   subscribe = (fn: () => void): (() => void) => {
@@ -194,6 +237,8 @@ export class RdSession {
     this.menuAsked = null;
     this.iconAsked.clear();
     this.thumbAsked.clear();
+    this.transfers.abort('link');
+    this.transfers.dismiss();
     this.set({ ...INITIAL, status: 'requesting' });
     try {
       const answer = await this.negotiate(gen, this.resume);
@@ -312,6 +357,13 @@ export class RdSession {
     this.reconcileFit();
   }
 
+  /** The Display Size tier: how wide the Mac lays the app out on the Stage (a fitted window is re-fitted at the new width). */
+  setDisplaySize(size: DisplaySize): void {
+    if (this.snap.fit.size === size) return;
+    this.set({ fit: { ...this.snap.fit, size } });
+    this.reconcileFit();
+  }
+
   /**
    * Make the Mac's window match what the user wants: fit it when it is not fitted for this viewport, hand it back when
    * Original is chosen. Idempotent — it is called after every state message and viewport change.
@@ -328,10 +380,11 @@ export class RdSession {
     }
     if (this.snap.fit.wanted) {
       if (!this.viewport || this.fitBlockedFor === win.id || this.fitOffAwait) return; // Fit again goes out once the window is back
-      const key = `${win.id}|${JSON.stringify(this.viewport)}`;
+      const stageWidth = stageWidthFor(this.snap.fit.size, this.viewport); // ignored by a Mac that fits on a real screen
+      const key = `${win.id}|${JSON.stringify(this.viewport)}|${stageWidth}`;
       if (this.fitSent === key) return;
       this.fitSent = key;
-      this.send.windowFit(this.viewport);
+      this.send.windowFit(this.viewport, stageWidth);
     } else {
       this.fitSent = null;
       if (state?.fitted && !this.fitOffAwait) {
@@ -447,6 +500,7 @@ export class RdSession {
         this.pointerOpen = true;
       }),
       onControlText: live((text) => this.onMac(text)),
+      onTransferData: live((data) => this.transfers.onData(data)),
       onState: live((state) => {
         if (state === 'connected') this.set({ degraded: false });
         else if (state === 'disconnected') this.set({ degraded: true });
@@ -461,6 +515,7 @@ export class RdSession {
     if (out.message.type === 'quality.set') {
       this.restoreTier = null; // the user chose: nothing to restore
       this.clearRestore();
+      if ('fps' in out.message && out.message.fps) this.fpsWanted = out.message.fps;
     }
     const text = encode(out.message);
     if (out.channel === 'pointer' && this.pointerOpen) {
@@ -528,6 +583,14 @@ export class RdSession {
         break;
       case 'window.menu':
         if (m.windowId === this.snap.menu.windowId) this.set({ menu: { windowId: m.windowId, items: m.items, unavailable: false } });
+        break;
+      case 'transfer.offer':
+      case 'transfer.ready':
+      case 'transfer.ack':
+      case 'transfer.end':
+      case 'transfer.done':
+      case 'transfer.refused':
+        this.transfers.onMessage(m);
         break;
       case 'window.restored':
         if (m.outcome === 'restored') this.set({ notice: 'The window is back at its own size.' });
@@ -662,6 +725,7 @@ export class RdSession {
   }
 
   private dropPeer(): void {
+    this.transfers.abort('link'); // a transfer rides one link: it does not survive a new one
     const peer = this.peer;
     this.peer = null;
     try {
@@ -677,14 +741,25 @@ export class RdSession {
     this.retryTimer = this.attemptTimer = null;
   }
 
-  /** Back to the tier the user had, once the light link has held for a few seconds. */
+  /** The frame rate the user chose (30 | 60); a reconnect comes back at the Mac's 30, so 60 is asked for again. */
+  setFps(fps: 30 | 60): void {
+    this.fpsWanted = fps;
+    const tier = this.snap.state?.tier;
+    if (tier && this.snap.status === 'live' && !this.snap.reconnecting) this.send.qualitySet(tier, fps);
+  }
+
+  /** Back to the tier and frame rate the user had, once the light link has held for a few seconds. */
   private scheduleRestore(): void {
     const want = this.restoreTier;
+    const fps = this.fpsWanted;
     this.clearRestore();
-    if (!want || want === RECONNECT_TIER) return;
+    if ((!want || want === RECONNECT_TIER) && fps !== 60) return;
     this.restoreTimer = setTimeout(() => {
       this.restoreTimer = null;
-      if (this.snap.status === 'live' && !this.snap.reconnecting && this.snap.state?.tier !== want) this.send.qualitySet(want);
+      if (this.snap.status !== 'live' || this.snap.reconnecting) return;
+      const tier = want ?? this.snap.state?.tier;
+      if (!tier) return;
+      if (this.snap.state?.tier !== tier || (fps === 60 && this.snap.state?.fps !== 60)) this.send.qualitySet(tier, fps === 60 ? 60 : undefined);
     }, RESTORE_AFTER_MS);
   }
 

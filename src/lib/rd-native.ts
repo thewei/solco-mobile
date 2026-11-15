@@ -4,13 +4,14 @@
 //           RdVideo → the native video surface for a stream URL (null-render where WebRTC is absent).
 // [POS]: With lib/p2p-native.ts, the only files that import react-native-webrtc. One RTCPeerConnection per
 //        Remote Desktop session: a receive-only H.264 video transceiver, an ordered/reliable `control`
-//        channel and an unordered `pointer` channel (maxRetransmits 0), a complete non-trickle offer
+//        channel, an unordered `pointer` channel (maxRetransmits 0) and an ordered/reliable binary `transfer`
+//        channel (clipboard images and files, in 16 KiB chunks), a complete non-trickle offer
 //        (lib/ice-gather), and a few seconds of grace for a transient `disconnected`.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { createElement, type ComponentType } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 
-import { RD_CHANNEL_CONTROL, RD_CHANNEL_POINTER } from '@/contracts/host-v3';
+import { RD_CHANNEL_CONTROL, RD_CHANNEL_POINTER, RD_CHANNEL_TRANSFER } from '@/contracts/host-v3';
 import type { PeerEvents, RdPeer, RdPeerFactory } from '@/features/remote-desktop/session';
 import { waitForUsableOffer } from '@/lib/ice-gather';
 
@@ -23,7 +24,8 @@ interface ChannelLike {
   onopen: (() => void) | null;
   onclose: (() => void) | null;
   onmessage: ((event: { data?: unknown }) => void) | null;
-  send: (text: string) => void;
+  binaryType?: string;
+  send: (data: string | ArrayBuffer | ArrayBufferView) => void;
   close: () => void;
 }
 interface CodecLike {
@@ -86,6 +88,7 @@ export function getRdPeerFactory(): RdPeerFactory | null {
     const pc = new PC({ iceServers: iceServers.map((s) => ({ urls: s.urls, username: s.username, credential: s.credential })) });
     let control: ChannelLike | null = null;
     let pointer: ChannelLike | null = null;
+    let transfer: ChannelLike | null = null;
     let disconnectTimer: ReturnType<typeof setTimeout> | undefined;
 
     pc.ontrack = (event) => {
@@ -116,6 +119,14 @@ export function getRdPeerFactory(): RdPeerFactory | null {
         const p = pc.createDataChannel(RD_CHANNEL_POINTER, { ordered: false, maxRetransmits: 0 });
         pointer = p;
         p.onopen = () => events.onPointerOpen();
+        const t = pc.createDataChannel(RD_CHANNEL_TRANSFER, { ordered: true });
+        transfer = t;
+        t.binaryType = 'arraybuffer';
+        t.onmessage = (e) => {
+          const d = e.data;
+          if (d instanceof ArrayBuffer) events.onTransferData?.(new Uint8Array(d));
+          else if (ArrayBuffer.isView(d)) events.onTransferData?.(new Uint8Array(d.buffer, d.byteOffset, d.byteLength));
+        };
         const gathered = waitForUsableOffer(pc, { timeoutMs: GATHER_TIMEOUT_MS, graceMs: GATHER_SRFLX_GRACE_MS });
         await pc.setLocalDescription(await pc.createOffer({}));
         await gathered;
@@ -134,9 +145,18 @@ export function getRdPeerFactory(): RdPeerFactory | null {
         pointer.send(text);
         return true;
       },
+      sendTransfer(data) {
+        if (!transfer || transfer.readyState !== 'open') return false;
+        try {
+          transfer.send(data);
+          return true;
+        } catch {
+          return false;
+        }
+      },
       close() {
         clearTimeout(disconnectTimer);
-        for (const c of [control, pointer]) {
+        for (const c of [control, pointer, transfer]) {
           try {
             c?.close();
           } catch {

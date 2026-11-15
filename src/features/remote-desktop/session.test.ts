@@ -293,6 +293,31 @@ describe('RdSession seamless reconnect', () => {
     expect(second.control.map((t) => JSON.parse(t) as { type: string; tier?: string }).find((m) => m.type === 'quality.set')).toMatchObject({ tier: answer.state.tier });
   });
 
+  it('60 fps is asked for again after a reconnect, with the tier, once the light link has held', async () => {
+    const light = { ...answer, state: { ...answer.state, tier: 'smooth' as const, fps: 30 } };
+    let n = 0;
+    const r = rig({ remoteDesktopSession: async () => (n++ === 0 ? answer : light) });
+    const first = await live(r);
+    r.session.setFps(60);
+    expect(first.control.map((t) => JSON.parse(t) as { type: string; fps?: number }).find((m) => m.type === 'quality.set')).toMatchObject({ fps: 60 });
+    first.events.onState('failed');
+    await flush();
+    const second = r.peer();
+    second.events.onControlOpen();
+    second.control.length = 0;
+    r.advance(RESTORE_AFTER_MS - 1);
+    expect(second.types(second.control)).not.toContain('quality.set');
+    r.advance(1);
+    expect(second.control.map((t) => JSON.parse(t) as { type: string; tier?: string; fps?: number }).find((m) => m.type === 'quality.set')).toMatchObject({ tier: answer.state.tier, fps: 60 });
+  });
+
+  it('a user who never chose 60 fps is never sent a frame rate', async () => {
+    const r = rig({ remoteDesktopSession: async () => answer });
+    const first = await live(r);
+    r.session.send.qualitySet('high');
+    expect(first.control.map((t) => JSON.parse(t) as { type: string; fps?: number }).find((m) => m.type === 'quality.set')?.fps).toBeUndefined();
+  });
+
   it('a tier the user picks on the light link is not overridden', async () => {
     const light = { ...answer, state: { ...answer.state, tier: 'smooth' as const } };
     let n = 0;

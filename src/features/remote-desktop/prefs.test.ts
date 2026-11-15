@@ -22,6 +22,13 @@ describe('rd prefs', () => {
     expect(parseRdPrefs(serializeRdPrefs(p)).modeButton).toEqual({ side: 'left', y: 0.7 });
     expect(parseRdPrefs(JSON.stringify({ modeButton: { side: 'top', y: 9 } })).modeButton).toEqual({ side: 'right', y: 0.95 });
     expect(parseRdPrefs(JSON.stringify({ modeButton: 'x' })).modeButton).toEqual(DEFAULT_PREFS.modeButton);
+    expect(parseRdPrefs(serializeRdPrefs({ ...p, displaySize: 'more' })).displaySize).toBe('more');
+    expect(parseRdPrefs(JSON.stringify({ displaySize: 'huge' })).displaySize).toBe('default');
+    expect(parseRdPrefs(null).appToolbar).toBe(true);
+    expect(parseRdPrefs(null).fps).toBe(30);
+    expect(parseRdPrefs(JSON.stringify({ fps: 60 })).fps).toBe(60);
+    expect(parseRdPrefs(JSON.stringify({ fps: 120 })).fps).toBe(30);
+    expect(parseRdPrefs(JSON.stringify({ appToolbar: false })).appToolbar).toBe(false);
   });
   it('toggles a pin and caps the list', () => {
     const one = togglePinned([], { ...copy, mods: ['Meta'] });

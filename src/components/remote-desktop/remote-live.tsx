@@ -34,8 +34,12 @@ import type { RdTier } from '@/contracts/host-v3';
 import type { GestureMode, Swipe3 } from '@/features/remote-desktop/gestures';
 import { IDENTITY_VIEWPORT, type Viewport } from '@/features/remote-desktop/geometry';
 import { APP_EXPOSE, KeyComposer, MISSION_CONTROL, SHOW_DESKTOP, SPACE_LEFT, SPACE_RIGHT, type Shortcut } from '@/features/remote-desktop/keys';
+import { appShortcuts } from '@/features/remote-desktop/app-shortcuts';
+import { DISPLAY_SIZES, stageScalePercent, type DisplaySize } from '@/features/remote-desktop/display-size';
 import { hydrateRdPrefs, useRdPrefs } from '@/features/remote-desktop/prefs-store';
 import { TIER_LABEL } from '@/features/remote-desktop/quality';
+import { openSink, pickPhoneFile, readPhoneImage, transferDeviceSupported } from '@/features/remote-desktop/transfer-device';
+import { transferLine } from '@/features/remote-desktop/transfer-copy';
 import { FIT_GRACE_MS, type RdSession, type RdSnapshot } from '@/features/remote-desktop/session';
 import { useClipboardSync } from '@/features/remote-desktop/use-clipboard-sync';
 import { IconAdjustmentsHorizontal, IconAppWindow, IconArrowsHorizontal, IconArrowsMaximize, IconArrowsMinimize, IconArrowsVertical, IconChevronDown, IconCommand, IconDeviceDesktop, IconHandStop, IconKeyboard, IconLayoutGrid, IconMenu2, IconPointer, IconSwitchHorizontal, IconX } from '@/theme/glyphs';
@@ -51,6 +55,7 @@ const MODES = [
   { value: 'direct', title: 'Touch' },
   { value: 'trackpad', title: 'Trackpad' },
 ] as const;
+const FPS_OPTIONS = [{ value: '30', title: '30 fps' }, { value: '60', title: '60 fps' }] as const;
 const TIERS = (['smooth', 'standard', 'high'] as RdTier[]).map((t) => ({ value: t, title: TIER_LABEL[t].title }));
 
 /** ICE's selected candidate type, as the user knows the path: same network, hole-punched, or through a TURN relay. */
@@ -108,6 +113,22 @@ function FitSwitch({ fit, onChange }: { fit: boolean; onChange: (fit: boolean) =
   );
 }
 
+const SIZE_LABELS: Record<DisplaySize, string> = { larger: 'Larger text', default: 'Default', more: 'More space' };
+
+/** Display Size on the Mac's Stage: the app is laid out 480 | 640 | 960 pt wide; the percentage is what the picture really is shown at. */
+function SizeSwitch({ size, percent, onChange }: { size: DisplaySize; percent: number; onChange: (size: DisplaySize) => void }) {
+  return (
+    <XStack alignItems="center">
+      {(Object.keys(DISPLAY_SIZES) as DisplaySize[]).map((key) => (
+        <Tap key={key} role="button" accessibilityLabel={SIZE_LABELS[key]} accessibilityState={{ selected: size === key }} onPress={() => onChange(key)} height={32} paddingHorizontal="$2.5" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={size === key ? colors.accentSoft : 'transparent'}>
+          <Text color={size === key ? colors.accentText : colors.textMuted} fontSize={12} fontWeight="650">{SIZE_LABELS[key]}</Text>
+        </Tap>
+      ))}
+      <Text color={colors.textMuted} fontSize={12} paddingHorizontal="$2" accessibilityLabel={`Shown at ${percent} percent`}>{`${percent}%`}</Text>
+    </XStack>
+  );
+}
+
 /** "1:42" — the time left before a fitted window goes back on the Mac after the link was lost. */
 function useGraceLeft(since: number | null): string | null {
   const [now, setNow] = useState(() => Date.now());
@@ -130,7 +151,7 @@ const RECONNECT_REASON: Record<string, string> = {
   helper_failed: 'the Mac is restarting capture',
 };
 
-export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseApp }: { session: RdSession; snap: RdSnapshot; onEnd: () => void; /** The Mac offers window mode (`Info.capabilities.windows`). */ windowsOk?: boolean; /** Open the Apps page over this session. */ onChooseApp?: () => void }) {
+export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = false, onChooseApp }: { session: RdSession; snap: RdSnapshot; onEnd: () => void; /** The Mac offers window mode (`Info.capabilities.windows`). */ windowsOk?: boolean; /** The Mac moves clipboard images and files (`Info.capabilities.clipboardMedia`). */ mediaOk?: boolean; /** Open the Apps page over this session. */ onChooseApp?: () => void }) {
   const insets = useSafeAreaInsets();
   const [viewport, setViewport] = useState<Viewport>(IDENTITY_VIEWPORT);
   // A window the app would not narrow to the phone shows short (whole width, bars above and below); the user can switch to reading mode: the full height, panned along the width. Never automatic.
@@ -156,6 +177,21 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
   const quickKeys = useRdPrefs((p) => p.quickKeys);
   const modeButton = useRdPrefs((p) => p.modeButton);
   const setModeButton = useRdPrefs((p) => p.setModeButton);
+  const displaySize = useRdPrefs((p) => p.displaySize);
+  const setDisplaySize = useRdPrefs((p) => p.setDisplaySize);
+  const appToolbar = useRdPrefs((p) => p.appToolbar);
+  const setAppToolbar = useRdPrefs((p) => p.setAppToolbar);
+  const fpsPref = useRdPrefs((p) => p.fps);
+  const setFpsPref = useRdPrefs((p) => p.setFps);
+  const liveFps = snap.state?.fps;
+  // 60 fps is opt-in and the Mac starts a session at 30: ask once it is live. A reconnect asks again by itself (RdSession, a few
+  // seconds after the light link has held), so it is not asked here again.
+  const askedFps = useRef(false);
+  useEffect(() => {
+    if (askedFps.current || snap.status !== 'live' || snap.reconnecting || liveFps == null) return;
+    askedFps.current = true;
+    if (fpsPref === 60 && liveFps !== 60) session.setFps(60);
+  }, [session, snap.status, snap.reconnecting, fpsPref, liveFps]);
   const [box, setBox] = useState<{ w: number; h: number } | null>(null);
   const clipboardSync = useRdPrefs((p) => p.clipboardSync);
   const setClipboardSync = useRdPrefs((p) => p.setClipboardSync);
@@ -193,6 +229,13 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
   useEffect(() => setReading(false), [win?.id]); // another window starts at the whole width
   const clamped = windowMode ? snap.state?.clamped : undefined;
   const showHint = clamped != null && snap.fit.wanted;
+  // The app in front: the shown window's own app, or on the whole desktop what the Mac says is in front (its bundle id only).
+  const frontApp = windowMode ? win?.bundleId : snap.state?.frontApp;
+  const appKeys = full && appToolbar && frontApp ? appShortcuts(frontApp) : null;
+  // Display Size: only when the Mac put the window on its Stage (a real screen has no room to choose a width).
+  useEffect(() => session.setDisplaySize(displaySize), [session, displaySize]);
+  const stageWidth = windowMode && snap.fit.wanted && full ? snap.state?.stageWidth : undefined;
+  const sizePercent = stageWidth && snap.state?.stage ? stageScalePercent({ w: Math.round(screen.width), h: Math.round(screen.height), scale: PixelRatio.get(), insets: { top: Math.round(insets.top), bottom: Math.round(insets.bottom), left: Math.round(insets.left), right: Math.round(insets.right) } }, stageWidth) : null;
   useEffect(() => {
     if (locked) wake(); // the lock banner lives in the menus: bring them up when the Mac locks
   }, [locked, wake]);
@@ -202,6 +245,37 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), TOAST_MS);
   }, []);
+
+  // Clipboard images and files: only on a tap, only with Control, one at a time (the session says no otherwise).
+  const transfer = snap.transfer;
+  const transferActive = transfer !== null && transfer.status !== 'done' && transfer.status !== 'failed';
+  const canMove = full && mediaOk && transferDeviceSupported;
+  const startTransfer = useCallback(
+    async (what: 'send-image' | 'send-file' | 'take-image' | 'take-file') => {
+      setSheet(false);
+      try {
+        if (what === 'take-image' || what === 'take-file') {
+          if (!session.transferDownload(what === 'take-image' ? 'image' : 'file', openSink)) say('Another transfer is still going.');
+          return;
+        }
+        const source = what === 'send-image' ? await readPhoneImage() : await pickPhoneFile();
+        if (!source) {
+          if (what === 'send-image') say('There is no image on the phone clipboard.');
+          return;
+        }
+        if (!session.transferUpload(what === 'send-image' ? 'image' : 'file', source)) say('Another transfer is still going.');
+      } catch {
+        say('That could not be read.');
+      }
+    },
+    [session, say],
+  );
+  // A finished transfer leaves the bar by itself; a failure stays until it is dismissed.
+  useEffect(() => {
+    if (transfer?.status !== 'done') return undefined;
+    const id = setTimeout(() => session.transferDismiss(), 4_000);
+    return () => clearTimeout(id);
+  }, [session, transfer?.status]);
 
   useEffect(() => {
     void activateKeepAwakeAsync('remote-desktop');
@@ -303,6 +377,18 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
         </View>
       ) : null}
 
+      {transfer ? (
+        <View pointerEvents="box-none" style={{ position: 'absolute', top: insets.top + 64, alignSelf: 'center', maxWidth: '90%' }}>
+          <Pill shrink>
+            {transferActive ? <ActivityIndicator color={colors.textMuted} style={{ marginLeft: 8 }} /> : null}
+            <Text color={transfer.status === 'failed' ? colors.danger : colors.text} fontSize={13} paddingHorizontal="$2" paddingVertical="$1" flexShrink={1}>{transferLine(transfer)}</Text>
+            <Tap role="button" accessibilityLabel={transferActive ? 'Cancel transfer' : 'Dismiss'} onPress={() => (transferActive ? session.transferCancel() : session.transferDismiss())} width={32} height={32} borderRadius={16} alignItems="center" justifyContent="center">
+              <Icon as={IconX} tone="muted" />
+            </Tap>
+          </Pill>
+        </View>
+      ) : null}
+
       {toast || snap.notice ? (
         <View pointerEvents="none" style={{ position: 'absolute', bottom: insets.bottom + 92, alignSelf: 'center', maxWidth: '86%' }}>
           <Pill><Text color={colors.text} fontSize={13} paddingHorizontal="$2.5" paddingVertical="$1">{toast ?? snap.notice}</Text></Pill>
@@ -375,8 +461,15 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
               </Pill>
             </XStack>
           </View>
+          {sizePercent != null ? (
+            <View style={{ position: 'absolute', top: insets.top + 64, left: 10, right: 10, alignItems: 'center' }} pointerEvents="box-none">
+              <Pill>
+                <SizeSwitch size={displaySize} percent={sizePercent} onChange={(s) => (setDisplaySize(s), wake())} />
+              </Pill>
+            </View>
+          ) : null}
           {showHint && clamped ? (
-            <View style={{ position: 'absolute', top: insets.top + 64, left: 10, right: 10, alignItems: 'center' }} pointerEvents="none">
+            <View style={{ position: 'absolute', top: insets.top + (sizePercent != null ? 112 : 64), left: 10, right: 10, alignItems: 'center' }} pointerEvents="none">
               <Pill shrink>
                 <Text color={colors.textMuted} fontSize={12} paddingHorizontal="$2" flexShrink={1} numberOfLines={2}>
                   {`${win?.app ?? 'This app'} cannot get narrower than ${Math.round(clamped.minW)} pt — shown at ${Math.round(clamped.scale * 100)}%`}
@@ -398,6 +491,17 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
           ) : null}
           {panels ? null : (
             <View style={{ position: 'absolute', bottom: insets.bottom + 10, left: 0, right: 0, alignItems: 'center', gap: 8 }} pointerEvents="box-none">
+              {appKeys ? (
+                <View style={{ maxWidth: '94%', borderRadius: radii.pill, backgroundColor: colors.glass }}>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, padding: 6 }} keyboardShouldPersistTaps="always">
+                    {appKeys.map((q) => (
+                      <Tap key={`app-${q.mods.join('+')}+${q.code}+${q.label}`} role="button" accessibilityLabel={q.label} onPress={() => (shortcuts.shortcut(q), wake())} minWidth={44} height={34} paddingHorizontal="$2.5" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={colors.accentSoft}>
+                        <Text color={colors.accentText} fontSize={13} fontWeight="600">{q.label}</Text>
+                      </Tap>
+                    ))}
+                  </ScrollView>
+                </View>
+              ) : null}
               {full && quickKeys.length > 0 ? (
                 <View style={{ maxWidth: '94%', borderRadius: radii.pill, backgroundColor: colors.glass }}>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, padding: 6 }} keyboardShouldPersistTaps="always">
@@ -476,7 +580,8 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
           </Group>
         ) : null}
         <Group title="Quality" footer={snap.state ? TIER_LABEL[snap.state.tier].hint : undefined}>
-          <SegmentedRow label="Resolution" options={TIERS} value={snap.state?.tier ?? 'standard'} onChange={(t) => session.send.qualitySet(t)} />
+          <SegmentedRow label="Resolution" options={TIERS} value={snap.state?.tier ?? 'standard'} onChange={(t) => session.send.qualitySet(t, fpsPref)} />
+          <SegmentedRow label="Frame rate" options={FPS_OPTIONS} value={liveFps === 60 ? '60' : '30'} hint={fpsPref === 60 && liveFps !== 60 ? 'This Mac keeps 30 fps until it is updated.' : '60 uses about half as much data again; smoother scrolling and dragging.'} onChange={(f) => (setFpsPref(f === '60' ? 60 : 30), session.setFps(f === '60' ? 60 : 30))} />
         </Group>
         {windowMode || (windowsOk && onChooseApp) ? (
           <Group title="Window">
@@ -491,7 +596,7 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
               <ChoiceRow
                 key={d.id}
                 title={d.name || `Display ${d.id}`}
-                hint={`${d.pixelWidth}×${d.pixelHeight}${d.isMain ? ' · main' : ''}`}
+                hint={d.stage ? 'A screen of its own, shaped for a phone' : `${d.pixelWidth}×${d.pixelHeight}${d.isMain ? ' · main' : ''}`}
                 selected={snap.state?.displayId === d.id}
                 onPress={() => (setViewport(IDENTITY_VIEWPORT), session.send.displaySelect(d.id), setSheet(false))}
               />
@@ -500,9 +605,18 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, onChooseAp
         ) : null}
         <Group title="View">
           <ToggleRow title="Landscape" value={landscape} onValueChange={setLandscape} />
+          {full ? <ToggleRow title="App shortcuts" value={appToolbar} onValueChange={setAppToolbar} /> : null}
           <ToggleRow title="Connection stats" value={showStats} onValueChange={(v) => (setShowStats(v), v && session.send.statsRequest())} />
           {viewport.zoom > 1.01 ? <ActionRow title="Reset zoom" onPress={() => (setViewport(IDENTITY_VIEWPORT), setSheet(false))} /> : null}
         </Group>
+        {canMove ? (
+          <Group title="Clipboard (image / file)" footer="One at a time. Images up to 8 MB, files up to 50 MB. Only when you tap; the Mac shows a notice when something moved.">
+            <ActionRow title="Send phone image to Mac" onPress={() => void startTransfer('send-image')} />
+            <ActionRow title="Send a file to Mac…" onPress={() => void startTransfer('send-file')} />
+            <ActionRow title="Take the Mac's clipboard image" onPress={() => void startTransfer('take-image')} />
+            <ActionRow title="Take the Mac's clipboard file" onPress={() => void startTransfer('take-file')} />
+          </Group>
+        ) : null}
         <Group title="Clipboard (text)" footer={full ? undefined : 'Clipboard sync needs Control.'}>
           {full ? (
             <>
