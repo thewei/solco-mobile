@@ -50,11 +50,13 @@ export interface ChatPageViewProps {
   /** A sub-agent id whose drawer opens once the page lists it (asked once). */
   openSubagent?: string;
   onCall(method: string, args: readonly unknown[]): Promise<unknown>;
+  /** Feedback only: each increase is the bar's Back, sent to the page as `feedback:back` (it leaves its open thread for the list). */
+  backSignal?: number;
   /** The page's HTML has loaded and its first state went out: the host can take its loading cover down. */
   onReady?: () => void;
 }
 
-export function ChatPageView({ state, conversationId, route, seedDraft = '', openSubagent, onCall, onReady }: ChatPageViewProps) {
+export function ChatPageView({ state, conversationId, route, seedDraft = '', openSubagent, backSignal = 0, onCall, onReady }: ChatPageViewProps) {
   const ref = useRef<{ injectJavaScript: (script: string) => void } | null>(null);
   const ready = useRef(false);
   const readyRef = useRef(onReady);
@@ -95,6 +97,14 @@ export function ChatPageView({ state, conversationId, route, seedDraft = '', ope
       askSubagent();
     }
   }, [state, askSubagent, post]);
+
+  // The bar's Back for the Feedback page: one event per press (a mount with 0 sends nothing).
+  const sentBack = useRef(backSignal);
+  useEffect(() => {
+    if (backSignal === sentBack.current) return;
+    sentBack.current = backSignal;
+    if (ready.current) post(eventMessage('feedback:back', ''));
+  }, [backSignal, post]);
 
   const onMessage = useCallback(
     (event: WebViewMessageEvent) => {

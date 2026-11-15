@@ -41,6 +41,7 @@ export { default as IconDeviceLaptop } from '@tabler/icons-react-native/IconDevi
 export { default as IconDeviceMobile } from '@tabler/icons-react-native/IconDeviceMobile';
 export { default as IconDotsVertical } from '@tabler/icons-react-native/IconDotsVertical';
 export { default as IconEdit } from '@tabler/icons-react-native/IconEdit';
+export { default as IconExternalLink } from '@tabler/icons-react-native/IconExternalLink';
 export { default as IconEye } from '@tabler/icons-react-native/IconEye';
 export { default as IconFile } from '@tabler/icons-react-native/IconFile';
 export { default as IconFileDiff } from '@tabler/icons-react-native/IconFileDiff';

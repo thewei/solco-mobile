@@ -6,12 +6,13 @@
 // [POS]: Third client of the desktop Feedback inbox (2026-11-09 design). The WebView stays up once shown (a dead route never unmounts it). The Mac's broker owns every thread and Ask; this
 //        screen embeds the shared page (the same bundle as Chat, `route: 'feedback'`) and `features/feedback/controller`
 //        answers its `feedback.*` calls from the Host. No Mac path and no conversation reaches the phone: "Open project"
-//        is a Mac action and is not drawn.
+//        is a Mac action and is not drawn. The bar is the app's (2026-11-15): the page reports the open thread (`feedback.Nav`) for the
+//        bar's title, Back goes thread → list inside the page before it leaves the screen, and an "open in browser" button opens the Mac's web entry.
 // [PROTOCOL]: 变更时更新此头部，然后检查 ../CLAUDE.md
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ChatPageView } from '@/components/chat/chat-page-view';
@@ -26,7 +27,7 @@ import { feedbackOutbox } from '@/features/feedback/outbox-bridge';
 import { useBootstrapV3 } from '@/features/host/queries-v3';
 import { loadFeedbackCache, saveFeedbackCache } from '@/lib/feedback-cache-storage';
 import { useHostV3 } from '@/lib/host-v3-provider';
-import { IconInbox } from '@/theme/glyphs';
+import { IconExternalLink, IconInbox } from '@/theme/glyphs';
 import { activeScheme, colors } from '@/theme/tokens';
 
 export default function FeedbackScreen() {
@@ -65,6 +66,16 @@ export default function FeedbackScreen() {
   // the WebView down: it holds what the user is typing, and the page shows its own "can't reach your Mac" banner.
   const [pageFor, setPageFor] = useState<string | null>(null);
   const lastController = useRef<ReturnType<typeof createFeedbackController> | null>(null);
+  // The bar belongs to the app: the page reports the open thread (`feedback.Nav`, narrow screens only while the thread screen
+  // is up) for the bar's title, and the bar's Back goes to the page's list first (`backSignal`) before it leaves the screen.
+  const [openThread, setOpenThread] = useState<{ id: string; title: string } | null>(null);
+  const [backSignal, setBackSignal] = useState(0);
+  // The Mac's web entry, as its last live read named it: the bar's "open in browser" button.
+  const [webUrl, setWebUrl] = useState('');
+  useEffect(() => {
+    setOpenThread(null);
+    setWebUrl('');
+  }, [activeId]);
 
   const controller = useMemo(() => {
     if (!client) return null;
@@ -131,12 +142,22 @@ export default function FeedbackScreen() {
             route="feedback"
             state={null}
             conversationId="feedback"
-            onCall={(method, args) =>
-              pageController.call(method, args).then((value) => {
-                if (method === 'feedback.Snapshot' && (value as { focus?: unknown } | null)?.focus) landingDelivered.current = landingKey;
+            backSignal={backSignal}
+            onCall={(method, args) => {
+              if (method === 'feedback.Nav') {
+                const [id, title] = args;
+                setOpenThread(typeof id === 'string' && id ? { id, title: typeof title === 'string' ? title : '' } : null);
+                return Promise.resolve(null);
+              }
+              return pageController.call(method, args).then((value) => {
+                if (method === 'feedback.Snapshot') {
+                  const read = value as { focus?: unknown; webUrl?: unknown } | null;
+                  if (read?.focus) landingDelivered.current = landingKey;
+                  if (typeof read?.webUrl === 'string') setWebUrl((prev) => (prev === read.webUrl ? prev : (read.webUrl as string)));
+                }
                 return value;
-              })
-            }
+              });
+            }}
             onReady={() => setReadyFor(landingKey)}
           />
         </Fade>
@@ -152,11 +173,20 @@ export default function FeedbackScreen() {
   }
 
   return (
-    <Screen back title="Feedback">
+    <Screen
+      back={openThread ? () => setBackSignal((n) => n + 1) : true}
+      title={openThread?.title || 'Feedback'}
+      actions={webUrl ? [{ icon: IconExternalLink, label: 'Open in browser', onPress: () => void Linking.openURL(browserLink(webUrl, openThread?.id)) }] : undefined}>
       {/* Edge-to-edge Android never resizes the window: the answer field would sit under the keyboard (Chat does the same). */}
       <SafeAreaView edges={['bottom']} style={{ flex: 1, backgroundColor: colors.canvas }}>
         <KeyboardInset>{body}</KeyboardInset>
       </SafeAreaView>
     </Screen>
   );
+}
+
+/** The web entry's address for the thread that is open (ids ride in the fragment, like the Mac's own links). */
+function browserLink(base: string, thread?: string): string {
+  const root = base.replace(/\/+$/, '');
+  return thread ? `${root}/#thread=${encodeURIComponent(thread)}` : `${root}/`;
 }

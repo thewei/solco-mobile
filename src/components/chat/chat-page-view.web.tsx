@@ -13,7 +13,7 @@ import { activeScheme } from '@/theme/tokens';
 
 import type { ChatPageViewProps } from './chat-page-view';
 
-export function ChatPageView({ state, conversationId, route, seedDraft = '', openSubagent, onCall, onReady }: ChatPageViewProps) {
+export function ChatPageView({ state, conversationId, route, seedDraft = '', openSubagent, backSignal = 0, onCall, onReady }: ChatPageViewProps) {
   const frame = useRef<HTMLIFrameElement | null>(null);
   const scheme = activeScheme();
   const html = useMemo(
@@ -40,6 +40,14 @@ export function ChatPageView({ state, conversationId, route, seedDraft = '', ope
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, []);
+
+  // The bar's Back for the Feedback page: one event per press (a mount with 0 sends nothing).
+  const sentBack = useRef(backSignal);
+  useEffect(() => {
+    if (backSignal === sentBack.current) return;
+    sentBack.current = backSignal;
+    post(eventMessage('feedback:back', ''));
+  }, [backSignal]);
 
   const asked = useRef(false);
   useEffect(() => {

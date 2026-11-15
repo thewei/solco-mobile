@@ -822,6 +822,8 @@ export const feedbackSnapshotSchema = z.object({
   detail: feedbackThreadSchema.optional(),
   /** How many days finished threads are kept (absent = forever). */
   retentionDays: z.number().int().nonnegative().optional(),
+  /** The Mac's web entry (public https address, never a password): the bar's "open in browser" button. Absent = the Mac offers none. */
+  webUrl: z.string().url().optional(),
 });
 export type FeedbackSnapshot = z.infer<typeof feedbackSnapshotSchema>;
 

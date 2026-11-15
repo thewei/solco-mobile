@@ -474,6 +474,9 @@ describe('v3 golden files', () => {
     expect(thread.detail?.asks?.map((a) => a.state)).toEqual(['answered', 'pending']);
     expect(thread.detail?.asks?.[1]?.questions.map((qn) => qn.type)).toEqual(['single', 'text']);
     expect(exact(feedbackSnapshotSchema, await load('feedback-offline.json'))).toEqual({ online: false, threads: [], waiting: 0, selected: '' });
+    // The Mac's web entry address (never a password) rides the snapshot when one is configured; a non-URL is refused.
+    expect(feedbackSnapshotSchema.parse({ ...list, webUrl: 'https://feedback.example.com' }).webUrl).toBe('https://feedback.example.com');
+    expect(feedbackSnapshotSchema.safeParse({ ...list, webUrl: 'not a url' }).success).toBe(false);
     const request = exact(feedbackAnswerRequestSchema, await load('feedback-answer-request.json'));
     expect(request.answers.q1).toEqual({ selected: ['SQLite'], custom: 'with WAL' });
     expect(exact(chatAckSchema, await load('feedback-ack.json'))).toEqual({ ok: true });
