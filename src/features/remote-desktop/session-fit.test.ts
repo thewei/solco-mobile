@@ -224,7 +224,7 @@ describe('window fit', () => {
     const lost = r.session.getSnapshot().reconnecting;
     expect(lost).not.toBeNull();
     expect(lost!.since).toBeGreaterThan(0);
-    expect(FIT_GRACE_MS).toBe(2 * 60 * 1000);
+    expect(FIT_GRACE_MS).toBe(20_000);
     const next = r.peers.at(-1)!;
     next.events.onControlOpen();
     expect(next.sent().find((m) => m.type === 'target.select')).toMatchObject({ id: '4210' });

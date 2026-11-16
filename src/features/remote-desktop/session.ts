@@ -117,8 +117,12 @@ export interface RdSnapshot {
   transfer: TransferView | null;
 }
 
-/** How long a fitted window waits on the Mac after the link was lost before it goes back (the Mac's own grace). */
-export const FIT_GRACE_MS = 120_000;
+/**
+ * How long a fitted window waits on the Mac after the link was lost before it goes back. Mirrors the Mac's own grace —
+ * `FitGrace` in `internal/remotedesktop/session/fit.go`, 20 s since 2026-11-13 — so the countdown the phone shows while
+ * reconnecting is the wait that really happens (it said 1:48 against a 20 s grace until 2026-11-16).
+ */
+export const FIT_GRACE_MS = 20_000;
 /** A rotation re-fits once the phone has settled; a burst of layout changes is one fit. */
 export const FIT_DEBOUNCE_MS = 300;
 /** How long Fit waits for the Mac to say a window it was asked to give back is back. */
