@@ -94,9 +94,9 @@ function Pill({ children, shrink = false }: { children: React.ReactNode; shrink?
   );
 }
 
-function RoundButton({ as, label, onPress, active = false }: { as: Glyph; label: string; onPress: () => void; active?: boolean }) {
+function RoundButton({ as, label, onPress, active = false, disabled = false }: { as: Glyph; label: string; onPress?: () => void; active?: boolean; disabled?: boolean }) {
   return (
-    <Tap key={fillKey(active)} role="button" accessibilityLabel={label} onPress={onPress} width={40} height={40} borderRadius={20} alignItems="center" justifyContent="center" backgroundColor={active ? colors.accentSoft : 'transparent'}>
+    <Tap key={fillKey(active)} role="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} width={40} height={40} borderRadius={20} alignItems="center" justifyContent="center" opacity={disabled ? 0.35 : 1} backgroundColor={active ? colors.accentSoft : 'transparent'}>
       <Icon as={as} tone={active ? 'accent' : 'text'} />
     </Tap>
   );
@@ -601,11 +601,14 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = 
         {/* The shown app's own text size (2026-11-16): ⌘+ / ⌘- posted into the app, exactly as a person would press them,
             and taken back when the window is given back. Only the apps whose ⌘= is a text zoom answer. */}
         {full && windowMode && win && snap.windows.zoomUnavailable !== win.id && zoomAllowed ? (
-          <Group title="Text size" footer="The app's own zoom, for this window only. It goes back when the window is given back.">
-            <XStack alignItems="center" gap="$3" paddingHorizontal="$3.5" paddingVertical="$2.5">
-              <Text color={colors.text} fontSize={15} fontWeight="600" flex={1}>{zoomSteps > 0 ? `Larger by ${zoomSteps}` : 'At the app’s own size'}</Text>
-              <RoundButton as={IconMinus} label="Smaller text" onPress={() => (session.zoom('out'), wake())} />
-              <RoundButton as={IconPlus} label="Larger text" onPress={() => (session.zoom('in'), wake())} />
+          <Group title="Text size" footer="The app's own zoom, for this window only. It goes back when the window is given back; the phone never shrinks it below the size you chose on the Mac.">
+            <XStack alignItems="center" gap="$2" paddingHorizontal="$3.5" paddingVertical="$2.5">
+              <YStack flex={1} gap={2}>
+                <Text color={colors.text} fontSize={15} fontWeight="600">{zoomSteps > 0 ? `Larger by ${zoomSteps}` : 'The app’s own size'}</Text>
+                <Text color={colors.textMuted} fontSize={12}>{zoomSteps > 0 ? 'Up to 8 steps, then back down again.' : 'Nothing to undo: the phone only undoes what it enlarged.'}</Text>
+              </YStack>
+              <RoundButton as={IconMinus} label="Smaller text" disabled={zoomSteps === 0} onPress={zoomSteps > 0 ? () => (session.zoom('out'), wake()) : undefined} />
+              <RoundButton as={IconPlus} label="Larger text" disabled={zoomSteps >= 8} onPress={zoomSteps < 8 ? () => (session.zoom('in'), wake()) : undefined} />
               {zoomSteps !== 0 ? <RoundButton as={IconRefresh} label="Back to the app's own size" onPress={() => (session.zoom('reset'), wake())} /> : null}
             </XStack>
           </Group>
