@@ -76,6 +76,16 @@ function pathLabel(type: string | undefined): string | null {
 /** The dock button's width: fixed, so a crowded row never squeezes the glyph and the label out of shape. */
 const DOCK_ITEM_W = 60;
 
+/**
+ * The floating rows above the dock. The scroll box itself must not draw a background: a horizontal ScrollView spans its
+ * parent, so its glass would be a wide bar with the buttons bunched at the left (that is what "the bar is deformed" was).
+ * The content hugs the buttons while they fit and travels with them when they do not.
+ */
+/** A horizontal ScrollView hugs its content (so the pill is only as wide as the buttons) and caps at this width. */
+const ROW_BOX = { maxWidth: '96%' as const, flexGrow: 0, flexShrink: 1, alignSelf: 'center' as const };
+/** Read inside the component: `colors` follows the active appearance, so it must never be captured in a constant. */
+const rowContent = (padding: number, gap: number) => ({ padding, gap, alignItems: 'center' as const, backgroundColor: colors.glass, borderRadius: radii.pill });
+
 function Pill({ children, shrink = false }: { children: React.ReactNode; shrink?: boolean }) {
   return (
     <XStack alignItems="center" gap="$1" paddingHorizontal="$2" paddingVertical="$1.5" borderRadius={radii.pill} backgroundColor={colors.glass} flexShrink={shrink ? 1 : 0} minWidth={0}>
@@ -504,30 +514,26 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = 
           {panels ? null : (
             <View style={{ position: 'absolute', bottom: insets.bottom + 10, left: 0, right: 0, alignItems: 'center', gap: 8 }} pointerEvents="box-none">
               {appKeys ? (
-                <View style={{ maxWidth: '94%', borderRadius: radii.pill, backgroundColor: colors.glass }}>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, padding: 6 }} keyboardShouldPersistTaps="always">
-                    {appKeys.map((q) => (
-                      <Tap key={`app-${q.mods.join('+')}+${q.code}+${q.label}`} role="button" accessibilityLabel={q.label} onPress={() => (shortcuts.shortcut(q), wake())} minWidth={44} height={34} paddingHorizontal="$2.5" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={colors.accentSoft}>
-                        <Text color={colors.accentText} fontSize={13} fontWeight="600">{q.label}</Text>
-                      </Tap>
-                    ))}
-                  </ScrollView>
-                </View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={ROW_BOX} contentContainerStyle={rowContent(6, 6)} keyboardShouldPersistTaps="always">
+                  {appKeys.map((q) => (
+                    <Tap key={`app-${q.mods.join('+')}+${q.code}+${q.label}`} role="button" accessibilityLabel={q.label} onPress={() => (shortcuts.shortcut(q), wake())} minWidth={44} height={34} paddingHorizontal="$2.5" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={colors.accentSoft}>
+                      <Text color={colors.accentText} fontSize={13} fontWeight="600">{q.label}</Text>
+                    </Tap>
+                  ))}
+                </ScrollView>
               ) : null}
               {full && quickKeys.length > 0 ? (
-                <View style={{ maxWidth: '94%', borderRadius: radii.pill, backgroundColor: colors.glass }}>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, padding: 6 }} keyboardShouldPersistTaps="always">
-                    {quickKeys.map((q) => (
-                      <Tap key={`${q.mods.join('+')}+${q.code}`} role="button" accessibilityLabel={q.label} onPress={() => (shortcuts.shortcut(q), wake())} minWidth={44} height={34} paddingHorizontal="$2.5" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={colors.surfaceRaised}>
-                        <Text color={colors.text} fontSize={13} fontWeight="600">{q.label}</Text>
-                      </Tap>
-                    ))}
-                  </ScrollView>
-                </View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={ROW_BOX} contentContainerStyle={rowContent(6, 6)} keyboardShouldPersistTaps="always">
+                  {quickKeys.map((q) => (
+                    <Tap key={`${q.mods.join('+')}+${q.code}`} role="button" accessibilityLabel={q.label} onPress={() => (shortcuts.shortcut(q), wake())} minWidth={44} height={34} paddingHorizontal="$2.5" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={colors.surfaceRaised}>
+                      <Text color={colors.text} fontSize={13} fontWeight="600">{q.label}</Text>
+                    </Tap>
+                  ))}
+                </ScrollView>
               ) : null}
-              {/* A crowded dock scrolls sideways rather than squeezing its buttons (2026-11-16: it deformed). */}
-              <View style={{ maxWidth: '96%', borderRadius: radii.pill, backgroundColor: colors.glass }}>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 8, paddingVertical: 6, gap: 2, alignItems: 'center' }} keyboardShouldPersistTaps="always">
+              {/* A crowded dock scrolls sideways rather than squeezing its buttons; the glass belongs to the buttons, so
+                  the row is a pill around them and not a full-width bar with everything pushed to the left. */}
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={ROW_BOX} contentContainerStyle={rowContent(6, 2)} keyboardShouldPersistTaps="always">
                   {windowMode && onChooseApp ? <DockItem as={IconAppWindow} label="Apps" onPress={onChooseApp} /> : null}
                   {windowMode && !snap.menu.unavailable ? <DockItem as={IconMenu2} label="Menu" onPress={() => (setMenuOpen(true), wake())} /> : null}
                   {full ? (
@@ -542,9 +548,8 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = 
                       <DockItem as={IconCommand} label="Keys" onPress={() => setKeys(true)} />
                     </>
                   ) : null}
-                  <DockItem as={IconAdjustmentsHorizontal} label="More" onPress={() => setSheet(true)} />
-                </ScrollView>
-              </View>
+                <DockItem as={IconAdjustmentsHorizontal} label="More" onPress={() => setSheet(true)} />
+              </ScrollView>
             </View>
           )}
         </>
