@@ -69,6 +69,7 @@ export const OPEN_FAILURE_COPY: Record<string, { title: (app: string) => string;
   not_found: { title: (a) => `${a} is not installed on the Mac`, body: 'It may have been moved or removed since the list was made.' },
   permission: { title: () => 'The Mac needs a permission first', body: 'Allow Screen Recording for Solco in System Settings ▸ Privacy & Security, then try again.' },
   launch: { title: (a) => `${a} would not start`, body: 'The Mac refused to launch it. Try opening it on the Mac once.' },
+  no_new_window: { title: (a) => `${a} cannot open a new window`, body: 'Its menu bar has no New Window item, so the Mac has nothing to press. Open it on the Mac instead.' },
   failed: { title: (a) => `Could not open ${a}`, body: 'Something went wrong on the Mac. Try again.' },
 };
 

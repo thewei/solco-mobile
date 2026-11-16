@@ -22,14 +22,20 @@ import type { RdButton } from '@/contracts/host-v3';
 import { deltaToNormalized, toNormalized, toNormalizedClamped, toViewPoint, type Pt, type Size, type Viewport } from './geometry';
 
 export type GestureMode = 'direct' | 'trackpad';
+/** kCGScrollWheelEventScrollPhase: the fingers' phase in one scroll. */
+export type ScrollPhase = 'began' | 'changed' | 'ended';
+/** kCGScrollWheelEventMomentumPhase: the glide after the fingers lifted. */
+export type MomentumPhase = 'begin' | 'continue' | 'end';
 
 export type Swipe3 = 'up' | 'down' | 'left' | 'right';
 
 export interface GestureSink {
   move(p: Pt): void;
   button(button: RdButton, down: boolean, p: Pt, clickCount: number): void;
-  /** Mac points; positive dy scrolls the Mac's view down. */
-  scroll(dx: number, dy: number): void;
+  /** Mac points; positive dy scrolls the Mac's view down. `phase` is the finger phase, `momentum` the glide after they
+   *  lifted: the Mac posts a trackpad-style continuous wheel event from these, so an app treats the stream as one
+   *  gesture (rubber band, its own physics) instead of a row of separate wheel ticks. */
+  scroll(dx: number, dy: number, phase?: ScrollPhase, momentum?: MomentumPhase): void;
   /** `live` = fingers are driving it (limits resist and spring back); false = a hard clamp (cursor-follow). */
   zoom(focal: Pt, factor: number, pan: Pt, live?: boolean): void;
   /** Double two-finger tap: zoom in at the focal point, or back to 1× when already zoomed. */
@@ -104,8 +110,10 @@ export class GestureEngine {
   private pendingRight: { t: number; p: Pt | null; c: Pt } | null = null; // a two-finger tap waiting out the double-tap window
   private three: { c0: Pt; cLast: Pt } | null = null;
   private sv: Pt = { x: 0, y: 0 }; // Mac points/ms, smoothed, of a finger scroll
+  private scrolling = false; // a scroll gesture is under way: its `began` went out, its `ended` has not
   private mv: Pt | null = null; // the glide after a flick lifted
   private mvT = 0;
+  private gliding = false; // the glide's `begin` went out
 
   // two fingers
   private twoKind: TwoKind = 'pending';
@@ -152,10 +160,23 @@ export class GestureEngine {
     this.mvT = now;
     this.remX += v.x * dt;
     this.remY += v.y * dt;
-    this.emitScroll();
+    this.emitGlide(this.gliding ? 'continue' : 'begin');
+    this.gliding = true;
     const f = Math.pow(GESTURE.momentumDecay, dt);
     this.mv = { x: v.x * f, y: v.y * f };
-    if (Math.hypot(this.mv.x, this.mv.y) < GESTURE.momentumStop) this.mv = null;
+    if (Math.hypot(this.mv.x, this.mv.y) < GESTURE.momentumStop) {
+      this.mv = null;
+      this.endGlide();
+    }
+  }
+
+  /** A glide frame: the whole-point part as a momentum scroll (its own accumulator, so the finger remainder stays put). */
+  private emitGlide(momentum: MomentumPhase) {
+    const ix = Math.trunc(this.remX);
+    const iy = Math.trunc(this.remY);
+    this.remX -= ix;
+    this.remY -= iy;
+    this.sink.scroll(ix, iy, undefined, momentum);
   }
 
   /** True while a button is held down on the Mac by this engine. */
@@ -165,7 +186,10 @@ export class GestureEngine {
 
   update(touches: readonly Pt[], now: number): void {
     const [a, b, c3] = touches;
-    if (touches.length > 0) this.mv = null; // a finger on a gliding page stops it
+    if (touches.length > 0 && this.mv) {
+      this.mv = null; // a finger on a gliding page stops it, and the Mac hears the glide end
+      this.endGlide();
+    }
     if (this.three && touches.length < 3) this.finishThree();
     if (touches.length >= 3) {
       const c = { x: (a!.x + b!.x + c3!.x) / 3, y: (a!.y + b!.y + c3!.y) / 3 };
@@ -283,6 +307,7 @@ export class GestureEngine {
         // A swipe scrolls what is under the finger: the Mac pointer goes there first (the wheel has no position).
         this.sink.move(toNormalizedClamped(this.start, view, content, viewport));
         this.oneMode = 'scroll';
+        this.beginScroll();
         return; // no jump: the slop distance is not scrolled
       }
       this.oneMode = 'cursor';
@@ -394,6 +419,7 @@ export class GestureEngine {
         if (this.d0 > 0) this.sink.zoom(c, d / this.d0, { x: c.x - this.c0.x, y: c.y - this.c0.y });
       } else if (dc > GESTURE.scrollStart) {
         this.twoKind = 'scroll'; // no jump: the slop distance is not scrolled
+        this.beginScroll();
       } else return;
       this.cLast = c;
       this.dLast = d;
@@ -407,6 +433,27 @@ export class GestureEngine {
     this.cLast = c;
     this.dLast = d;
     this.twoLastT = now;
+  }
+
+  /** The fingers started scrolling: the Mac hears `began` first, so the app sees one gesture, not a wheel tick. */
+  private beginScroll() {
+    if (this.scrolling) return;
+    this.scrolling = true;
+    this.sink.scroll(0, 0, 'began');
+  }
+
+  /** The fingers stopped: `ended`, once. A glide that follows is its own momentum phase (as on a trackpad). */
+  private endScroll() {
+    if (!this.scrolling) return;
+    this.scrolling = false;
+    this.sink.scroll(0, 0, 'ended');
+  }
+
+  /** The glide is over: the last momentum event. */
+  private endGlide() {
+    if (!this.gliding) return;
+    this.gliding = false;
+    this.sink.scroll(0, 0, undefined, 'end');
   }
 
   /** Finger travel (px) → Mac scroll points, keeping the sub-point remainder and the speed for a glide. */
@@ -429,14 +476,17 @@ export class GestureEngine {
     if (ix !== 0 || iy !== 0) {
       this.remX -= ix;
       this.remY -= iy;
-      this.sink.scroll(ix, iy);
+      this.sink.scroll(ix, iy, 'changed');
     }
   }
 
   /** A scroll finger lifted: a flick that was still moving glides on, one that rested does not. */
   private startGlide(now: number) {
     const speed = Math.hypot(this.sv.x, this.sv.y);
-    if (now - this.lastScrollT > GESTURE.momentumLiftMs || speed < GESTURE.momentumMinSpeed) return;
+    const flick = !(now - this.lastScrollT > GESTURE.momentumLiftMs || speed < GESTURE.momentumMinSpeed);
+    this.endScroll(); // the finger gesture closes first; the glide is what the Mac hears next
+    this.gliding = false;
+    if (!flick) return;
     const cap = Math.min(1, GESTURE.momentumMaxSpeed / speed);
     this.mv = { x: this.sv.x * cap, y: this.sv.y * cap };
     this.mvT = now;
@@ -444,6 +494,7 @@ export class GestureEngine {
 
   private finishTwo(now: number) {
     if (this.twoKind === 'scroll') this.startGlide(now);
+    else if (this.twoKind === 'pinch') this.endScroll();
     if (this.twoKind !== 'pending' || now - this.twoT > GESTURE.twoTapMs) return;
     // Two-finger tap = right click: under the fingers (direct) or at the cursor (trackpad) — but only
     // after the double-tap window, because a second tap right behind it means "zoom", not "menu".

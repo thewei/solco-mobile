@@ -178,7 +178,7 @@ export function RemoteSurface({
         {
           move: (p) => live.current.control && session.send.pointerMove(p),
           button: (b, down, p, count) => live.current.control && session.send.pointerButton(p, b, down, count),
-          scroll: (dx, dy) => live.current.control && session.send.pointerScroll(dx, dy),
+          scroll: (dx, dy, phase, momentum) => live.current.control && session.send.pointerScroll(dx, dy, phase, momentum),
           zoom: (focal, factor, pan, liveFingers = true) => applyViewport(zoomAt(vp.current, live.current.view, focal, factor, pan, liveFingers, live.current.content)),
           zoomToggle: (focal) => toggleZoom(focal),
           swipe3: (dir) => swipe.current(dir),

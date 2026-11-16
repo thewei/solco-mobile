@@ -10,7 +10,7 @@ function rig(initial: GestureMode = 'direct', zoom = 1) {
   const sink: GestureSink = {
     move: (p) => log.push(`move ${p.x.toFixed(2)},${p.y.toFixed(2)}`),
     button: (b, d, p, c) => log.push(`${b} ${d ? 'down' : 'up'} x${c} ${p.x.toFixed(2)},${p.y.toFixed(2)}`),
-    scroll: (dx, dy) => log.push(`scroll ${dx},${dy}`),
+    scroll: (dx, dy, phase, momentum) => log.push(`scroll ${dx},${dy}${phase ? ` ${phase}` : momentum ? ` m:${momentum}` : ''}`),
     zoom: (_f, factor, pan) => log.push(`zoom ${factor.toFixed(2)} pan ${pan.x},${pan.y}`),
     cursor: (p) => log.push(`cursor ${p.x.toFixed(2)},${p.y.toFixed(2)}`),
     haptic: (k) => log.push(`haptic ${k}`),
@@ -126,12 +126,15 @@ describe('direct mode', () => {
     const { g, take } = rig();
     g.update([at(500, 250)], 0);
     g.update([at(500, 235)], 16); // past the slop: decides to scroll, the slop itself is not scrolled
-    expect(take()).toEqual(['move 0.50,0.50']); // the Mac pointer goes under the finger so the wheel hits what it touches
+    expect(take()).toEqual(['move 0.50,0.50', 'scroll 0,0 began']); // the pointer under the finger; the gesture opens
     g.update([at(500, 200)], 32);
     g.update([at(500, 150)], 48);
     const lines = take();
-    const total = lines.reduce((sum, l) => sum + (l.startsWith('scroll') ? Number(l.split(',')[1]) : 0), 0);
-    expect(lines.every((l) => l.startsWith('scroll'))).toBe(true);
+    const dy = (l: string) => (l.startsWith('scroll') ? Number.parseFloat(l.split(',')[1] ?? '0') : 0);
+    const total = lines.reduce((sum, l) => sum + dy(l), 0);
+    expect(lines.every((l) => l.startsWith('scroll') && l.endsWith('changed'))).toBe(true);
+    g.update([], 60);
+    expect(take()).toContain('scroll 0,0 ended'); // one gesture, closed once
     expect(total).toBe(85); // the page follows the finger one for one; fingers up = the Mac scrolls down
   });
 
@@ -152,7 +155,7 @@ describe('direct mode', () => {
       g.step(now);
       steps++;
     }
-    for (const l of take()) total += Number(l.split(',')[1]);
+    for (const l of take()) total += l.startsWith('scroll') ? Number.parseFloat(l.split(',')[1] ?? '0') : 0;
     expect(total).toBeGreaterThan(100);
     expect(total).toBeLessThan(900); // a flick glides a short way, not across the page
     expect(g.momentum).toBe(false);
@@ -163,6 +166,29 @@ describe('direct mode', () => {
     g.update([at(500, 300)], 5032);
     g.update([], 5400); // rested before lifting
     expect(g.momentum).toBe(false);
+  });
+
+  it('the whole scroll is phases the Mac can draw one trackpad gesture from', () => {
+    const { g, take } = rig();
+    g.update([at(500, 400)], 0);
+    g.update([at(500, 380)], 16);
+    expect(take()).toContain('scroll 0,0 began');
+    g.update([at(500, 300)], 32);
+    g.update([at(500, 200)], 48);
+    expect(take().every((l) => l.endsWith('changed') || l === 'scroll 0,0 began')).toBe(true);
+    g.update([], 60); // a hard flick: the finger gesture closes, then the glide runs
+    const closing = take();
+    expect(closing).toContain('scroll 0,0 ended');
+    expect(g.momentum).toBe(true);
+    g.step(76); // the caller's first glide frame
+    expect(take().some((l) => l.includes('m:begin'))).toBe(true);
+    let n = 1;
+    while (g.momentum && n < 500) {
+      g.step(60 + ++n * 16);
+    }
+    const glide = take();
+    expect(glide.filter((l) => l.endsWith('changed')).length).toBe(0); // glide frames carry momentum phases
+    expect(glide.at(-1)).toBe('scroll 0,0 m:end');
   });
 
   it('a finger landing on a gliding page stops it', () => {
@@ -287,7 +313,7 @@ describe('two and three fingers', () => {
     g.update([at(400, 280), at(500, 280)], 20); // decides: scroll; baseline reset
     g.update([at(400, 250), at(500, 250)], 40);
     g.update([at(400, 200), at(500, 200)], 60);
-    const total = take().reduce((sum, l) => sum + Number(l.split(',')[1]), 0);
+    const total = take().reduce((sum, l) => sum + (l.startsWith('scroll') ? Number.parseFloat(l.split(',')[1] ?? '0') : 0), 0);
     expect(total).toBe(80); // 80 px of finger travel after the baseline, one for one
   });
 

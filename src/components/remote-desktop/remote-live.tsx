@@ -73,6 +73,9 @@ function pathLabel(type: string | undefined): string | null {
   }
 }
 
+/** The dock button's width: fixed, so a crowded row never squeezes the glyph and the label out of shape. */
+const DOCK_ITEM_W = 60;
+
 function Pill({ children, shrink = false }: { children: React.ReactNode; shrink?: boolean }) {
   return (
     <XStack alignItems="center" gap="$1" paddingHorizontal="$2" paddingVertical="$1.5" borderRadius={radii.pill} backgroundColor={colors.glass} flexShrink={shrink ? 1 : 0} minWidth={0}>
@@ -89,11 +92,13 @@ function RoundButton({ as, label, onPress, active = false }: { as: Glyph; label:
   );
 }
 
+/** One dock button. Its width is fixed and it never shrinks: a squeezed row used to squash the glyph and the label of
+ *  every item at once (the dock "deformed" when the Fill-height item joined it on a narrow phone). */
 function DockItem({ as, label, onPress, active = false }: { as: Glyph; label: string; onPress: () => void; active?: boolean }) {
   return (
-    <Tap key={fillKey(active)} role="button" accessibilityLabel={label} onPress={onPress} width={60} height={52} borderRadius={radii.md} alignItems="center" justifyContent="center" gap={3} backgroundColor={active ? colors.accentSoft : 'transparent'}>
+    <Tap key={fillKey(active)} role="button" accessibilityLabel={label} onPress={onPress} width={DOCK_ITEM_W} height={52} flexShrink={0} borderRadius={radii.md} alignItems="center" justifyContent="center" gap={3} backgroundColor={active ? colors.accentSoft : 'transparent'}>
       <Icon as={as} tone={active ? 'accent' : 'text'} />
-      <Text color={active ? colors.accentText : colors.textMuted} fontSize={10} fontWeight="600">{label}</Text>
+      <Text color={active ? colors.accentText : colors.textMuted} fontSize={10} fontWeight="600" numberOfLines={1} flexShrink={0}>{label}</Text>
     </Tap>
   );
 }
@@ -461,6 +466,9 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = 
               </Pill>
               <Pill>
                 {canFit ? <FitSwitch fit={snap.fit.wanted} onChange={(on) => (session.setFit(on), wake())} /> : null}
+                {windowMode && (short || reading) ? (
+                  <RoundButton as={reading ? IconArrowsHorizontal : IconArrowsVertical} label={reading ? 'Fit width' : 'Fill height'} active={reading} onPress={() => (setReading(!reading), wake())} />
+                ) : null}
                 <RoundButton as={landscape ? IconArrowsMinimize : IconArrowsMaximize} label={landscape ? 'Portrait' : 'Landscape'} onPress={() => (setLandscape((v) => !v), wake())} />
               </Pill>
             </XStack>
@@ -517,30 +525,26 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = 
                   </ScrollView>
                 </View>
               ) : null}
-              <Pill>
-                {windowMode && onChooseApp ? <DockItem as={IconAppWindow} label="Apps" onPress={onChooseApp} /> : null}
-                {windowMode && (short || reading) ? (
-                  <DockItem
-                    as={reading ? IconArrowsHorizontal : IconArrowsVertical}
-                    label={reading ? 'Fit width' : 'Fill height'}
-                    onPress={() => (setReading(!reading), wake())}
-                  />
-                ) : null}
-                {windowMode && !snap.menu.unavailable ? <DockItem as={IconMenu2} label="Menu" onPress={() => (setMenuOpen(true), wake())} /> : null}
-                {full ? (
-                  <>
-                    {windowMode ? null : (
-                      <>
-                        <DockItem as={IconLayoutGrid} label="Windows" onPress={() => (shortcuts.shortcut(MISSION_CONTROL), wake())} />
-                        <DockItem as={IconDeviceDesktop} label="Desktop" onPress={() => (shortcuts.shortcut(SHOW_DESKTOP), wake())} />
-                      </>
-                    )}
-                    <DockItem as={IconKeyboard} label="Type" onPress={() => setCompose(true)} />
-                    <DockItem as={IconCommand} label="Keys" onPress={() => setKeys(true)} />
-                  </>
-                ) : null}
-                <DockItem as={IconAdjustmentsHorizontal} label="More" onPress={() => setSheet(true)} />
-              </Pill>
+              {/* A crowded dock scrolls sideways rather than squeezing its buttons (2026-11-16: it deformed). */}
+              <View style={{ maxWidth: '96%', borderRadius: radii.pill, backgroundColor: colors.glass }}>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 8, paddingVertical: 6, gap: 2, alignItems: 'center' }} keyboardShouldPersistTaps="always">
+                  {windowMode && onChooseApp ? <DockItem as={IconAppWindow} label="Apps" onPress={onChooseApp} /> : null}
+                  {windowMode && !snap.menu.unavailable ? <DockItem as={IconMenu2} label="Menu" onPress={() => (setMenuOpen(true), wake())} /> : null}
+                  {full ? (
+                    <>
+                      {windowMode ? null : (
+                        <>
+                          <DockItem as={IconLayoutGrid} label="Windows" onPress={() => (shortcuts.shortcut(MISSION_CONTROL), wake())} />
+                          <DockItem as={IconDeviceDesktop} label="Desktop" onPress={() => (shortcuts.shortcut(SHOW_DESKTOP), wake())} />
+                        </>
+                      )}
+                      <DockItem as={IconKeyboard} label="Type" onPress={() => setCompose(true)} />
+                      <DockItem as={IconCommand} label="Keys" onPress={() => setKeys(true)} />
+                    </>
+                  ) : null}
+                  <DockItem as={IconAdjustmentsHorizontal} label="More" onPress={() => setSheet(true)} />
+                </ScrollView>
+              </View>
             </View>
           )}
         </>

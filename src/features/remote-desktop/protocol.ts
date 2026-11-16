@@ -39,11 +39,12 @@ export function createSender(emit: (out: Outgoing) => void, displayId?: () => st
       // Buttons are reliable (a lost "up" would leave the Mac dragging) and carry their own position.
       control(withDisplay({ type: 'pointer.button' as const, seq: next(), x: clamp01(p.x), y: clamp01(p.y), button, down, clickCount: Math.min(3, Math.max(1, clickCount)) }));
     },
-    pointerScroll(dx: number, dy: number) {
+    /** A scroll with the fingers' (or the glide's) phase: the Mac posts one trackpad-style continuous wheel gesture. */
+    pointerScroll(dx: number, dy: number, phase?: 'began' | 'changed' | 'ended', momentum?: 'begin' | 'continue' | 'end') {
       const cap = (v: number) => Math.round(Math.max(-RD_LIMITS.maxScrollDelta, Math.min(RD_LIMITS.maxScrollDelta, Number.isFinite(v) ? v : 0)));
       const [cx, cy] = [cap(dx), cap(dy)];
-      if (cx === 0 && cy === 0) return;
-      emit({ channel: 'pointer', message: { type: 'pointer.scroll', seq: next(), dx: cx, dy: cy } });
+      if (cx === 0 && cy === 0 && !phase && !momentum) return;
+      emit({ channel: 'pointer', message: { type: 'pointer.scroll', seq: next(), dx: cx, dy: cy, ...(phase ? { phase } : null), ...(momentum ? { momentum } : null) } });
     },
     key(code: string, down: boolean) {
       control({ type: 'key', code, down });

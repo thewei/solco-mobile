@@ -74,9 +74,11 @@ export interface RdWindowCatalog {
   quitting: string | null;
   /** An app that did not quit in time: usually a "save changes?" dialog is waiting on the Mac, so a force quit is offered. */
   quitPending: string | null;
+  /** Apps whose menu bar has no New Window item (measured: an attempt was refused): the entry is not offered again. */
+  noNewWindow: string[];
 }
 
-const EMPTY_CATALOG: RdWindowCatalog = { windows: null, apps: null, icons: {}, thumbs: {}, opening: null, openFailed: null, gone: null, quitting: null, quitPending: null };
+const EMPTY_CATALOG: RdWindowCatalog = { windows: null, apps: null, icons: {}, thumbs: {}, opening: null, openFailed: null, gone: null, quitting: null, quitPending: null, noNewWindow: [] };
 /** Thumbnails kept at once: a screenful and a little more. */
 const THUMB_CACHE = 24;
 
@@ -443,7 +445,7 @@ export class RdSession {
 
   /** A new window in an app (through the app's own New Window item); the Mac shows it when it appears. */
   newWindow(bundleId: string): void {
-    this.set({ windows: { ...this.snap.windows, openFailed: null } });
+    this.set({ windows: { ...this.snap.windows, openFailed: null, ...(this.snap.windows.noNewWindow.includes(bundleId) ? { noNewWindow: this.snap.windows.noNewWindow.filter((b) => b !== bundleId) } : null) } });
     this.send.appNewWindow(bundleId);
   }
 
@@ -618,9 +620,12 @@ export class RdSession {
       case 'app.quit':
         this.set({ windows: { ...this.snap.windows, quitting: null, quitPending: m.quit || m.forced ? null : m.bundleId } });
         break;
-      case 'app.open_failed':
-        this.set({ windows: { ...this.snap.windows, opening: null, openFailed: { bundleId: m.bundleId, reason: m.reason } } });
+      case 'app.open_failed': {
+        // A refused New Window is final for that app (its menu lacks the item): stop offering it.
+        const noNew = m.reason === 'no_new_window' ? [...new Set([...this.snap.windows.noNewWindow, m.bundleId])] : this.snap.windows.noNewWindow;
+        this.set({ windows: { ...this.snap.windows, opening: null, noNewWindow: noNew, openFailed: { bundleId: m.bundleId, reason: m.reason } } });
         break;
+      }
       case 'window.gone':
         this.wantWindow = null;
         this.set({ windows: { ...this.snap.windows, gone: { windowId: m.windowId, reason: m.reason, app: this.snap.state?.window?.app } } });

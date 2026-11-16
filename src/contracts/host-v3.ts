@@ -1921,7 +1921,7 @@ export type RdApp = z.infer<typeof rdAppSchema>;
 export const rdWindowTargetSchema = z.object({ id: z.string(), app: z.string(), bundleId: z.string().optional(), title: z.string().optional(), onScreen: z.boolean() });
 export type RdWindowTarget = z.infer<typeof rdWindowTargetSchema>;
 export const RD_GONE_REASONS = ['closed', 'app_quit', 'minimized', 'hidden'] as const;
-export const RD_APP_OPEN_FAILURES = ['not_found', 'permission', 'no_window', 'launch', 'failed'] as const;
+export const RD_APP_OPEN_FAILURES = ['not_found', 'permission', 'no_window', 'launch', 'no_new_window', 'failed'] as const;
 /** What the video shows: `display` (absent = display), one `window`, or `none` (opened idle, or the window left). */
 export const rdTargetSchema = z.enum(['display', 'window', 'none']);
 /** The phone's screen in points, and what covers it (status bar, home indicator): the window is fitted to the rest. */
@@ -2072,7 +2072,7 @@ export const rdPhoneMessageSchema = z.discriminatedUnion('type', [
     clickCount: z.number().int().min(1).max(3).optional(),
     displayId: z.string().optional(),
   }),
-  z.object({ type: z.literal('pointer.scroll'), seq: z.number().int(), dx: z.number(), dy: z.number() }),
+  z.object({ type: z.literal('pointer.scroll'), seq: z.number().int(), dx: z.number(), dy: z.number(), phase: z.enum(['began', 'changed', 'ended']).optional(), momentum: z.enum(['begin', 'continue', 'end']).optional() }),
   z.object({ type: z.literal('key'), code: z.string().min(1), down: z.boolean() }),
   z.object({ type: z.literal('text.insert'), text: z.string().min(1) }),
   z.object({ type: z.literal('clipboard.set'), text: z.string() }),
