@@ -1915,7 +1915,8 @@ export const rdWindowSchema = z.object({
   minimized: z.boolean().optional(),
 });
 export type RdWindow = z.infer<typeof rdWindowSchema>;
-export const rdAppSchema = z.object({ bundleId: z.string(), name: z.string(), running: z.boolean() });
+/** `pinyin` / `initials` are the name spelled on a Latin keyboard (2026-11-16): "bei wang lu", "bwl" for 备忘录. */
+export const rdAppSchema = z.object({ bundleId: z.string(), name: z.string(), running: z.boolean(), pinyin: z.string().optional(), initials: z.string().optional() });
 export type RdApp = z.infer<typeof rdAppSchema>;
 export const rdWindowTargetSchema = z.object({ id: z.string(), app: z.string(), bundleId: z.string().optional(), title: z.string().optional(), onScreen: z.boolean() });
 export type RdWindowTarget = z.infer<typeof rdWindowTargetSchema>;
@@ -2027,7 +2028,7 @@ export const rdMacMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('clipboard.text'), text: z.string() }),
   z.object({
     type: z.literal('error'),
-    code: z.enum([...RD_REFUSALS, 'view_only', 'not_connected', 'session_ended', 'capture_failed', 'unlock_unavailable', 'unlock_failed', 'privacy_unavailable', 'window_not_found', 'window_offscreen', 'app_not_found', 'app_open_failed', 'windows_unavailable', 'fit_unavailable', 'menu_unavailable', 'menu_item_unavailable']),
+    code: z.enum([...RD_REFUSALS, 'view_only', 'not_connected', 'session_ended', 'capture_failed', 'unlock_unavailable', 'unlock_failed', 'privacy_unavailable', 'window_not_found', 'window_offscreen', 'app_not_found', 'app_open_failed', 'windows_unavailable', 'fit_unavailable', 'menu_unavailable', 'menu_item_unavailable', 'window_unresponsive', 'app_unresponsive']),
     message: z.string().optional(),
     /** Set on the menu errors: the window they are about (the phone may have moved on). */
     windowId: z.string().optional(),
@@ -2043,6 +2044,8 @@ export const rdMacMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('window.gone'), windowId: z.string(), reason: z.enum(RD_GONE_REASONS) }),
   z.object({ type: z.literal('window.restored'), windowId: z.string(), outcome: z.enum(RD_RESTORE_OUTCOMES) }),
   z.object({ type: z.literal('window.menu'), windowId: z.string(), items: z.array(rdMenuItemSchema) }),
+  z.object({ type: z.literal('window.closed'), windowId: z.string() }),
+  z.object({ type: z.literal('app.quit'), bundleId: z.string(), quit: z.boolean(), forced: z.boolean().optional() }),
   // Clipboard images and files (Full Control only). `offer` answers a `transfer.pull`; the others answer a `transfer.send`.
   z.object({ type: z.literal('transfer.offer'), id: z.string(), kind: z.enum(RD_TRANSFER_KINDS), size: z.number().int().positive(), name: z.string().optional(), mime: z.string().optional() }),
   z.object({ type: z.literal('transfer.ready'), id: z.string() }),
@@ -2095,6 +2098,9 @@ export const rdPhoneMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('window.fit.off') }),
   z.object({ type: z.literal('window.menu.get') }),
   z.object({ type: z.literal('window.menu.invoke'), path: z.array(z.number().int().min(0).max(999)).min(2).max(4) }),
+  z.object({ type: z.literal('window.close'), windowId: z.string().min(1) }),
+  z.object({ type: z.literal('app.new_window'), bundleId: z.string().min(1).max(256) }),
+  z.object({ type: z.literal('app.quit'), bundleId: z.string().min(1).max(256), force: z.boolean().optional() }),
   z.object({ type: z.literal('transfer.send'), id: z.string().regex(/^[A-Za-z0-9_-]{1,32}$/), kind: z.enum(RD_TRANSFER_KINDS), size: z.number().int().positive(), name: z.string().max(255).optional(), mime: z.string().max(100).optional() }),
   z.object({ type: z.literal('transfer.pull'), kind: z.enum(RD_TRANSFER_KINDS) }),
   z.object({ type: z.literal('transfer.ready'), id: z.string() }),

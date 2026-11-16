@@ -23,7 +23,7 @@ describe('rd prefs', () => {
     expect(parseRdPrefs(JSON.stringify({ modeButton: { side: 'top', y: 9 } })).modeButton).toEqual({ side: 'right', y: 0.95 });
     expect(parseRdPrefs(JSON.stringify({ modeButton: 'x' })).modeButton).toEqual(DEFAULT_PREFS.modeButton);
     expect(parseRdPrefs(serializeRdPrefs({ ...p, displaySize: 'more' })).displaySize).toBe('more');
-    expect(parseRdPrefs(JSON.stringify({ displaySize: 'huge' })).displaySize).toBe('default');
+    expect(parseRdPrefs(JSON.stringify({ displaySize: 'huge' })).displaySize).toBe('phone');
     expect(parseRdPrefs(null).appToolbar).toBe(true);
     expect(parseRdPrefs(null).fps).toBe(30);
     expect(parseRdPrefs(JSON.stringify({ fps: 60 })).fps).toBe(60);

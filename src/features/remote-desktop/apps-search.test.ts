@@ -45,6 +45,26 @@ describe('searchCatalog', () => {
     const many = Array.from({ length: 80 }, (_, i) => app(`Tool ${i}`));
     expect(searchCatalog([], many, 'tool', 30).apps).toHaveLength(30);
   });
+
+  it('finds a Chinese app name typed in Latin letters: initials, full spelling, or run together', () => {
+    const chinese: RdApp[] = [
+      { bundleId: 'com.apple.Notes', name: '备忘录', running: true, pinyin: 'bei wang lu', initials: 'bwl' },
+      { bundleId: 'com.tencent.xinWeChat', name: '微信', running: true, pinyin: 'wei xin', initials: 'wx' },
+    ];
+    expect(searchCatalog([], chinese, 'bwl').apps.map((a) => a.name)).toEqual(['备忘录']);
+    expect(searchCatalog([], chinese, 'bei wang').apps.map((a) => a.name)).toEqual(['备忘录']);
+    expect(searchCatalog([], chinese, 'beiwanglu').apps.map((a) => a.name)).toEqual(['备忘录']);
+    expect(searchCatalog([], chinese, 'wx').apps.map((a) => a.name)).toEqual(['微信']);
+    expect(searchCatalog([], chinese, 'bw').apps.map((a) => a.name)).toEqual(['备忘录']); // a prefix of the initials
+  });
+
+  it("finds a window of a Chinese app through its app's keys", () => {
+    const w: RdWindow = { ...win('7', '备忘录', '购物清单'), bundleId: 'com.apple.Notes' };
+    const listed: RdApp = { bundleId: 'com.apple.Notes', name: '备忘录', running: true, pinyin: 'bei wang lu', initials: 'bwl' };
+    expect(searchCatalog([w], [listed], 'bwl').windows.map((x) => x.id)).toEqual(['7']);
+    expect(searchCatalog([w], [listed], '购物').windows.map((x) => x.id)).toEqual(['7']);
+    expect(searchCatalog([w], [listed], 'bwl').apps).toEqual([]); // it has a window: nothing to open
+  });
 });
 
 describe('windowTag', () => {

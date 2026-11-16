@@ -66,7 +66,7 @@ describe('window fit', () => {
     r.session.setViewport(portrait);
     expect(r.peer.fits()).toEqual([]); // no window yet
     r.mac(windowState);
-    expect(r.peer.fits()).toEqual([{ type: 'window.fit', viewport: portrait, stageWidth: 640 }]);
+    expect(r.peer.fits()).toEqual([{ type: 'window.fit', viewport: portrait, stageWidth: 390 }]);
     r.mac(windowState);
     r.mac(fittedState);
     expect(r.peer.fits()).toHaveLength(1);
@@ -107,6 +107,31 @@ describe('window fit', () => {
     expect(r.peer.fits().map((m) => m.stageWidth)).toEqual([960, 480]);
   });
 
+  it('a Stage window the app would not narrow asks again once at the width the app accepted', async () => {
+    const r = await rig();
+    const stage = JSON.parse(fixture('remote-desktop-ctl-session-state-stage.json')) as Record<string, unknown>;
+    const narrow = { ...stage, stageWidth: 390 };
+    r.session.setViewport(portrait);
+    r.mac(JSON.stringify(narrow));
+    expect(r.peer.fits()).toEqual([{ type: 'window.fit', viewport: portrait, stageWidth: 390 }]);
+    r.mac(JSON.stringify({ ...narrow, clamped: { minW: 501, scale: 0.78 } })); // the app stopped at 501 pt
+    expect(r.peer.fits()).toEqual([
+      { type: 'window.fit', viewport: portrait, stageWidth: 390 },
+      { type: 'window.fit', viewport: portrait, stageWidth: 501 },
+    ]);
+    r.mac(JSON.stringify({ ...narrow, stageWidth: 501 })); // laid out at what it accepted: no further ask
+    expect(r.peer.fits()).toHaveLength(2);
+  });
+
+  it('a clamp on a real screen is left to the Mac: no second ask goes out', async () => {
+    const r = await rig();
+    r.session.setViewport(portrait);
+    r.mac(windowState);
+    r.peer.control.length = 0;
+    r.mac(frame('session-state-clamped')); // fitted, clamped, but not on the Stage (no stageWidth)
+    expect(r.peer.fits()).toEqual([]);
+  });
+
   it('choosing another window fits that one', async () => {
     const r = await rig();
     r.session.setViewport(portrait);
@@ -114,7 +139,7 @@ describe('window fit', () => {
     r.mac(fittedState);
     r.peer.control.length = 0;
     r.mac(otherWindow);
-    expect(r.peer.fits()).toEqual([{ type: 'window.fit', viewport: portrait, stageWidth: 640 }]);
+    expect(r.peer.fits()).toEqual([{ type: 'window.fit', viewport: portrait, stageWidth: 390 }]);
   });
 
   it('Original gives the window back, and Fit again resizes it', async () => {
@@ -131,7 +156,7 @@ describe('window fit', () => {
     r.peer.control.length = 0;
     expect(r.peer.fits()).toEqual([]); // Original stays Original
     r.session.setFit(true);
-    expect(r.peer.fits()).toEqual([{ type: 'window.fit', viewport: portrait, stageWidth: 640 }]);
+    expect(r.peer.fits()).toEqual([{ type: 'window.fit', viewport: portrait, stageWidth: 390 }]);
   });
 
   it('Original on a window that is not fitted sends nothing', async () => {
@@ -204,7 +229,7 @@ describe('window fit', () => {
     next.events.onControlOpen();
     expect(next.sent().find((m) => m.type === 'target.select')).toMatchObject({ id: '4210' });
     next.events.onControlText(fittedState); // the Mac kept it fitted through the grace
-    expect(next.fits()).toEqual([{ type: 'window.fit', viewport: portrait, stageWidth: 640 }]);
+    expect(next.fits()).toEqual([{ type: 'window.fit', viewport: portrait, stageWidth: 390 }]);
   });
 });
 
@@ -220,7 +245,7 @@ describe('Original then Fit in quick succession', () => {
     expect(r.peer.fits()).toEqual([{ type: 'window.fit.off' }]); // not "fit" yet: the Mac would take it for already fitted
     r.mac(frame('window-restored'));
     r.mac(windowState); // the window is back (fitted: false)
-    expect(r.peer.fits()).toEqual([{ type: 'window.fit.off' }, { type: 'window.fit', viewport: portrait, stageWidth: 640 }]);
+    expect(r.peer.fits()).toEqual([{ type: 'window.fit.off' }, { type: 'window.fit', viewport: portrait, stageWidth: 390 }]);
     expect(r.session.getSnapshot().fit.wanted).toBe(true); // our own restore is not the person at the Mac putting it back
   });
 
@@ -233,6 +258,6 @@ describe('Original then Fit in quick succession', () => {
     r.session.setFit(false);
     r.session.setFit(true);
     await vi.advanceTimersByTimeAsync(FIT_OFF_WAIT_MS + 10);
-    expect(r.peer.fits()).toEqual([{ type: 'window.fit.off' }, { type: 'window.fit', viewport: portrait, stageWidth: 640 }]);
+    expect(r.peer.fits()).toEqual([{ type: 'window.fit.off' }, { type: 'window.fit', viewport: portrait, stageWidth: 390 }]);
   });
 });

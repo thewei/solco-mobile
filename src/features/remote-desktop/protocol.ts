@@ -129,6 +129,18 @@ export function createSender(emit: (out: Outgoing) => void, displayId?: () => st
     windowMenuGet() {
       control({ type: 'window.menu.get' });
     },
+    /** Close one window through its own close button (the red one); a "save changes?" dialog still appears on the Mac. */
+    windowClose(windowId: string) {
+      if (windowId) control({ type: 'window.close', windowId });
+    },
+    /** A new window in an app through its own New Window menu item (it is opened first when it is not running). */
+    appNewWindow(bundleId: string) {
+      if (bundleId) control({ type: 'app.new_window', bundleId: bundleId.slice(0, RD_LIMITS.maxBundleIdLength) });
+    },
+    /** Ask an app to quit (force only after the person confirmed: unsaved work is lost). */
+    appQuit(bundleId: string, force = false) {
+      if (bundleId) control(force ? { type: 'app.quit', bundleId: bundleId.slice(0, RD_LIMITS.maxBundleIdLength), force } : { type: 'app.quit', bundleId: bundleId.slice(0, RD_LIMITS.maxBundleIdLength) });
+    },
     /** Press one item: an index into the menus, then into each submenu (full control only). */
     windowMenuInvoke(path: number[]) {
       control({ type: 'window.menu.invoke', path });

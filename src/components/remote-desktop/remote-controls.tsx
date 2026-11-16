@@ -9,7 +9,7 @@ import { Switch } from 'react-native';
 import { Text, XStack, YStack } from 'tamagui';
 
 import { fillKey } from '@/components/fill-key';
-import { Icon } from '@/components/icon';
+import { Icon, type Glyph } from '@/components/icon';
 import { Tap } from '@/components/tap';
 import { IconCheck } from '@/theme/glyphs';
 import { colors, radii } from '@/theme/tokens';
@@ -83,11 +83,14 @@ export function ChoiceRow({ title, hint, selected, onPress }: { title: string; h
   );
 }
 
-export function ActionRow({ title, hint, onPress }: { title: string; hint?: string; onPress: () => void }) {
+export function ActionRow({ title, hint, onPress, tone = 'plain', icon }: { title: string; hint?: string; onPress: () => void; /** `danger` colours the title (a close, a quit) */ tone?: 'plain' | 'danger'; /** a glyph before the title */ icon?: Glyph }) {
   return (
-    <Tap role="button" accessibilityLabel={title} onPress={onPress} paddingHorizontal="$3.5" paddingVertical="$3" gap={2}>
-      <Text color={colors.text} fontSize={15} fontWeight="600">{title}</Text>
-      {hint ? <Text color={colors.textMuted} fontSize={12}>{hint}</Text> : null}
+    <Tap role="button" accessibilityLabel={title} onPress={onPress} flexDirection="row" alignItems="center" gap="$3" paddingHorizontal="$3.5" paddingVertical="$3">
+      {icon ? <Icon as={icon} size="sm" tone={tone === 'danger' ? 'danger' : 'subtle'} /> : null}
+      <YStack flex={1} gap={2}>
+        <Text color={tone === 'danger' ? colors.danger : colors.text} fontSize={15} fontWeight="600">{title}</Text>
+        {hint ? <Text color={colors.textMuted} fontSize={12} lineHeight={17}>{hint}</Text> : null}
+      </YStack>
     </Tap>
   );
 }

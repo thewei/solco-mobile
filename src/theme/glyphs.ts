@@ -75,6 +75,7 @@ export { default as IconPlugConnected } from '@tabler/icons-react-native/IconPlu
 export { default as IconPlus } from '@tabler/icons-react-native/IconPlus';
 export { default as IconPointFilled } from '@tabler/icons-react-native/IconPointFilled';
 export { default as IconPointer } from '@tabler/icons-react-native/IconPointer';
+export { default as IconPower } from '@tabler/icons-react-native/IconPower';
 export { default as IconQrcode } from '@tabler/icons-react-native/IconQrcode';
 export { default as IconRefresh } from '@tabler/icons-react-native/IconRefresh';
 export { default as IconRotate } from '@tabler/icons-react-native/IconRotate';
@@ -86,6 +87,8 @@ export { default as IconSettingsFilled } from '@tabler/icons-react-native/IconSe
 export { default as IconShare } from '@tabler/icons-react-native/IconShare';
 export { default as IconShieldExclamation } from '@tabler/icons-react-native/IconShieldExclamation';
 export { default as IconSparkles } from '@tabler/icons-react-native/IconSparkles';
+export { default as IconSquarePlus } from '@tabler/icons-react-native/IconSquarePlus';
+export { default as IconSquareX } from '@tabler/icons-react-native/IconSquareX';
 export { default as IconStack2 } from '@tabler/icons-react-native/IconStack2';
 export { default as IconSwitchHorizontal } from '@tabler/icons-react-native/IconSwitchHorizontal';
 export { default as IconTerminal2 } from '@tabler/icons-react-native/IconTerminal2';

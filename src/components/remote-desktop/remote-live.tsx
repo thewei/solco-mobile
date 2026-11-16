@@ -35,7 +35,7 @@ import type { GestureMode, Swipe3 } from '@/features/remote-desktop/gestures';
 import { IDENTITY_VIEWPORT, type Viewport } from '@/features/remote-desktop/geometry';
 import { APP_EXPOSE, KeyComposer, MISSION_CONTROL, SHOW_DESKTOP, SPACE_LEFT, SPACE_RIGHT, type Shortcut } from '@/features/remote-desktop/keys';
 import { appShortcuts } from '@/features/remote-desktop/app-shortcuts';
-import { DISPLAY_SIZES, stageScalePercent, type DisplaySize } from '@/features/remote-desktop/display-size';
+import { DISPLAY_SIZE_ORDER, stageScalePercent, type DisplaySize } from '@/features/remote-desktop/display-size';
 import { hydrateRdPrefs, useRdPrefs } from '@/features/remote-desktop/prefs-store';
 import { TIER_LABEL } from '@/features/remote-desktop/quality';
 import { openSink, pickPhoneFile, readPhoneImage, transferDeviceSupported } from '@/features/remote-desktop/transfer-device';
@@ -113,15 +113,17 @@ function FitSwitch({ fit, onChange }: { fit: boolean; onChange: (fit: boolean) =
   );
 }
 
-const SIZE_LABELS: Record<DisplaySize, string> = { larger: 'Larger text', default: 'Default', more: 'More space' };
+const SIZE_LABELS: Record<DisplaySize, string> = { phone: 'Phone width', larger: 'Larger text', default: 'Default', more: 'More space' };
+/** The same choices in the pill, short enough for a phone: the percentage beside them says what they cost. */
+const SIZE_SHORT: Record<DisplaySize, string> = { phone: 'Phone', larger: '480', default: '640', more: '960' };
 
-/** Display Size on the Mac's Stage: the app is laid out 480 | 640 | 960 pt wide; the percentage is what the picture really is shown at. */
+/** Display Size on the Mac's Stage: the app is laid out as wide as the phone (or 480 | 640 | 960 pt when overridden); the percentage is what the picture really is shown at. */
 function SizeSwitch({ size, percent, onChange }: { size: DisplaySize; percent: number; onChange: (size: DisplaySize) => void }) {
   return (
     <XStack alignItems="center">
-      {(Object.keys(DISPLAY_SIZES) as DisplaySize[]).map((key) => (
+      {DISPLAY_SIZE_ORDER.map((key) => (
         <Tap key={key} role="button" accessibilityLabel={SIZE_LABELS[key]} accessibilityState={{ selected: size === key }} onPress={() => onChange(key)} height={32} paddingHorizontal="$2.5" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={size === key ? colors.accentSoft : 'transparent'}>
-          <Text color={size === key ? colors.accentText : colors.textMuted} fontSize={12} fontWeight="650">{SIZE_LABELS[key]}</Text>
+          <Text color={size === key ? colors.accentText : colors.textMuted} fontSize={12} fontWeight="650">{SIZE_SHORT[key]}</Text>
         </Tap>
       ))}
       <Text color={colors.textMuted} fontSize={12} paddingHorizontal="$2" accessibilityLabel={`Shown at ${percent} percent`}>{`${percent}%`}</Text>
@@ -228,7 +230,9 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = 
   const fillMode = reading ? 'height' : 'width';
   useEffect(() => setReading(false), [win?.id]); // another window starts at the whole width
   const clamped = windowMode ? snap.state?.clamped : undefined;
-  const showHint = clamped != null && snap.fit.wanted;
+  // On the Stage the width switch already says at what percentage the picture is shown (and the Mac re-fits at what the app
+  // accepts); the clamp line is for a real screen, where the window itself was widened.
+  const showHint = clamped != null && snap.fit.wanted && !snap.state?.stage;
   // The app in front: the shown window's own app, or on the whole desktop what the Mac says is in front (its bundle id only).
   const frontApp = windowMode ? win?.bundleId : snap.state?.frontApp;
   const appKeys = full && appToolbar && frontApp ? appShortcuts(frontApp) : null;

@@ -19,7 +19,7 @@
 // [PROTOCOL]: 变更时更新此头部
 import { HostV3Error } from '@/lib/host-client-v3';
 import { RD_PROTOCOL, type RdTransferKind, type P2PIceServer, type RdAnswer, type RdApp, type RdMenuItem, type RdMode, type RdOffer, type RdSessionState, type RdStats, type RdTier, type RdViewport, type RdWindow, type RD_APP_OPEN_FAILURES, type RD_GONE_REASONS } from '@/contracts/host-v3';
-import { DEFAULT_DISPLAY_SIZE, stageWidthFor, type DisplaySize } from './display-size';
+import { DEFAULT_DISPLAY_SIZE, MAX_STAGE_WIDTH, stageWidthFor, type DisplaySize } from './display-size';
 import { REFUSAL_COPY } from './quality';
 import { ATTEMPT_TIMEOUT_MS, PROBE_MS, SIGNAL_TIMEOUT_MS, RECONNECT_TIER, RECONNECT_WINDOW_MS, RESTORE_AFTER_MS, reconnectDelay } from './reconnect';
 import { createSender, parseMacMessage, encode, type Outgoing, type Sender } from './protocol';
@@ -70,9 +70,13 @@ export interface RdWindowCatalog {
   openFailed: { bundleId: string; reason: (typeof RD_APP_OPEN_FAILURES)[number] } | null;
   /** The shown window left (closed, its app quit, minimized, hidden): the session waits for a new choice. */
   gone: { windowId: string; reason: (typeof RD_GONE_REASONS)[number]; /** the app it belonged to (named from the session state before it changed) */ app?: string } | null;
+  /** The app being asked to quit (the row keeps its progress state). */
+  quitting: string | null;
+  /** An app that did not quit in time: usually a "save changes?" dialog is waiting on the Mac, so a force quit is offered. */
+  quitPending: string | null;
 }
 
-const EMPTY_CATALOG: RdWindowCatalog = { windows: null, apps: null, icons: {}, thumbs: {}, opening: null, openFailed: null, gone: null };
+const EMPTY_CATALOG: RdWindowCatalog = { windows: null, apps: null, icons: {}, thumbs: {}, opening: null, openFailed: null, gone: null, quitting: null, quitPending: null };
 /** Thumbnails kept at once: a screenful and a little more. */
 const THUMB_CACHE = 24;
 
@@ -158,6 +162,9 @@ export class RdSession {
   /** The frame rate the user chose; 0 = never chose (the Mac's own 30). */
   private fpsWanted: 0 | 30 | 60 = 0;
   private fitBlockedFor: string | null = null;
+  /** The narrowest width the shown window's app accepted on the Stage (phone width first, 2026-11-16): the next fit
+   *  asks for that instead of the phone's width, so the picture is scaled down by as little as the app forces. */
+  private appFloor: { windowId: string; width: number } | null = null;
   /** A `window.fit.off` is out and the Mac has not said the window is back yet: a fit sent now would be taken for "already fitted". */
   private fitOffAwait: ReturnType<typeof setTimeout> | null = null;
   /** The window whose menu bar was asked for (not asked twice for the same window). */
@@ -232,6 +239,7 @@ export class RdSession {
     this.resume = { mode: opts.mode, tier: opts.tier, displayId: opts.displayId, idle: opts.idle };
     this.wantWindow = null;
     this.fitSent = this.fitBlockedFor = null;
+    this.appFloor = null;
     if (this.fitOffAwait) clearTimeout(this.fitOffAwait);
     this.fitOffAwait = null;
     this.menuAsked = null;
@@ -380,7 +388,8 @@ export class RdSession {
     }
     if (this.snap.fit.wanted) {
       if (!this.viewport || this.fitBlockedFor === win.id || this.fitOffAwait) return; // Fit again goes out once the window is back
-      const stageWidth = stageWidthFor(this.snap.fit.size, this.viewport); // ignored by a Mac that fits on a real screen
+      const floor = this.appFloor?.windowId === win.id ? this.appFloor.width : 0;
+      const stageWidth = stageWidthFor(this.snap.fit.size, this.viewport, floor); // ignored by a Mac that fits on a real screen
       const key = `${win.id}|${JSON.stringify(this.viewport)}|${stageWidth}`;
       if (this.fitSent === key) return;
       this.fitSent = key;
@@ -430,6 +439,28 @@ export class RdSession {
   selectDesktop(): void {
     const id = this.snap.state?.displayId ?? this.snap.state?.displays[0]?.id;
     if (id) this.send.targetSelect('display', id);
+  }
+
+  /** A new window in an app (through the app's own New Window item); the Mac shows it when it appears. */
+  newWindow(bundleId: string): void {
+    this.set({ windows: { ...this.snap.windows, openFailed: null } });
+    this.send.appNewWindow(bundleId);
+  }
+
+  /** Close one window through its own close button; it leaves on its own (the Mac answers `window.closed`, then the window is gone). */
+  closeWindow(windowId: string): void {
+    this.send.windowClose(windowId);
+  }
+
+  /** Ask an app to quit. The answer says whether it went; `appQuitPending` holds the app a force quit may still be offered for. */
+  quitApp(bundleId: string, force = false): void {
+    this.set({ windows: { ...this.snap.windows, quitting: bundleId, quitPending: force ? this.snap.windows.quitPending : null } });
+    this.send.appQuit(bundleId, force);
+  }
+
+  /** Not now: forget the offer to force quit. */
+  dismissQuitPending(): void {
+    if (this.snap.windows.quitPending) this.set({ windows: { ...this.snap.windows, quitPending: null } });
   }
 
   /** Open an app that is not running (or has no window); the Mac shows its first window when it appears. */
@@ -539,6 +570,14 @@ export class RdSession {
         const prev = this.snap.state;
         const ownerRestored = this.fitSent !== null && prev?.fitted === true && state.fitted !== true && state.window?.id === prev.window?.id && state.target === 'window';
         if (ownerRestored) this.fitSent = null;
+        // The app would not go as narrow as the phone: ask once more at the width it did accept (on the Stage only —
+        // a real screen's clamp is handled by the fit itself, and `stageWidth` is absent there).
+        if (state.stage && state.fitted && state.clamped && state.window && state.stageWidth) {
+          const minW = Math.ceil(state.clamped.minW || 0);
+          if (minW > state.stageWidth && minW <= MAX_STAGE_WIDTH && this.appFloor?.windowId !== state.window.id) {
+            this.appFloor = { windowId: state.window.id, width: minW };
+          }
+        }
         this.set({ state, mode: state.mode, ...(ownerRestored ? { fit: { ...this.snap.fit, wanted: false } } : null), ...(state.target === 'window' || state.target === undefined || state.target === 'display' ? { windows: { ...w, opening: null, openFailed: null, gone: null } } : null) });
         if (state.fitted !== true && this.fitOffAwait) {
           // the Mac gave the window back (or it never was fitted): Fit may go out again
@@ -573,6 +612,11 @@ export class RdSession {
         break;
       case 'app.opening':
         this.set({ windows: { ...this.snap.windows, opening: m.bundleId, openFailed: null } });
+        break;
+      case 'window.closed':
+        break; // the window itself is gone a moment later (`window.gone`); nothing to show before that
+      case 'app.quit':
+        this.set({ windows: { ...this.snap.windows, quitting: null, quitPending: m.quit || m.forced ? null : m.bundleId } });
         break;
       case 'app.open_failed':
         this.set({ windows: { ...this.snap.windows, opening: null, openFailed: { bundleId: m.bundleId, reason: m.reason } } });

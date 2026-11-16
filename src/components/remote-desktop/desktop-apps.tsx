@@ -1,11 +1,15 @@
 // [INPUT]: a live RdSession in window mode and its snapshot (the Mac's window list, app list, icons, thumbnails, launch state).
 // [OUTPUT]: DesktopApps — the Apps page: a search box, the open windows as thumbnail cards and, while searching,
-//           the applications that can be opened; plus the "Opening …" page while the Mac launches one.
+//           the applications that can be opened; plus the "Opening …" page while the Mac launches one, and the
+//           window / app actions sheet (new window, close window, quit, force quit).
 // [POS]: Where a window session begins and where it comes back to ("Apps" in the dock, a window that left, an app
 //        opened from here). Pure presentation over `features/remote-desktop/apps-search` and the session's
 //        catalog; thumbnails are asked for only while their card is mounted and dropped when it scrolls away
 //        (FlatList windowing is the lifecycle), icons once per app. View-only sessions can watch any window but
-//        are not offered to open apps. Window titles and app names are screen content: shown, never logged.
+//        are not offered to open apps or to change any (2026-11-16). Window titles and app names are screen content:
+//        shown, never logged; every action goes through the app's own menu bar or close button on the Mac, so a
+//        "save changes?" dialog still appears there, and a quit that waits on one offers a force quit (unsaved work
+//        is lost: asked twice).
 // [PROTOCOL]: 变更时更新此头部
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, View } from 'react-native';
@@ -15,14 +19,16 @@ import { Text, XStack, YStack } from 'tamagui';
 import { Banner } from '@/components/banner';
 import { EmptyState } from '@/components/empty-state';
 import { Icon } from '@/components/icon';
+import { OptionSheet } from '@/components/option-sheet';
 import { PillButton } from '@/components/pill-button';
 import { Screen } from '@/components/screen';
 import { SearchField } from '@/components/search-field';
 import { Tap } from '@/components/tap';
 import type { RdApp, RdWindow } from '@/contracts/host-v3';
 import { GONE_COPY, OPEN_FAILURE_COPY, searchCatalog, windowTag } from '@/features/remote-desktop/apps-search';
+import { ActionRow, Group } from '@/components/remote-desktop/remote-controls';
 import type { RdSession, RdSnapshot } from '@/features/remote-desktop/session';
-import { IconAppWindow, IconChevronRight, IconDeviceDesktop } from '@/theme/glyphs';
+import { IconAppWindow, IconChevronRight, IconDeviceDesktop, IconDotsVertical, IconPower, IconSquarePlus, IconSquareX } from '@/theme/glyphs';
 import { colors, radii } from '@/theme/tokens';
 
 /** The list of open windows is re-read while the page is on screen (names only; the Mac answers in milliseconds). */
@@ -42,7 +48,7 @@ function AppIcon({ session, bundleId, png, size }: { session: RdSession; bundleI
   );
 }
 
-function WindowCard({ session, w, thumb, icon, onPress }: { session: RdSession; w: RdWindow; thumb?: string; icon?: string; onPress: () => void }) {
+function WindowCard({ session, w, thumb, icon, onPress, onActions }: { session: RdSession; w: RdWindow; thumb?: string; icon?: string; onPress: () => void; onActions: () => void }) {
   // The card being mounted is what asks for its picture; scrolling it out of the list's window drops it.
   useEffect(() => {
     session.requestThumb(w.id);
@@ -66,12 +72,15 @@ function WindowCard({ session, w, thumb, icon, onPress }: { session: RdSession; 
           <Text color={colors.text} fontSize={13} fontWeight="650" numberOfLines={1}>{w.title || w.app}</Text>
           <Text color={colors.textMuted} fontSize={11} numberOfLines={1}>{w.app}</Text>
         </YStack>
+        <Tap role="button" accessibilityLabel={`Actions for ${name}`} onPress={onActions} width={30} height={30} borderRadius={15} alignItems="center" justifyContent="center">
+          <Icon as={IconDotsVertical} size="sm" tone="subtle" />
+        </Tap>
       </XStack>
     </Tap>
   );
 }
 
-function AppRow({ session, app, icon, openable, onOpen }: { session: RdSession; app: RdApp; icon?: string; openable: boolean; onOpen: () => void }) {
+function AppRow({ session, app, icon, openable, onOpen, onActions }: { session: RdSession; app: RdApp; icon?: string; openable: boolean; onOpen: () => void; onActions: () => void }) {
   return (
     <Tap role="button" accessibilityLabel={openable ? `Open ${app.name}` : app.name} onPress={openable ? onOpen : undefined} disabled={!openable} flexDirection="row" alignItems="center" gap="$3" paddingVertical="$2" paddingHorizontal="$3">
       <AppIcon session={session} bundleId={app.bundleId} png={icon} size={40} />
@@ -83,10 +92,56 @@ function AppRow({ session, app, icon, openable, onOpen }: { session: RdSession; 
         <View style={{ paddingHorizontal: 14, height: 32, borderRadius: radii.pill, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
           <Text color={colors.accentText} fontSize={13} fontWeight="650">Open</Text>
         </View>
+      ) : null}
+      {openable && app.running ? (
+        <Tap role="button" accessibilityLabel={`Actions for ${app.name}`} onPress={onActions} width={30} height={30} borderRadius={15} alignItems="center" justifyContent="center">
+          <Icon as={IconDotsVertical} size="sm" tone="subtle" />
+        </Tap>
       ) : (
         <Icon as={IconChevronRight} tone="subtle" />
       )}
     </Tap>
+  );
+}
+
+/** What the actions sheet is about: one window (its app and id) or an app on its own. */
+type Target = { kind: 'window'; windowId: string; app: string; bundleId?: string } | { kind: 'app'; app: string; bundleId: string };
+/** A destructive step waited for: the person tapped once, the sheet asks once more (Snug's own rule, and the Mac asks the app). */
+type Confirm = 'close' | 'quit' | 'force';
+
+/**
+ * The window / app actions (2026-11-16): a new window in the app, closing that one window, quitting the app. Close and quit
+ * ask once more, and a quit that did not go (a "save changes?" dialog on the Mac) offers a force quit, which asks again and
+ * says unsaved work is lost.
+ */
+function ActionsSheet({ session, snap, target, onClose }: { session: RdSession; snap: RdSnapshot; target: Target; onClose: () => void }) {
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const pendingForce = snap.windows.quitPending != null && snap.windows.quitPending === target.bundleId;
+  const quitting = snap.windows.quitting === target.bundleId;
+  const name = target.app;
+  return (
+    <OptionSheet visible title={name} subtitle={target.kind === 'window' ? 'This window, or the whole app' : 'The app'} onClose={onClose}>
+      <Group>
+        {confirm === 'close' ? (
+          <ActionRow tone="danger" title="Close the window" hint="If it has unsaved changes, the Mac asks before closing." onPress={() => (session.closeWindow(target.kind === 'window' ? target.windowId : ''), onClose())} />
+        ) : (
+          <ActionRow icon={IconSquareX} title="Close this window" hint="Presses the window's own close button on the Mac." onPress={() => setConfirm('close')} />
+        )}
+        {confirm === 'quit' ? (
+          <ActionRow tone="danger" title={`Quit ${name}`} hint="A save dialog on the Mac still gets its say." onPress={() => (session.quitApp(target.bundleId!), onClose())} />
+        ) : (
+          <ActionRow icon={IconPower} title={`Quit ${name}`} hint="The app is asked to quit, as ⌘Q does." onPress={() => setConfirm('quit')} />
+        )}
+        {pendingForce || confirm === 'force' ? (
+          <ActionRow tone="danger" title={`Force quit ${name}`} hint="Unsaved work is lost. Only when the app will not quit." onPress={() => (session.quitApp(target.bundleId!, true), onClose())} />
+        ) : null}
+      </Group>
+      {quitting ? <Banner text={`Asking ${name} to quit…`} /> : null}
+      {pendingForce ? <Banner text={`${name} has not quit: it may be waiting on a save dialog on the Mac.`} /> : null}
+      <Group>
+        <ActionRow icon={IconSquarePlus} title="New window" hint={target.kind === 'window' ? `Through ${name}'s own New Window item.` : 'Opens the app first when it is not running.'} onPress={() => (session.newWindow(target.bundleId!), onClose())} />
+      </Group>
+    </OptionSheet>
   );
 }
 
@@ -141,6 +196,7 @@ function Launching({ session, snap, onBack, onDesktop }: { session: RdSession; s
 
 export function DesktopApps({ session, snap, computer, onBack, onDesktop, onPicked }: { session: RdSession; snap: RdSnapshot; computer: string; onBack: () => void; onDesktop: () => void; onPicked: () => void }) {
   const [query, setQuery] = useState('');
+  const [actions, setActions] = useState<Target | null>(null);
   const full = snap.mode === 'full';
   const { windows, apps, icons, thumbs, opening, openFailed, gone } = snap.windows;
   const live = !snap.reconnecting;
@@ -205,17 +261,35 @@ export function DesktopApps({ session, snap, computer, onBack, onDesktop, onPick
                 return (
                   <XStack gap="$2.5">
                     {item.items.map((w) => (
-                      <WindowCard key={w.id} session={session} w={w} thumb={thumbs[w.id]} icon={w.bundleId ? icons[w.bundleId] : undefined} onPress={() => (session.selectWindow(w.id), onPicked())} />
+                      <WindowCard
+                        key={w.id}
+                        session={session}
+                        w={w}
+                        thumb={thumbs[w.id]}
+                        icon={w.bundleId ? icons[w.bundleId] : undefined}
+                        onPress={() => (session.selectWindow(w.id), onPicked())}
+                        onActions={() => (full ? setActions({ kind: 'window', windowId: w.id, app: w.app, bundleId: w.bundleId }) : undefined)}
+                      />
                     ))}
                     {item.items.length === 1 ? <View style={{ flex: 1 }} /> : null}
                   </XStack>
                 );
               }
-              return <AppRow session={session} app={item.app} icon={icons[item.app.bundleId]} openable={full} onOpen={() => session.openApp(item.app.bundleId)} />;
+              return (
+                <AppRow
+                  session={session}
+                  app={item.app}
+                  icon={icons[item.app.bundleId]}
+                  openable={full}
+                  onOpen={() => session.openApp(item.app.bundleId)}
+                  onActions={() => setActions({ kind: 'app', app: item.app.name, bundleId: item.app.bundleId })}
+                />
+              );
             }}
           />
         )}
       </SafeAreaView>
+      {actions && actions.bundleId ? <ActionsSheet session={session} snap={snap} target={actions} onClose={() => setActions(null)} /> : null}
     </Screen>
   );
 }
