@@ -601,7 +601,16 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = 
         {/* The shown app's own text size (2026-11-16): ⌘+ / ⌘- posted into the app, exactly as a person would press them,
             and taken back when the window is given back. Only the apps whose ⌘= is a text zoom answer. */}
         {full && windowMode && win && snap.windows.zoomUnavailable !== win.id && zoomAllowed ? (
-          <Group title="Text size" footer="The app's own zoom, for this window only. It goes back when the window is given back; the phone never shrinks it below the size you chose on the Mac.">
+          <Group
+            title="Text size"
+            footer={
+              // Why the hint matters: on a real screen a window that the app will not narrow leaves the text small for
+              // a reason enlarging the font cannot fix — the app lays out for its own minimum width and the picture is
+              // scaled down to fit the phone. Naming it here stops "I pressed + and nothing happened" (2026-11-16).
+              snap.state?.clamped
+                ? `${win?.app ?? 'This app'} lays out at ${Math.round(snap.state.clamped.minW)} pt (its own minimum) and is shown at ${Math.round(snap.state.clamped.scale * 100)}%, so its text is already as large as the picture allows. With the isolated Stage on, the width is the app's own and this makes a real difference.`
+                : "The app's own zoom, for this window only. It goes back when the window is given back; the phone never shrinks it below the size you chose on the Mac."
+            }>
             <XStack alignItems="center" gap="$2" paddingHorizontal="$3.5" paddingVertical="$2.5">
               <YStack flex={1} gap={2}>
                 <Text color={colors.text} fontSize={15} fontWeight="600">{zoomSteps > 0 ? `Larger by ${zoomSteps}` : 'The app’s own size'}</Text>
