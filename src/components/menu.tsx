@@ -26,29 +26,31 @@ export function Menu({ visible, onClose, children }: { visible: boolean; onClose
       {/* The dim belongs to the popover too (2026-11-16): without it the card floated over the undimmed page, and it read
           as "the menu is not on the scrim layer". */}
       <Pressable style={{ flex: 1, backgroundColor: colors.scrim }} onPress={onClose} accessibilityLabel="Close menu">
+        {/* Two layers on purpose: the outer one carries the shadow and the rounded card, the inner one clips the rows to
+            that radius (Android does not clip children to a parent's radius) — clipping the outer one would clip the
+            shadow away with it. */}
         <View
-          accessibilityRole="menu"
-          // Taps on the card must not fall through to the backdrop that closes it.
-          onStartShouldSetResponder={() => true}
           style={{
             position: 'absolute',
             top: insets.top + BAR_OFFSET,
             right: 8,
             width: metrics.menu.width,
             maxWidth: '96%',
-            paddingVertical: 8,
             borderRadius: radii.menu,
             backgroundColor: colors.menu,
-            // Android does not clip children to a parent's corner radius: the scrolling rows painted over the card's
-            // rounded corners and squared them off. Clipping here keeps the corner the design asks for.
-            overflow: 'hidden',
             shadowColor: '#000000',
             shadowOpacity: 0.6,
             shadowRadius: 10,
             shadowOffset: { width: 0, height: 2 },
             elevation: 8,
           }}>
-          <ScrollView bounces={false} style={{ maxHeight: height - insets.top - BAR_OFFSET - 24 }}>{children}</ScrollView>
+          <View
+            accessibilityRole="menu"
+            // Taps on the card must not fall through to the backdrop that closes it.
+            onStartShouldSetResponder={() => true}
+            style={{ borderRadius: radii.menu, overflow: 'hidden', paddingVertical: 8 }}>
+            <ScrollView bounces={false} style={{ maxHeight: height - insets.top - BAR_OFFSET - 24 }}>{children}</ScrollView>
+          </View>
         </View>
       </Pressable>
     </Modal>
