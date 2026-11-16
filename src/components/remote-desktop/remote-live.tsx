@@ -345,11 +345,16 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = 
     return () => (show.remove(), hide.remove());
   }, []);
   const reserve = panels ? panelH + Math.max(0, softKb - insets.bottom) : 0;
+  // The home indicator (Android's gesture bar, iOS's home bar) is not part of the window's room: the fit already leaves
+  // `insets.bottom` out of the height it asks the Mac for, so the picture must be laid out in exactly that area too —
+  // otherwise the window is drawn full height and the gesture bar covers its last rows (Snug draws a home bar and lets
+  // the window give way to it; 2026-11-16). Only while a window is fitted: the whole desktop stays full bleed.
+  const homeBar = windowMode && snap.fit.wanted && !snap.fit.blocked ? insets.bottom : 0;
 
   return (
     <View style={{ flex: 1, backgroundColor: '#000' }}>
       <StatusBar hidden style="light" />
-      <View style={{ flex: 1, marginBottom: reserve }}>
+      <View style={{ flex: 1, marginBottom: reserve + homeBar }}>
       <RemoteSurface
         session={session}
         snap={snap}

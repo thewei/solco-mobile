@@ -1,0 +1,44 @@
+// [INPUT]: the Mac's window list and installed-app list.
+// [OUTPUT]: `runningApps` (each running app with every window of its own, in the Mac's front-to-back order) and
+//           `allApps` (every app, sorted the way a phone sorts them: by the Latin spelling, so Chinese names fall in
+//           alphabetically).
+// [POS]: The pure model of the Apps page's two shelves, after Snug's App library (2026-11-16): "Running" is the phone's
+//        home screen — a card per app, its windows under it — and "All" is the icon grid of everything installed.
+//        Nothing here keeps or logs a title.
+// [PROTOCOL]: 变更时更新此头部
+import type { RdApp, RdWindow } from '@/contracts/host-v3';
+
+export interface RunningApp {
+  /** The bundle id, or the app name when the Mac did not send one (a window of an app missing from the list). */
+  key: string;
+  app: string;
+  bundleId?: string;
+  windows: RdWindow[];
+}
+
+/**
+ * One entry per app that has at least one window, its windows in the order the Mac listed them (on-screen ones first,
+ * front to back), so the app at the front of the screen is the first card. An app whose windows are all on another
+ * Space still counts as running (Snug finds those too).
+ */
+export function runningApps(windows: readonly RdWindow[]): RunningApp[] {
+  const byKey = new Map<string, RunningApp>();
+  for (const w of windows) {
+    const key = w.bundleId ?? w.app;
+    const entry = byKey.get(key) ?? { key, app: w.app, bundleId: w.bundleId, windows: [] };
+    entry.windows.push(w);
+    if (!byKey.has(key)) byKey.set(key, entry);
+  }
+  return [...byKey.values()];
+}
+
+/** Every installed app, sorted by its Latin spelling then its name (the Mac sends `pinyin` for a Chinese name). */
+export function allApps(apps: readonly RdApp[]): RdApp[] {
+  const key = (a: RdApp) => (a.pinyin ?? a.name).toLowerCase();
+  return [...apps].sort((a, b) => key(a).localeCompare(key(b)) || a.name.localeCompare(b.name));
+}
+
+/** The windows of one app, front to back — the window that is on screen first. */
+export function appWindows(running: RunningApp): RdWindow[] {
+  return [...running.windows].sort((a, b) => Number(b.onScreen) - Number(a.onScreen));
+}

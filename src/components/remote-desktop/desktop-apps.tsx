@@ -1,7 +1,8 @@
 // [INPUT]: a live RdSession in window mode and its snapshot (the Mac's window list, app list, icons, thumbnails, launch state).
-// [OUTPUT]: DesktopApps — the Apps page: a search box, the open windows as thumbnail cards and, while searching,
-//           the applications that can be opened; plus the "Opening …" page while the Mac launches one, and the
-//           window / app actions sheet (new window, close window, quit, force quit).
+// [OUTPUT]: DesktopApps — the Apps page, a phone's home screen for the Mac (Snug's App library, 2026-11-16): a Running /
+//           All switch over a search box; Running is a card per app with its windows under it, All is the icon grid of
+//           every installed app; plus the "Opening …" page while the Mac launches one, and the window / app actions
+//           sheet (new window, close window, quit, force quit).
 // [POS]: Where a window session begins and where it comes back to ("Apps" in the dock, a window that left, an app
 //        opened from here). Pure presentation over `features/remote-desktop/apps-search` and the session's
 //        catalog; thumbnails are asked for only while their card is mounted and dropped when it scrolls away
@@ -23,8 +24,10 @@ import { OptionSheet } from '@/components/option-sheet';
 import { PillButton } from '@/components/pill-button';
 import { Screen } from '@/components/screen';
 import { SearchField } from '@/components/search-field';
+import { Segmented } from '@/components/segmented';
 import { Tap } from '@/components/tap';
 import type { RdApp, RdWindow } from '@/contracts/host-v3';
+import { allApps, appWindows, runningApps, type RunningApp } from '@/features/remote-desktop/apps-library';
 import { GONE_COPY, OPEN_FAILURE_COPY, searchCatalog, windowTag } from '@/features/remote-desktop/apps-search';
 import { ActionRow, Group } from '@/components/remote-desktop/remote-controls';
 import type { RdSession, RdSnapshot } from '@/features/remote-desktop/session';
@@ -163,20 +166,117 @@ function ActionsSheet({ session, snap, target, onClose }: { session: RdSession; 
   );
 }
 
-type Row = { key: string; kind: 'shelf'; title: string; count: string } | { key: string; kind: 'windows'; items: RdWindow[] } | { key: string; kind: 'app'; app: RdApp };
+/** One row of the list: a shelf title, an app with its windows, or (while searching) a bare app row. */
+type Row =
+  | { key: string; kind: 'shelf'; title: string; count: string }
+  | { key: string; kind: 'app'; running: RunningApp }
+  | { key: string; kind: 'grid'; apps: RdApp[] }
+  | { key: string; kind: 'hits'; items: RdWindow[] }
+  | { key: string; kind: 'searchApp'; app: RdApp };
 
-/** Windows two to a row, then the applications; a shelf title before each group. */
-function rowsOf(windows: RdWindow[], apps: RdApp[], searching: boolean): Row[] {
+/** How many icons one grid row holds (the phone decides the width; four reads well at any size). */
+const GRID_COLS = 4;
+
+/**
+ * Running: a card per app, its own windows two to a row under it — the app at the front of the screen first (this is the
+ * phone's home screen, the first thing under the thumb). All: the icon grid, four to a row. Searching either: the flat
+ * hits, windows and apps together, so one word finds either.
+ */
+function rowsOf(running: readonly RunningApp[], apps: readonly RdApp[], query: string, tab: 'running' | 'all'): Row[] {
   const rows: Row[] = [];
-  if (windows.length > 0) {
-    rows.push({ key: 'shelf-w', kind: 'shelf', title: 'Open windows', count: String(windows.length) });
-    for (let i = 0; i < windows.length; i += 2) rows.push({ key: `w-${windows[i]!.id}`, kind: 'windows', items: windows.slice(i, i + 2) });
+  const q = query.trim();
+  if (q) {
+    const hits = searchCatalog(running.flatMap((r) => r.windows), apps, q);
+    if (hits.windows.length > 0) {
+      rows.push({ key: 'shelf-hits', kind: 'shelf', title: 'Windows', count: String(hits.windows.length) });
+      for (let i = 0; i < hits.windows.length; i += 2) rows.push({ key: `hits-${i}`, kind: 'hits', items: hits.windows.slice(i, i + 2) });
+    }
+    if (hits.apps.length > 0) {
+      rows.push({ key: 'shelf-apps', kind: 'shelf', title: 'Applications', count: String(hits.apps.length) });
+      for (const a of hits.apps) rows.push({ key: `a-${a.bundleId}`, kind: 'searchApp', app: a });
+    }
+    return rows;
   }
-  if (searching && apps.length > 0) {
-    rows.push({ key: 'shelf-a', kind: 'shelf', title: 'Applications', count: `${apps.length}` });
-    for (const app of apps) rows.push({ key: `a-${app.bundleId}`, kind: 'app', app });
+  if (tab === 'running') {
+    for (const r of running) rows.push({ key: `app-${r.key}`, kind: 'app', running: r });
+    return rows;
   }
+  rows.push({ key: 'shelf-all', kind: 'shelf', title: 'All applications', count: String(apps.length) });
+  for (let i = 0; i < apps.length; i += GRID_COLS) rows.push({ key: `grid-${i}`, kind: 'grid', apps: apps.slice(i, i + GRID_COLS) });
   return rows;
+}
+
+/** One app's card: its name and icon on top, its own windows as thumbnail cards under it. */
+function AppCard({ session, running, icons, thumbs, full, onPick, onDesktop, onActions }: {
+  session: RdSession;
+  running: RunningApp;
+  icons: Record<string, string>;
+  thumbs: Record<string, string>;
+  full: boolean;
+  onPick: (id: string) => void;
+  onDesktop: () => void;
+  onActions: (t: Target) => void;
+}) {
+  const bundleId = running.bundleId;
+  const wins = appWindows(running);
+  return (
+    <YStack gap="$2">
+      <XStack alignItems="center" gap="$2.5">
+        <AppIcon session={session} bundleId={bundleId} png={bundleId ? icons[bundleId] : undefined} size={30} />
+        <Text color={colors.text} fontSize={15} fontWeight="700" flex={1} numberOfLines={1}>{running.app}</Text>
+        <Text color={colors.textSubtle} fontSize={12}>{wins.length === 1 ? '1 window' : `${wins.length} windows`}</Text>
+        {full && bundleId ? (
+          <Tap role="button" accessibilityLabel={`Actions for ${running.app}`} onPress={() => onActions({ kind: 'window', windowId: wins[0]!.id, app: running.app, bundleId })} width={44} height={44} marginRight={-10} borderRadius={22} alignItems="center" justifyContent="center">
+            <Icon as={IconDotsVertical} size="sm" tone="subtle" />
+          </Tap>
+        ) : null}
+      </XStack>
+      <XStack gap="$2.5">
+        {wins.map((w) => (
+          <WindowCard key={w.id} session={session} w={w} thumb={thumbs[w.id]} icon={bundleId ? icons[bundleId] : undefined} onPress={() => onPick(w.id)} onActions={() => onActions({ kind: 'window', windowId: w.id, app: w.app, bundleId })} />
+        ))}
+        {wins.length % 2 === 1 ? <View style={{ flex: 1 }} /> : null}
+      </XStack>
+      {wins.every((w) => !w.onScreen) && full ? (
+        <Tap role="button" accessibilityLabel={`Look at the whole desktop to find ${running.app}`} onPress={onDesktop} paddingVertical="$1">
+          <Text color={colors.textMuted} fontSize={12}>Not on any screen right now — pick it and bring it forward, or look at the whole desktop.</Text>
+        </Tap>
+      ) : null}
+    </YStack>
+  );
+}
+
+/** The icon grid: four apps to a row, a tap opening it (Snug's "All" page). */
+function AppGrid({ session, apps, icons, openable, onOpen, onActions }: {
+  session: RdSession;
+  apps: RdApp[];
+  icons: Record<string, string>;
+  openable: boolean;
+  onOpen: (bundleId: string) => void;
+  onActions: (a: RdApp) => void;
+}) {
+  return (
+    <XStack gap="$2">
+      {apps.map((a) => (
+        <Tap
+          key={a.bundleId}
+          role="button"
+          accessibilityLabel={a.running ? `Open ${a.name}` : a.name}
+          onPress={openable ? () => onOpen(a.bundleId) : undefined}
+          onLongPress={openable && a.running ? () => onActions(a) : undefined}
+          flex={1}
+          alignItems="center"
+          gap={6}
+          paddingVertical="$2"
+          borderRadius={radii.md}
+          opacity={openable ? 1 : 0.6}>
+          <AppIcon session={session} bundleId={a.bundleId} png={icons[a.bundleId]} size={52} />
+          <Text color={colors.text} fontSize={12} fontWeight="600" numberOfLines={1} textAlign="center" maxWidth={78}>{a.name}</Text>
+        </Tap>
+      ))}
+      {Array.from({ length: (GRID_COLS - apps.length) % GRID_COLS }, (_, i) => <View key={`gap-${i}`} style={{ flex: 1 }} />)}
+    </XStack>
+  );
 }
 
 function Launching({ session, snap, onBack, onDesktop }: { session: RdSession; snap: RdSnapshot; onBack: () => void; onDesktop: () => void }) {
@@ -214,6 +314,7 @@ function Launching({ session, snap, onBack, onDesktop }: { session: RdSession; s
 
 export function DesktopApps({ session, snap, computer, onBack, onDesktop, onPicked }: { session: RdSession; snap: RdSnapshot; computer: string; onBack: () => void; onDesktop: () => void; onPicked: () => void }) {
   const [query, setQuery] = useState('');
+  const [tab, setTab] = useState<'running' | 'all'>('running');
   const [actions, setActions] = useState<Target | null>(null);
   const full = snap.mode === 'full';
   const { windows, apps, icons, thumbs, opening, openFailed, gone } = snap.windows;
@@ -228,9 +329,11 @@ export function DesktopApps({ session, snap, computer, onBack, onDesktop, onPick
     return () => clearInterval(id);
   }, [session, live]);
 
-  const result = useMemo(() => searchCatalog(windows ?? [], apps ?? [], query), [windows, apps, query]);
+  // Running: one card per app, in the Mac's own front-to-back order. All: everything installed, in phone order.
+  const running = useMemo(() => runningApps(windows ?? []), [windows]);
+  const installed = useMemo(() => allApps(apps ?? []), [apps]);
   const searching = query.trim().length > 0;
-  const rows = useMemo(() => rowsOf(result.windows, full ? result.apps : [], searching), [result, full, searching]);
+  const rows = useMemo(() => rowsOf(running, full ? installed : [], query, tab), [running, installed, query, tab, full]);
 
   if (opening || openFailed) return <Launching session={session} snap={snap} onBack={() => session.dismissOpenFailure()} onDesktop={onDesktop} />;
 
@@ -239,8 +342,21 @@ export function DesktopApps({ session, snap, computer, onBack, onDesktop, onPick
     <Screen back={onBack} title="Apps" subtitle={windows ? `${computer} · ${windows.length} window${windows.length === 1 ? '' : 's'}` : computer} actions={[{ icon: IconDeviceDesktop, label: 'Whole desktop', onPress: onDesktop }]}>
       <SafeAreaView style={{ flex: 1 }} edges={['bottom']}>
         <View style={{ flexDirection: 'row', paddingHorizontal: 12, paddingTop: 8 }}>
-          <SearchField value={query} onChangeText={setQuery} placeholder={full ? 'Search windows, or open an app' : 'Search windows'} autoFocus={false} />
+          <SearchField value={query} onChangeText={setQuery} placeholder={full ? 'Search windows and apps' : 'Search windows'} autoFocus={false} />
         </View>
+        {/* Two shelves while the box is empty; searching shows the hits themselves, so the switch would be a lie. */}
+        {searching ? null : (
+          <View style={{ paddingTop: 4 }}>
+            <Segmented
+              options={[
+                { id: 'running' as const, label: `Running${running.length > 0 ? ` (${running.length})` : ''}` },
+                { id: 'all' as const, label: `All${installed.length > 0 ? ` (${installed.length})` : ''}` },
+              ]}
+              value={tab}
+              onChange={setTab}
+            />
+          </View>
+        )}
         {snap.reconnecting ? <Banner text="Reconnecting to your Mac…" /> : null}
         {goneText ? <Banner text={goneText} /> : null}
         {!full ? <Banner text="View only: you can watch any window, but opening apps needs Control." icon={IconAppWindow} /> : null}
@@ -253,8 +369,8 @@ export function DesktopApps({ session, snap, computer, onBack, onDesktop, onPick
           <EmptyState
             top
             icon={IconAppWindow}
-            title={searching ? 'Nothing matches' : 'No windows are open'}
-            text={searching ? 'No open window or app has that name.' : full ? 'Search for an app above to open it on the Mac, or look at the whole desktop.' : 'Nothing is open on the Mac right now.'}
+            title={searching ? 'Nothing matches' : tab === 'all' ? 'No apps listed yet' : 'Nothing is open'}
+            text={searching ? 'No open window or app has that name.' : tab === 'all' ? 'The Mac has not answered its app list yet. Pull the list again in a moment.' : full ? 'No window is open on the Mac right now. Switch to All to open an app.' : 'Nothing is open on the Mac right now.'}
             action="Whole desktop"
             onAction={onDesktop}
           />
@@ -275,7 +391,21 @@ export function DesktopApps({ session, snap, computer, onBack, onDesktop, onPick
                   </XStack>
                 );
               }
-              if (item.kind === 'windows') {
+              if (item.kind === 'app') {
+                return (
+                  <AppCard
+                    session={session}
+                    running={item.running}
+                    icons={icons}
+                    thumbs={thumbs}
+                    full={full}
+                    onPick={(id) => (session.selectWindow(id), onPicked())}
+                    onDesktop={onDesktop}
+                    onActions={setActions}
+                  />
+                );
+              }
+              if (item.kind === 'hits') {
                 return (
                   <XStack gap="$2.5">
                     {item.items.map((w) => (
@@ -286,11 +416,23 @@ export function DesktopApps({ session, snap, computer, onBack, onDesktop, onPick
                         thumb={thumbs[w.id]}
                         icon={w.bundleId ? icons[w.bundleId] : undefined}
                         onPress={() => (session.selectWindow(w.id), onPicked())}
-                        onActions={() => (full ? setActions({ kind: 'window', windowId: w.id, app: w.app, bundleId: w.bundleId }) : undefined)}
+                        onActions={() => setActions({ kind: 'window', windowId: w.id, app: w.app, bundleId: w.bundleId })}
                       />
                     ))}
                     {item.items.length === 1 ? <View style={{ flex: 1 }} /> : null}
                   </XStack>
+                );
+              }
+              if (item.kind === 'grid') {
+                return (
+                  <AppGrid
+                    session={session}
+                    apps={item.apps}
+                    icons={icons}
+                    openable={full}
+                    onOpen={(bundleId) => session.openApp(bundleId)}
+                    onActions={(a) => setActions({ kind: 'app', app: a.name, bundleId: a.bundleId })}
+                  />
                 );
               }
               return (
