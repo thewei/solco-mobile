@@ -125,6 +125,8 @@ function ActionsSheet({ session, snap, target, onClose }: { session: RdSession; 
   const quitting = bundleId != null && snap.windows.quitting === bundleId;
   // An app whose menu bar has no New Window item (measured once, remembered for the session) gets no such entry.
   const hasNewWindow = bundleId != null && !snap.windows.noNewWindow.includes(bundleId);
+  // The window to show for a pending save dialog: one the Mac says is on a screen (the sheet is drawn in it).
+  const dialogWindow = (snap.windows.windows ?? []).find((w) => w.bundleId != null && w.bundleId === bundleId && (w.onScreen || w.minimized)) ?? (snap.windows.windows ?? []).find((w) => w.bundleId === bundleId);
   const once = (what: Confirm, act: () => void) => () => (confirm === what ? act() : setConfirm(what));
   const again = (what: Confirm) => (confirm === what ? ' Tap once more to confirm.' : undefined);
   return (
@@ -161,6 +163,19 @@ function ActionsSheet({ session, snap, target, onClose }: { session: RdSession; 
           />
         ) : null}
       </Group>
+      {pendingForce && dialogWindow ? (
+        <Group>
+          {/* A save dialog is a sheet on the app's window (or a dialog of its own), so the Mac's own window capture
+              already shows it: bringing that window here puts the question under the thumb, and the buttons on the
+              dialog are the app's own. */}
+          <ActionRow
+            icon={IconAppWindow}
+            title="Show what the Mac is asking"
+            hint="The dialog appears in the window — answer it there, then quit."
+            onPress={() => (session.selectWindow(dialogWindow.id), onClose())}
+          />
+        </Group>
+      ) : null}
       {quitting ? <Banner text={`Asking ${name} to quit…`} /> : null}
     </OptionSheet>
   );
