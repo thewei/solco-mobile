@@ -42,7 +42,7 @@ import { openSink, pickPhoneFile, readPhoneImage, transferDeviceSupported } from
 import { transferLine } from '@/features/remote-desktop/transfer-copy';
 import { FIT_GRACE_MS, type RdSession, type RdSnapshot } from '@/features/remote-desktop/session';
 import { useClipboardSync } from '@/features/remote-desktop/use-clipboard-sync';
-import { IconAdjustmentsHorizontal, IconAppWindow, IconArrowsHorizontal, IconArrowsMaximize, IconArrowsMinimize, IconArrowsVertical, IconChevronDown, IconCommand, IconDeviceDesktop, IconHandStop, IconKeyboard, IconLayoutGrid, IconMenu2, IconPointer, IconSwitchHorizontal, IconX } from '@/theme/glyphs';
+import { IconAdjustmentsHorizontal, IconAppWindow, IconArrowsHorizontal, IconArrowsMaximize, IconArrowsMinimize, IconArrowsVertical, IconChevronDown, IconCommand, IconDeviceDesktop, IconHandStop, IconKeyboard, IconLayoutGrid, IconMenu2, IconMinus, IconPlus, IconPointer, IconRefresh, IconSwitchHorizontal, IconX } from '@/theme/glyphs';
 import { colors, radii } from '@/theme/tokens';
 
 const HIDE_AFTER_MS = 4_000;
@@ -128,6 +128,9 @@ function FitSwitch({ fit, onChange }: { fit: boolean; onChange: (fit: boolean) =
   );
 }
 
+/** The apps whose ⌘+ / ⌘- enlarges text (the Mac keeps the same allow list; mirrored so it is not offered elsewhere). */
+const ZOOMABLE_APPS = new Set(['com.mitchellh.ghostty', 'com.apple.Terminal', 'com.googlecode.iterm2', 'com.microsoft.VSCode', 'com.todesktop.230313mzl4w4u92', 'dev.zed.Zed']);
+
 const SIZE_LABELS: Record<DisplaySize, string> = { phone: 'Phone width', larger: 'Larger text', default: 'Default', more: 'More space' };
 /** The same choices in the pill, short enough for a phone: the percentage beside them says what they cost. */
 const SIZE_SHORT: Record<DisplaySize, string> = { phone: 'Phone', larger: '480', default: '640', more: '960' };
@@ -210,6 +213,9 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = 
     if (fpsPref === 60 && liveFps !== 60) session.setFps(60);
   }, [session, snap.status, snap.reconnecting, fpsPref, liveFps]);
   const [box, setBox] = useState<{ w: number; h: number } | null>(null);
+  // Text size: offered only while a window is shown, in a Full Control session, for an app that has not refused.
+  const zoomSteps = snap.state?.zoom ?? 0;
+  const zoomAllowed = win?.bundleId != null && ZOOMABLE_APPS.has(win.bundleId);
   const clipboardSync = useRdPrefs((p) => p.clipboardSync);
   const setClipboardSync = useRdPrefs((p) => p.setClipboardSync);
   useEffect(() => void hydrateRdPrefs(), []);
@@ -590,6 +596,18 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = 
           <Group title="Pointer">
             <SegmentedRow label="Mode" options={MODES} value={gestureMode} onChange={(m) => setGestureMode(m)} />
             <ToggleRow title="Show Mac pointer" value={macPointer} onValueChange={(v) => session.send.cursorSet(v)} />
+          </Group>
+        ) : null}
+        {/* The shown app's own text size (2026-11-16): ⌘+ / ⌘- posted into the app, exactly as a person would press them,
+            and taken back when the window is given back. Only the apps whose ⌘= is a text zoom answer. */}
+        {full && windowMode && win && snap.windows.zoomUnavailable !== win.id && zoomAllowed ? (
+          <Group title="Text size" footer="The app's own zoom, for this window only. It goes back when the window is given back.">
+            <XStack alignItems="center" gap="$3" paddingHorizontal="$3.5" paddingVertical="$2.5">
+              <Text color={colors.text} fontSize={15} fontWeight="600" flex={1}>{zoomSteps > 0 ? `Larger by ${zoomSteps}` : 'At the app’s own size'}</Text>
+              <RoundButton as={IconMinus} label="Smaller text" onPress={() => (session.zoom('out'), wake())} />
+              <RoundButton as={IconPlus} label="Larger text" onPress={() => (session.zoom('in'), wake())} />
+              {zoomSteps !== 0 ? <RoundButton as={IconRefresh} label="Back to the app's own size" onPress={() => (session.zoom('reset'), wake())} /> : null}
+            </XStack>
           </Group>
         ) : null}
         {full ? (

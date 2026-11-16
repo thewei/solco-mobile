@@ -1970,6 +1970,8 @@ const rdStateFields = {
   window: rdWindowTargetSchema.optional(),
   /** The shown window was resized to this phone's screen (and is given back when the session lets go of it). */
   fitted: z.boolean().optional(),
+  /** How many steps the shown app's own text size is enlarged by (taken back when the window is given back); absent = 0. */
+  zoom: z.number().int().optional(),
   /** The app would not go narrower than `minW` points: the picture is scaled by `scale` (< 1) to fit the phone. */
   clamped: z.object({ minW: z.number(), scale: z.number() }).optional(),
   /** The fitted window sits on the Stage, a phone-shaped virtual display of the Mac's own, not on one of its screens. */
@@ -2028,7 +2030,7 @@ export const rdMacMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('clipboard.text'), text: z.string() }),
   z.object({
     type: z.literal('error'),
-    code: z.enum([...RD_REFUSALS, 'view_only', 'not_connected', 'session_ended', 'capture_failed', 'unlock_unavailable', 'unlock_failed', 'privacy_unavailable', 'window_not_found', 'window_offscreen', 'app_not_found', 'app_open_failed', 'windows_unavailable', 'fit_unavailable', 'menu_unavailable', 'menu_item_unavailable', 'window_unresponsive', 'app_unresponsive']),
+    code: z.enum([...RD_REFUSALS, 'view_only', 'not_connected', 'session_ended', 'capture_failed', 'unlock_unavailable', 'unlock_failed', 'privacy_unavailable', 'window_not_found', 'window_offscreen', 'app_not_found', 'app_open_failed', 'windows_unavailable', 'fit_unavailable', 'menu_unavailable', 'menu_item_unavailable', 'window_unresponsive', 'app_unresponsive', 'zoom_unavailable']),
     message: z.string().optional(),
     /** Set on the menu errors: the window they are about (the phone may have moved on). */
     windowId: z.string().optional(),
@@ -2045,6 +2047,7 @@ export const rdMacMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('window.restored'), windowId: z.string(), outcome: z.enum(RD_RESTORE_OUTCOMES) }),
   z.object({ type: z.literal('window.menu'), windowId: z.string(), items: z.array(rdMenuItemSchema) }),
   z.object({ type: z.literal('window.closed'), windowId: z.string() }),
+  z.object({ type: z.literal('window.zoomed'), windowId: z.string(), steps: z.number().int() }),
   z.object({ type: z.literal('app.quit'), bundleId: z.string(), quit: z.boolean(), forced: z.boolean().optional() }),
   // Clipboard images and files (Full Control only). `offer` answers a `transfer.pull`; the others answer a `transfer.send`.
   z.object({ type: z.literal('transfer.offer'), id: z.string(), kind: z.enum(RD_TRANSFER_KINDS), size: z.number().int().positive(), name: z.string().optional(), mime: z.string().optional() }),
@@ -2098,6 +2101,7 @@ export const rdPhoneMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('window.fit.off') }),
   z.object({ type: z.literal('window.menu.get') }),
   z.object({ type: z.literal('window.menu.invoke'), path: z.array(z.number().int().min(0).max(999)).min(2).max(4) }),
+  z.object({ type: z.literal('window.zoom'), dir: z.enum(['in', 'out', 'reset']), windowId: z.string().optional() }),
   z.object({ type: z.literal('window.close'), windowId: z.string().min(1) }),
   z.object({ type: z.literal('app.new_window'), bundleId: z.string().min(1).max(256) }),
   z.object({ type: z.literal('app.quit'), bundleId: z.string().min(1).max(256), force: z.boolean().optional() }),

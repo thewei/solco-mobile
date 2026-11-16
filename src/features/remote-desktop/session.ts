@@ -76,9 +76,11 @@ export interface RdWindowCatalog {
   quitPending: string | null;
   /** Apps whose menu bar has no New Window item (measured: an attempt was refused): the entry is not offered again. */
   noNewWindow: string[];
+  /** The shown window's app has no text zoom we may press (the Mac's allow list): the control is not offered again. */
+  zoomUnavailable: string | null;
 }
 
-const EMPTY_CATALOG: RdWindowCatalog = { windows: null, apps: null, icons: {}, thumbs: {}, opening: null, openFailed: null, gone: null, quitting: null, quitPending: null, noNewWindow: [] };
+const EMPTY_CATALOG: RdWindowCatalog = { windows: null, apps: null, icons: {}, thumbs: {}, opening: null, openFailed: null, gone: null, quitting: null, quitPending: null, noNewWindow: [], zoomUnavailable: null };
 /** Thumbnails kept at once: a screenful and a little more. */
 const THUMB_CACHE = 24;
 
@@ -164,6 +166,8 @@ export class RdSession {
   /** The frame rate the user chose; 0 = never chose (the Mac's own 30). */
   private fpsWanted: 0 | 30 | 60 = 0;
   private fitBlockedFor: string | null = null;
+  /** The window a zoom request is out for, so its refusal is not read as anything else. */
+  private zoomAwait: string | null = null;
   /** The narrowest width the shown window's app accepted on the Stage (phone width first, 2026-11-16): the next fit
    *  asks for that instead of the phone's width, so the picture is scaled down by as little as the app forces. */
   private appFloor: { windowId: string; width: number } | null = null;
@@ -242,6 +246,7 @@ export class RdSession {
     this.wantWindow = null;
     this.fitSent = this.fitBlockedFor = null;
     this.appFloor = null;
+    this.zoomAwait = null;
     if (this.fitOffAwait) clearTimeout(this.fitOffAwait);
     this.fitOffAwait = null;
     this.menuAsked = null;
@@ -443,6 +448,14 @@ export class RdSession {
     if (id) this.send.targetSelect('display', id);
   }
 
+  /** One step of the shown app's own text size. `reset` puts it back at the size it had before the phone. */
+  zoom(dir: 'in' | 'out' | 'reset'): void {
+    const id = this.snap.state?.window?.id;
+    if (!id || this.snap.state?.target !== 'window') return;
+    this.zoomAwait = id;
+    this.send.windowZoom(dir, id);
+  }
+
   /** A new window in an app (through the app's own New Window item); the Mac shows it when it appears. */
   newWindow(bundleId: string): void {
     this.set({ windows: { ...this.snap.windows, openFailed: null, ...(this.snap.windows.noNewWindow.includes(bundleId) ? { noNewWindow: this.snap.windows.noNewWindow.filter((b) => b !== bundleId) } : null) } });
@@ -615,6 +628,9 @@ export class RdSession {
       case 'app.opening':
         this.set({ windows: { ...this.snap.windows, opening: m.bundleId, openFailed: null } });
         break;
+      case 'window.zoomed':
+        this.zoomAwait = null;
+        break;
       case 'window.closed':
         break; // the window itself is gone a moment later (`window.gone`); nothing to show before that
       case 'app.quit':
@@ -657,6 +673,11 @@ export class RdSession {
           this.fitBlockedFor = this.snap.state?.window?.id ?? null;
           this.fitSent = null;
           this.set({ fit: { ...this.snap.fit, blocked: this.fitBlockedFor !== null }, notice: 'This window cannot be resized, so it is shown at its own size.' });
+        } else if (m.code === 'zoom_unavailable') {
+          // Not an app whose text we may enlarge (the Mac keeps an allow list: ⌘= means something else in most apps).
+          const id = this.zoomAwait;
+          this.zoomAwait = null;
+          this.set({ windows: { ...this.snap.windows, zoomUnavailable: id ?? this.snap.state?.window?.id ?? null }, notice: 'This app has no text size the phone can change.' });
         } else if (m.code === 'window_unresponsive' || m.code === 'app_unresponsive') {
           // The app is not answering, so nothing was moved and nothing was quit: the window is left exactly as it is on the
           // Mac (Snug's rule), and the phone says why rather than looking broken.

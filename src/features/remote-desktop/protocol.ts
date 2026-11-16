@@ -130,6 +130,10 @@ export function createSender(emit: (out: Outgoing) => void, displayId?: () => st
     windowMenuGet() {
       control({ type: 'window.menu.get' });
     },
+    /** One step of the shown app's own text size (⌘+ / ⌘- posted into the app), or `reset` to its own size. */
+    windowZoom(dir: 'in' | 'out' | 'reset', windowId?: string) {
+      control(windowId ? { type: 'window.zoom', dir, windowId } : { type: 'window.zoom', dir });
+    },
     /** Close one window through its own close button (the red one); a "save changes?" dialog still appears on the Mac. */
     windowClose(windowId: string) {
       if (windowId) control({ type: 'window.close', windowId });
