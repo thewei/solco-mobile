@@ -657,6 +657,10 @@ export class RdSession {
           this.fitBlockedFor = this.snap.state?.window?.id ?? null;
           this.fitSent = null;
           this.set({ fit: { ...this.snap.fit, blocked: this.fitBlockedFor !== null }, notice: 'This window cannot be resized, so it is shown at its own size.' });
+        } else if (m.code === 'window_unresponsive' || m.code === 'app_unresponsive') {
+          // The app is not answering, so nothing was moved and nothing was quit: the window is left exactly as it is on the
+          // Mac (Snug's rule), and the phone says why rather than looking broken.
+          this.set({ notice: 'That app is not responding on the Mac, so it was left as it is. Try again once it answers.' });
         } else if (m.code === 'session_ended') this.finish('ended', null);
         else if (m.code === 'view_only') this.set({ notice: 'View only — the Mac did not allow control.' });
         else if (m.code === 'window_offscreen') this.set({ notice: 'This window is not on the Mac’s screen — bring it forward first.' });

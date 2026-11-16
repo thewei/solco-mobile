@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { RdApp, RdWindow } from '@/contracts/host-v3';
-import { allApps, appWindows, runningApps } from './apps-library';
+import { allApps, appWindows, keepRunningOrder, runningApps } from './apps-library';
 
 const win = (id: string, app: string, bundleId: string, onScreen = true): RdWindow => ({ id, app, bundleId, x: 0, y: 0, width: 500, height: 400, onScreen });
 const app = (name: string, extra: Partial<RdApp> = {}): RdApp => ({ bundleId: `com.x.${name}`, name, running: true, ...extra });
@@ -38,5 +38,21 @@ describe('appWindows', () => {
   it('puts the window that is on screen first', () => {
     const [notes] = runningApps([win('1', 'Notes', 'com.apple.Notes', false), win('2', 'Notes', 'com.apple.Notes')]);
     expect(appWindows(notes!).map((w) => w.id)).toEqual(['2', '1']);
+  });
+});
+
+describe('keepRunningOrder', () => {
+  const notes = { key: 'com.apple.Notes', app: 'Notes', bundleId: 'com.apple.Notes', windows: [win('1', 'Notes', 'com.apple.Notes')] };
+  const safari = { key: 'com.apple.Safari', app: 'Safari', bundleId: 'com.apple.Safari', windows: [win('2', 'Safari', 'com.apple.Safari')] };
+  const mail = { key: 'com.apple.mail', app: 'Mail', bundleId: 'com.apple.mail', windows: [win('3', 'Mail', 'com.apple.mail')] };
+
+  it('keeps a card where it was, however the Mac now orders them', () => {
+    const fresh = [{ ...mail, windows: [...mail.windows, win('4', 'Mail', 'com.apple.mail')] }, safari, notes];
+    expect(keepRunningOrder([notes, safari], fresh).map((r) => r.app)).toEqual(['Notes', 'Safari', 'Mail']);
+    expect(keepRunningOrder([notes, safari], fresh)[0]!.windows).toHaveLength(1);
+  });
+
+  it('drops an app that closed and puts a new one at the end', () => {
+    expect(keepRunningOrder([notes, safari], [safari, mail]).map((r) => r.app)).toEqual(['Safari', 'Mail']);
   });
 });

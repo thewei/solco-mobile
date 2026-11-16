@@ -42,3 +42,18 @@ export function allApps(apps: readonly RdApp[]): RdApp[] {
 export function appWindows(running: RunningApp): RdWindow[] {
   return [...running.windows].sort((a, b) => Number(b.onScreen) - Number(a.onScreen));
 }
+
+/**
+ * Keeps the running list in the order it is showing while a finger may be on it (Snug's rule): an app that is still there
+ * keeps its place with its new windows, a new app joins at the end, one that closed leaves. The next time the page is
+ * opened the list is sorted fresh — a card that jumps under a thumb is a wrong tap.
+ */
+export function keepRunningOrder(shown: readonly RunningApp[], fresh: readonly RunningApp[]): RunningApp[] {
+  const latest = new Map(fresh.map((r) => [r.key, r] as const));
+  const kept = shown.flatMap((old) => {
+    const next = latest.get(old.key);
+    return next ? [next] : [];
+  });
+  const known = new Set(shown.map((r) => r.key));
+  return [...kept, ...fresh.filter((r) => !known.has(r.key))];
+}

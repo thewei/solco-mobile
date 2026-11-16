@@ -12,7 +12,7 @@
 //        "save changes?" dialog still appears there, and a quit that waits on one offers a force quit (unsaved work
 //        is lost: asked twice).
 // [PROTOCOL]: 变更时更新此头部
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, XStack, YStack } from 'tamagui';
@@ -27,7 +27,7 @@ import { SearchField } from '@/components/search-field';
 import { Segmented } from '@/components/segmented';
 import { Tap } from '@/components/tap';
 import type { RdApp, RdWindow } from '@/contracts/host-v3';
-import { allApps, appWindows, runningApps, type RunningApp } from '@/features/remote-desktop/apps-library';
+import { allApps, appWindows, keepRunningOrder, runningApps, type RunningApp } from '@/features/remote-desktop/apps-library';
 import { GONE_COPY, OPEN_FAILURE_COPY, searchCatalog, windowTag } from '@/features/remote-desktop/apps-search';
 import { ActionRow, Group } from '@/components/remote-desktop/remote-controls';
 import type { RdSession, RdSnapshot } from '@/features/remote-desktop/session';
@@ -222,7 +222,7 @@ function rowsOf(running: readonly RunningApp[], apps: readonly RdApp[], query: s
 }
 
 /** One app's card: its name and icon on top, its own windows as thumbnail cards under it. */
-function AppCard({ session, running, icons, thumbs, full, onPick, onDesktop, onActions }: {
+function AppCard({ session, running, icons, thumbs, full, onPick, onDesktop, onActions, hasNewWindow, onNewWindow }: {
   session: RdSession;
   running: RunningApp;
   icons: Record<string, string>;
@@ -231,6 +231,8 @@ function AppCard({ session, running, icons, thumbs, full, onPick, onDesktop, onA
   onPick: (id: string) => void;
   onDesktop: () => void;
   onActions: (t: Target) => void;
+  hasNewWindow: boolean;
+  onNewWindow: (bundleId: string) => void;
 }) {
   const bundleId = running.bundleId;
   const wins = appWindows(running);
@@ -240,6 +242,11 @@ function AppCard({ session, running, icons, thumbs, full, onPick, onDesktop, onA
         <AppIcon session={session} bundleId={bundleId} png={bundleId ? icons[bundleId] : undefined} size={30} />
         <Text color={colors.text} fontSize={15} fontWeight="700" flex={1} numberOfLines={1}>{running.app}</Text>
         <Text color={colors.textSubtle} fontSize={12}>{wins.length === 1 ? '1 window' : `${wins.length} windows`}</Text>
+        {full && bundleId && hasNewWindow ? (
+          <Tap role="button" accessibilityLabel={`New window in ${running.app}`} onPress={() => onNewWindow(bundleId)} width={44} height={44} borderRadius={22} alignItems="center" justifyContent="center">
+            <Icon as={IconSquarePlus} size="sm" tone="subtle" />
+          </Tap>
+        ) : null}
         {full && bundleId ? (
           <Tap role="button" accessibilityLabel={`Actions for ${running.app}`} onPress={() => onActions({ kind: 'window', windowId: wins[0]!.id, app: running.app, bundleId })} width={44} height={44} marginRight={-10} borderRadius={22} alignItems="center" justifyContent="center">
             <Icon as={IconDotsVertical} size="sm" tone="subtle" />
@@ -345,7 +352,21 @@ export function DesktopApps({ session, snap, computer, onBack, onDesktop, onPick
   }, [session, live]);
 
   // Running: one card per app, in the Mac's own front-to-back order. All: everything installed, in phone order.
-  const running = useMemo(() => runningApps(windows ?? []), [windows]);
+  // The order is frozen while the page is open (a refresh that re-sorted would move a card out from under a finger);
+  // it settles in the Mac's order once each time the page is opened, which is what `settled` holds.
+  const settled = useRef<RunningApp[] | null>(null);
+  const fresh = useMemo(() => runningApps(windows ?? []), [windows]);
+  const shownOrder = settled.current;
+  const running = useMemo(() => (shownOrder ? keepRunningOrder(shownOrder, fresh) : fresh), [shownOrder, fresh]);
+  useEffect(() => {
+    settled.current = running;
+  }, [running]);
+  useEffect(() => {
+    settled.current = null; // opened again: the list settles in the Mac's order once more
+    return () => {
+      settled.current = null;
+    };
+  }, []);
   const installed = useMemo(() => allApps(apps ?? []), [apps]);
   const searching = query.trim().length > 0;
   const rows = useMemo(() => rowsOf(running, full ? installed : [], query, tab), [running, installed, query, tab, full]);
@@ -417,6 +438,8 @@ export function DesktopApps({ session, snap, computer, onBack, onDesktop, onPick
                     onPick={(id) => (session.selectWindow(id), onPicked())}
                     onDesktop={onDesktop}
                     onActions={setActions}
+                    hasNewWindow={item.running.bundleId != null && !snap.windows.noNewWindow.includes(item.running.bundleId)}
+                    onNewWindow={(bundleId) => session.newWindow(bundleId)}
                   />
                 );
               }
