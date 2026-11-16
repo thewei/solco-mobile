@@ -19,8 +19,10 @@ const BAR_OFFSET = metrics.appBar.height + metrics.appBar.paddingBottom;
 export function Menu({ visible, onClose, children }: { visible: boolean; onClose: () => void; children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  // `navigationBarTranslucent` too (with `statusBarTranslucent`): the app runs edge-to-edge, and a modal window that is
+  // not would paint its dim only up to the navigation bar, leaving an opaque strip under it (2026-11-16).
   return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
       <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Close menu">
         <View
           accessibilityRole="menu"

@@ -14,7 +14,10 @@ import { colors, radii, type as typeScale } from '@/theme/tokens';
 
 export function OptionSheet({ visible, title, subtitle, onClose, children }: { visible: boolean; title: string; subtitle?: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+    // `navigationBarTranslucent` too (it needs `statusBarTranslucent`): the app runs edge-to-edge, and a modal whose
+    // own window is not edge-to-edge paints its scrim only up to the navigation bar, leaving an opaque strip at the
+    // bottom that reads as "the dim layer is wrong" (2026-11-16).
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       <Pressable style={{ flex: 1, backgroundColor: colors.scrim }} onPress={onClose} accessibilityLabel="Close" />
       <SafeAreaView edges={['bottom']} style={{ backgroundColor: colors.menu, borderTopLeftRadius: radii.lg, borderTopRightRadius: radii.lg, maxHeight: '75%', paddingTop: 8, paddingHorizontal: 8 }}>
         <View style={{ alignSelf: 'center', width: 32, height: 4, borderRadius: 2, marginTop: 4, marginBottom: 12, backgroundColor: colors.textMuted, opacity: 0.4 }} />
