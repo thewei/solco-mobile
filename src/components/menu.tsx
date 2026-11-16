@@ -23,7 +23,9 @@ export function Menu({ visible, onClose, children }: { visible: boolean; onClose
   // not would paint its dim only up to the navigation bar, leaving an opaque strip under it (2026-11-16).
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
-      <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Close menu">
+      {/* The dim belongs to the popover too (2026-11-16): without it the card floated over the undimmed page, and it read
+          as "the menu is not on the scrim layer". */}
+      <Pressable style={{ flex: 1, backgroundColor: colors.scrim }} onPress={onClose} accessibilityLabel="Close menu">
         <View
           accessibilityRole="menu"
           // Taps on the card must not fall through to the backdrop that closes it.
@@ -37,6 +39,9 @@ export function Menu({ visible, onClose, children }: { visible: boolean; onClose
             paddingVertical: 8,
             borderRadius: radii.menu,
             backgroundColor: colors.menu,
+            // Android does not clip children to a parent's corner radius: the scrolling rows painted over the card's
+            // rounded corners and squared them off. Clipping here keeps the corner the design asks for.
+            overflow: 'hidden',
             shadowColor: '#000000',
             shadowOpacity: 0.6,
             shadowRadius: 10,

@@ -19,7 +19,7 @@ export function OptionSheet({ visible, title, subtitle, onClose, children }: { v
     // bottom that reads as "the dim layer is wrong" (2026-11-16).
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       <Pressable style={{ flex: 1, backgroundColor: colors.scrim }} onPress={onClose} accessibilityLabel="Close" />
-      <SafeAreaView edges={['bottom']} style={{ backgroundColor: colors.menu, borderTopLeftRadius: radii.lg, borderTopRightRadius: radii.lg, maxHeight: '75%', paddingTop: 8, paddingHorizontal: 8 }}>
+      <SafeAreaView edges={['bottom']} style={{ backgroundColor: colors.menu, borderTopLeftRadius: radii.lg, borderTopRightRadius: radii.lg, maxHeight: '75%', paddingTop: 8, paddingHorizontal: 8, overflow: 'hidden' }}>
         <View style={{ alignSelf: 'center', width: 32, height: 4, borderRadius: 2, marginTop: 4, marginBottom: 12, backgroundColor: colors.textMuted, opacity: 0.4 }} />
         <Text accessibilityRole="header" color={colors.text} fontSize={typeScale.title.fontSize} lineHeight={typeScale.title.lineHeight} fontWeight="500" paddingHorizontal={16} paddingBottom={4}>{title}</Text>
         {subtitle ? <Text color={colors.textMuted} fontSize={typeScale.label.fontSize} lineHeight={typeScale.label.lineHeight} paddingHorizontal={16} paddingBottom={12}>{subtitle}</Text> : <View style={{ height: 8 }} />}
