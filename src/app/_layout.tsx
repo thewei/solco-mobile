@@ -22,6 +22,7 @@ import { ErrorBoundary } from '@/components/error-boundary';
 import { RouteNotice } from '@/components/route-notice';
 import { BackgroundBridge } from '@/features/host/background-bridge';
 import { FeedbackOutboxBridge } from '@/features/feedback/outbox-bridge';
+import { FeedbackPrefetchBridge } from '@/features/feedback/prefetch-bridge';
 import { ShareBridge } from '@/features/share/share-bridge';
 import { resolveScheme } from '@/lib/appearance';
 import { HostV3Provider, useHostV3 } from '@/lib/host-v3-provider';
@@ -81,6 +82,7 @@ const appTree = (scheme: Scheme) => (
                   <AppNavigator scheme={scheme} />
                   <ShareBridge />
                   <FeedbackOutboxBridge />
+                  <FeedbackPrefetchBridge />
                   <RouteNotice />
                 </BottomSheetModalProvider>
               </TamaguiProvider>

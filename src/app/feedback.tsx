@@ -49,9 +49,10 @@ export default function FeedbackScreen() {
       alive = false;
     };
   }, [activeId]);
-  // A saved copy opens the page at once; the Mac's own answer (usually a moment later) replaces the saved capabilities.
-  const offline = !bootstrap.data && !!saved;
-  const served = bootstrap.data ? bootstrap.data.capabilities.feedback === true : offline;
+  // The page opens at once, whatever the network: it does not wait for the bootstrap. A saved copy (kept fresh by
+  // `FeedbackPrefetchBridge`) is what it shows until the Mac's own answer replaces it, and with none it shows its own
+  // "can't reach your Mac" note and keeps reading. Only a Mac that says it has no Feedback ends that.
+  const served = bootstrap.data ? bootstrap.data.capabilities.feedback === true : true;
   const manageable = bootstrap.data ? bootstrap.data.capabilities.feedbackManage === true : (saved?.caps.manage ?? false);
   const pickable = bootstrap.data ? bootstrap.data.capabilities.feedbackContext === true : (saved?.caps.context ?? false);
   // A landing is a link's thread + ask. Only a new link changes the params (moving inside the page never does), so a
@@ -121,7 +122,7 @@ export default function FeedbackScreen() {
   const refused = !!bootstrap.data && !served;
   const keepPage = pageFor === activeId && !refused;
   const pageController = controller ?? (keepPage ? lastController.current : null);
-  const pageUp = !!controller && (!!bootstrap.data || offline) && !refused;
+  const pageUp = !!controller && !refused;
   useEffect(() => {
     if (activeId && pageUp && pageFor !== activeId) setPageFor(activeId);
   }, [activeId, pageUp, pageFor]);
@@ -129,10 +130,7 @@ export default function FeedbackScreen() {
   let body: React.ReactNode;
   if (refused) {
     body = <EmptyState icon={IconInbox} title="No Feedback on this Mac" text="Update Solco on the computer to receive Agent questions here." action="Back" onAction={() => router.back()} />;
-  } else if (!keepPage && !bootstrap.data && bootstrap.isError && saved === null) {
-    // Nothing saved to show and the Mac does not answer: say so, with a way to retry, rather than an endless skeleton.
-    body = <EmptyState icon={IconInbox} title="Can't reach your Mac" text="Feedback needs the Mac. Check that it is on and reachable, then try again." action="Try again" onAction={() => void bootstrap.refetch()} />;
-  } else if (!pageController || (!keepPage && !bootstrap.data && !offline)) {
+  } else if (!pageController) {
     body = <ListSkeleton />;
   } else {
     body = (
