@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { GESTURE, GestureEngine, type GestureEnv, type GestureMode, type GestureSink } from './gestures';
+import { GESTURE, GestureEngine, glideDurationMs, type GestureEnv, type GestureMode, type GestureSink } from './gestures';
 import { IDENTITY_VIEWPORT } from './geometry';
 
 // A 1000×500 view showing 2000×1000 content exactly (no bars): norm = px / (1000, 500).
-function rig(initial: GestureMode = 'direct', zoom = 1) {
+function rig(initial: GestureMode = 'direct', zoom = 1, macFling = false) {
   let mode = initial;
   const log: string[] = [];
   const sink: GestureSink = {
     move: (p) => log.push(`move ${p.x.toFixed(2)},${p.y.toFixed(2)}`),
     button: (b, d, p, c) => log.push(`${b} ${d ? 'down' : 'up'} x${c} ${p.x.toFixed(2)},${p.y.toFixed(2)}`),
-    scroll: (dx, dy, phase, momentum) => log.push(`scroll ${dx},${dy}${phase ? ` ${phase}` : momentum ? ` m:${momentum}` : ''}`),
+    scroll: (dx, dy, phase, momentum, fling) => log.push(`scroll ${dx},${dy}${phase ? ` ${phase}` : momentum ? ` m:${momentum}` : ''}${fling ? ` fling ${Math.round(fling.x)},${Math.round(fling.y)}` : ''}`),
     zoom: (_f, factor, pan) => log.push(`zoom ${factor.toFixed(2)} pan ${pan.x},${pan.y}`),
     cursor: (p) => log.push(`cursor ${p.x.toFixed(2)},${p.y.toFixed(2)}`),
     haptic: (k) => log.push(`haptic ${k}`),
@@ -23,11 +23,121 @@ function rig(initial: GestureMode = 'direct', zoom = 1) {
     viewport: () => ({ ...IDENTITY_VIEWPORT, zoom }),
     mode: () => mode,
     pointsPerPixel: () => 1,
+    macFling: () => macFling,
   };
   const g = new GestureEngine(env, sink);
   return { g, log, setMode: (m: GestureMode) => (mode = m), take: () => log.splice(0) };
 }
 const at = (x: number, y: number) => ({ x, y });
+
+describe('the release speed and the glide the Mac runs', () => {
+  // A drag upwards on the screen: the page moves down, so Mac points are positive.
+  const drag = (g: GestureEngine, from: number, ys: number[], dt = 16) => {
+    g.update([at(500, from)], 0);
+    ys.forEach((y, i) => g.update([at(500, y)], (i + 1) * dt));
+  };
+
+  it('uses the last 100 ms only: a slow start does not drag a fast end down', () => {
+    const { g, take } = rig('direct', 1, true);
+    // 300 ms of slow travel (0.05 px/ms), then 100 ms at 1 px/ms
+    g.update([at(500, 400)], 0);
+    for (let t = 16; t <= 300; t += 16) g.update([at(500, 400 - 0.05 * t)], t);
+    for (let t = 316; t <= 400; t += 12) g.update([at(500, 400 - 0.05 * 300 - (t - 300)), ], t);
+    take();
+    g.update([], 404);
+    const ended = take().find((l) => l.includes('ended'))!;
+    const vy = Number(ended.split('fling ')[1]!.split(',')[1]);
+    expect(vy).toBeGreaterThan(900);
+    expect(vy).toBeLessThan(1100); // ≈ 1 pt/ms = 1000 pt/s
+  });
+
+  it('a finger that rested before lifting does not fling, and neither does a slow drag', () => {
+    const a = rig('direct', 1, true);
+    drag(a.g, 400, [380, 340, 300]);
+    a.take();
+    a.g.update([], 300); // 252 ms after the last move
+    expect(a.take()).toEqual(['scroll 0,0 ended']);
+    const b = rig('direct', 1, true);
+    drag(b.g, 400, [395, 390, 385, 380, 375, 370], 100); // 0.05 px/ms
+    b.take();
+    b.g.update([], 620);
+    expect(b.take()).toEqual(['scroll 0,0 ended']);
+  });
+
+  it('reaches back for a long enough span when the last samples are bunched together', () => {
+    const { g, take } = rig('direct', 1, true);
+    g.update([at(500, 400)], 0);
+    g.update([at(500, 380)], 20); // starts the scroll, no jump
+    g.update([at(500, 340)], 60);
+    g.update([at(500, 330)], 98); // the last two arrive nearly together (10 px in 2 ms)
+    g.update([at(500, 320)], 100);
+    take();
+    g.update([], 104);
+    const ended = take().find((l) => l.includes('ended'))!;
+    const vy = Number(ended.split('fling ')[1]!.split(',')[1]);
+    // 20 px over the 40 ms span reaching back from t=100 (sample at 60): 0.5 pt/ms, not 10 px / 2 ms
+    expect(vy).toBeGreaterThan(450);
+    expect(vy).toBeLessThan(1100);
+  });
+
+  it('hands the Mac the speed and glides nothing itself', () => {
+    const { g, take } = rig('direct', 1, true);
+    drag(g, 400, [380, 340, 300, 260, 220]);
+    take();
+    g.update([], 90);
+    const closing = take();
+    expect(closing).toEqual(['scroll 0,0 ended fling 0,2500']); // 40 px / 16 ms
+    expect(g.momentum).toBe(false);
+  });
+
+  it('caps a very hard flick at 4000 points per second', () => {
+    const { g, take } = rig('direct', 1, true);
+    drag(g, 480, [450, 350, 250, 150, 50]); // 100 px / 16 ms
+    take();
+    g.update([], 90);
+    expect(take()).toEqual(['scroll 0,0 ended fling 0,4000']);
+  });
+
+  it('a finger on the gliding page stops it, and lifting again is not a click', () => {
+    const { g, take } = rig('direct', 1, true);
+    drag(g, 400, [380, 340, 300, 260, 220]);
+    g.update([], 90);
+    take();
+    g.update([at(500, 250)], 400); // inside the glide
+    expect(take()).toEqual(['scroll 0,0 m:end']);
+    g.update([], 450);
+    expect(take()).toEqual([]); // no move, no button
+    // the next tap is a tap again
+    g.update([at(500, 250)], 2000);
+    g.update([], 2050);
+    expect(take().some((l) => l.includes('down'))).toBe(true);
+  });
+
+  it('a finger after the glide is over sends no stop', () => {
+    const { g, take } = rig('direct', 1, true);
+    drag(g, 400, [380, 340, 300, 260, 220]);
+    g.update([], 90);
+    take();
+    g.update([at(500, 250)], 90 + glideDurationMs(2.5) + 1000);
+    expect(take()).toEqual([]);
+  });
+
+  it('the glide lasts the frames it takes 0.95 per frame to fall under the stop speed', () => {
+    // 4 pt/ms = 4000 pt/s: 4000·0.95ⁿ < 40 at n = 90 frames → 1.5 s
+    expect(glideDurationMs(4)).toBeGreaterThan(1480);
+    expect(glideDurationMs(4)).toBeLessThan(1520);
+    expect(glideDurationMs(0.04)).toBe(0);
+  });
+
+  it('an older Mac still gets the glide from this side, with the same release speed', () => {
+    const { g, take } = rig('direct', 1, false);
+    drag(g, 400, [380, 340, 300, 260, 220]);
+    take();
+    g.update([], 90);
+    expect(take()).toEqual(['scroll 0,0 ended']);
+    expect(g.momentum).toBe(true);
+  });
+});
 
 describe('trackpad mode, zoomed in', () => {
   it('the picture follows the cursor when it nears the view edge, with a hard clamp', () => {
@@ -157,7 +267,7 @@ describe('direct mode', () => {
     }
     for (const l of take()) total += l.startsWith('scroll') ? Number.parseFloat(l.split(',')[1] ?? '0') : 0;
     expect(total).toBeGreaterThan(100);
-    expect(total).toBeLessThan(900); // a flick glides a short way, not across the page
+    expect(total).toBeLessThan(1400); // a hard flick (capped at 4 pt/ms) glides 4000·0.95/(1−0.95)/60 ≈ 1270 points, as Snug's does
     expect(g.momentum).toBe(false);
     expect(steps).toBeLessThan(2000);
 

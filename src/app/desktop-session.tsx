@@ -85,7 +85,7 @@ export default function DesktopSessionScreen() {
         />
       );
     }
-    return <RemoteLive session={session} snap={snap} onEnd={end} windowsOk={windowsOk} mediaOk={info.data?.capabilities?.clipboardMedia === true} onChooseApp={() => setChoosing(true)} />;
+    return <RemoteLive session={session} snap={snap} onEnd={end} windowsOk={windowsOk} mediaOk={info.data?.capabilities?.clipboardMedia === true} flingOk={info.data?.capabilities?.scrollFling === true} onChooseApp={() => setChoosing(true)} />;
   }
 
   const state = info.data?.state;

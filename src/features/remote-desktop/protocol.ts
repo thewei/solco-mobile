@@ -39,12 +39,30 @@ export function createSender(emit: (out: Outgoing) => void, displayId?: () => st
       // Buttons are reliable (a lost "up" would leave the Mac dragging) and carry their own position.
       control(withDisplay({ type: 'pointer.button' as const, seq: next(), x: clamp01(p.x), y: clamp01(p.y), button, down, clickCount: Math.min(3, Math.max(1, clickCount)) }));
     },
-    /** A scroll with the fingers' (or the glide's) phase: the Mac posts one trackpad-style continuous wheel gesture. */
-    pointerScroll(dx: number, dy: number, phase?: 'began' | 'changed' | 'ended', momentum?: 'begin' | 'continue' | 'end') {
+    /**
+     * A scroll with the fingers' (or the glide's) phase: the Mac posts one trackpad-style continuous wheel gesture.
+     * `fling` (Mac points per second) rides on the `ended` of a flick and the Mac runs the glide itself.
+     * `ordered` (a Mac that applies the phone's sequence numbers to scroll, `Info.capabilities.scrollFling`): the
+     * moments that must not be lost — a gesture's `began` and `ended`, the glide's stop — go on the reliable channel,
+     * and a `changed` that arrives behind them is dropped on the Mac by its `seq`.
+     */
+    pointerScroll(dx: number, dy: number, phase?: 'began' | 'changed' | 'ended', momentum?: 'begin' | 'continue' | 'end', fling?: { x: number; y: number }, ordered = false) {
       const cap = (v: number) => Math.round(Math.max(-RD_LIMITS.maxScrollDelta, Math.min(RD_LIMITS.maxScrollDelta, Number.isFinite(v) ? v : 0)));
       const [cx, cy] = [cap(dx), cap(dy)];
       if (cx === 0 && cy === 0 && !phase && !momentum) return;
-      emit({ channel: 'pointer', message: { type: 'pointer.scroll', seq: next(), dx: cx, dy: cy, ...(phase ? { phase } : null), ...(momentum ? { momentum } : null) } });
+      const speed = (v: number) => Math.round(Math.max(-RD_LIMITS.maxFlingSpeed, Math.min(RD_LIMITS.maxFlingSpeed, Number.isFinite(v) ? v : 0)));
+      const [vx, vy] = fling && phase === 'ended' ? [speed(fling.x), speed(fling.y)] : [0, 0];
+      const message: RdPhoneMessage = {
+        type: 'pointer.scroll',
+        seq: next(),
+        dx: cx,
+        dy: cy,
+        ...(phase ? { phase } : null),
+        ...(momentum ? { momentum } : null),
+        ...(vx !== 0 || vy !== 0 ? { vx, vy } : null),
+      };
+      const mustArrive = ordered && (phase === 'began' || phase === 'ended' || momentum === 'end');
+      emit({ channel: mustArrive ? 'control' : 'pointer', message });
     },
     key(code: string, down: boolean) {
       control({ type: 'key', code, down });

@@ -34,8 +34,9 @@ export interface GestureSink {
   button(button: RdButton, down: boolean, p: Pt, clickCount: number): void;
   /** Mac points; positive dy scrolls the Mac's view down. `phase` is the finger phase, `momentum` the glide after they
    *  lifted: the Mac posts a trackpad-style continuous wheel event from these, so an app treats the stream as one
-   *  gesture (rubber band, its own physics) instead of a row of separate wheel ticks. */
-  scroll(dx: number, dy: number, phase?: ScrollPhase, momentum?: MomentumPhase): void;
+   *  gesture (rubber band, its own physics) instead of a row of separate wheel ticks. `fling` rides on the `ended` of a
+   *  flick: the speed the fingers lifted at (Mac points per second), from which the Mac runs the glide itself. */
+  scroll(dx: number, dy: number, phase?: ScrollPhase, momentum?: MomentumPhase, fling?: Pt): void;
   /** `live` = fingers are driving it (limits resist and spring back); false = a hard clamp (cursor-follow). */
   zoom(focal: Pt, factor: number, pan: Pt, live?: boolean): void;
   /** Double two-finger tap: zoom in at the focal point, or back to 1× when already zoomed. */
@@ -54,6 +55,8 @@ export interface GestureEnv {
   mode(): GestureMode;
   /** Mac points one screen pixel of content stands for (scroll distance scale). */
   pointsPerPixel(): number;
+  /** The Mac runs the glide after a flick (`Info.capabilities.scrollFling`); otherwise this engine glides by itself. */
+  macFling?(): boolean;
 }
 
 export const GESTURE = {
@@ -77,14 +80,31 @@ export const GESTURE = {
   trackpadGain: 1.6,
   /** The page follows the finger one for one (2026-11-13: 1.15 felt too fast). */
   scrollGain: 1,
-  /** A flick glides on when the finger was still moving this recently and at least this fast (Mac points per ms). */
-  momentumLiftMs: 80,
-  momentumMinSpeed: 0.3,
-  momentumMaxSpeed: 3,
-  /** Glide speed left per ms (exponential: about 0.92 per frame, so a flick glides about 0.2 s of its speed) and the speed below which it stops. */
-  momentumDecay: 0.995,
-  momentumStop: 0.03,
+  /**
+   * The release speed is the average over the last `flingWindowMs` before the lift (a finger that rested has fewer than
+   * two samples in it and does not fling); a window shorter than `flingMinSpanMs` reaches back for more; the speed is
+   * capped. Snug's numbers (TouchTranslator.swift), in Mac points per ms.
+   */
+  flingWindowMs: 100,
+  flingMinSpanMs: 40,
+  momentumMaxSpeed: 4,
+  /** A flick glides on when it was at least this fast, every 1/60 s frame keeps 0.95 of the speed, and it stops under `momentumStop`. */
+  momentumMinSpeed: 0.2,
+  momentumDecayPerFrame: 0.95,
+  momentumStop: 0.04,
 } as const;
+
+/** The same decay per millisecond, for the glide an older Mac leaves to the phone. */
+const DECAY_PER_MS = Math.pow(GESTURE.momentumDecayPerFrame, 60 / 1000);
+
+/** How long a Mac-run glide of this release speed (Mac points per ms) lasts: the frames until it slows under the stop speed. */
+export function glideDurationMs(speed: number): number {
+  if (speed <= GESTURE.momentumStop) return 0;
+  return (Math.log(GESTURE.momentumStop / speed) / Math.log(GESTURE.momentumDecayPerFrame)) * (1000 / 60);
+}
+
+/** How long after the glide's computed end a finger still counts as landing on a gliding page (the link's latency). */
+const COAST_MARGIN_MS = 150;
 
 type Phase = 'idle' | 'one' | 'two' | 'cooldown';
 type OneMode = 'pending' | 'armed' | 'scroll' | 'drag' | 'hold' | 'right' | 'cursor' | 'ignore' | 'panview';
@@ -109,7 +129,11 @@ export class GestureEngine {
   private fling: Pt | null = null;
   private pendingRight: { t: number; p: Pt | null; c: Pt } | null = null; // a two-finger tap waiting out the double-tap window
   private three: { c0: Pt; cLast: Pt } | null = null;
-  private sv: Pt = { x: 0, y: 0 }; // Mac points/ms, smoothed, of a finger scroll
+  private samples: { t: number; x: number; y: number }[] = []; // where the scrolled content stood (Mac points) when, for the release speed
+  private posX = 0;
+  private posY = 0;
+  private coastUntil = 0; // a Mac-run glide is going until about this time
+  private coastStopped = false; // this press stopped a glide: lifting it again is not a tap
   private scrolling = false; // a scroll gesture is under way: its `began` went out, its `ended` has not
   private mv: Pt | null = null; // the glide after a flick lifted
   private mvT = 0;
@@ -123,7 +147,6 @@ export class GestureEngine {
   private dLast = 0;
   private twoT = 0;
   private twoLastT = 0;
-  private lastScrollT = 0; // when the last scroll event was fed (one or two fingers)
   private remX = 0;
   private remY = 0;
 
@@ -162,7 +185,7 @@ export class GestureEngine {
     this.remY += v.y * dt;
     this.emitGlide(this.gliding ? 'continue' : 'begin');
     this.gliding = true;
-    const f = Math.pow(GESTURE.momentumDecay, dt);
+    const f = Math.pow(DECAY_PER_MS, dt);
     this.mv = { x: v.x * f, y: v.y * f };
     if (Math.hypot(this.mv.x, this.mv.y) < GESTURE.momentumStop) {
       this.mv = null;
@@ -189,6 +212,15 @@ export class GestureEngine {
     if (touches.length > 0 && this.mv) {
       this.mv = null; // a finger on a gliding page stops it, and the Mac hears the glide end
       this.endGlide();
+      this.coastStopped = true;
+    }
+    if (touches.length > 0 && this.coastUntil > 0) {
+      const gliding = now < this.coastUntil;
+      this.coastUntil = 0;
+      if (gliding) {
+        this.sink.scroll(0, 0, undefined, 'end'); // the Mac's glide ends at the touch, not at a lost frame's pace
+        this.coastStopped = true;
+      }
     }
     if (this.three && touches.length < 3) this.finishThree();
     if (touches.length >= 3) {
@@ -246,6 +278,7 @@ export class GestureEngine {
     this.pendingRight = null;
     this.three = null;
     this.mv = null;
+    this.coastUntil = 0;
     this.releaseHeld();
     this.phase = 'idle';
     this.oneMode = 'pending';
@@ -271,7 +304,7 @@ export class GestureEngine {
     this.lastT = now;
     this.panV = { x: 0, y: 0 };
     this.fling = null;
-    this.sv = { x: 0, y: 0 };
+    this.resetSamples();
     this.remX = 0;
     this.remY = 0;
     if (this.env.mode() === 'direct' && !toNormalized(p, this.env.view(), this.env.content(), this.env.viewport())) this.oneMode = 'ignore';
@@ -379,6 +412,7 @@ export class GestureEngine {
       return;
     }
     if (this.oneMode !== 'pending') return;
+    if (this.coastStopped) return; // the press only stopped a gliding page: it is not a click on what lies under it
     if (now - this.startT > GESTURE.tapMs) return; // a held-still touch that was not a long press: nothing
     const { view, content, viewport } = this.envs();
     const p = direct ? toNormalized(this.start, view, content, viewport) : this.cursorPos;
@@ -401,7 +435,7 @@ export class GestureEngine {
     this.d0 = this.dLast = dist(a, b);
     this.twoT = now;
     this.twoLastT = now;
-    this.sv = { x: 0, y: 0 };
+    this.resetSamples();
     this.remX = 0;
     this.remY = 0;
     this.lastTap = null;
@@ -442,11 +476,11 @@ export class GestureEngine {
     this.sink.scroll(0, 0, 'began');
   }
 
-  /** The fingers stopped: `ended`, once. A glide that follows is its own momentum phase (as on a trackpad). */
-  private endScroll() {
+  /** The fingers stopped: `ended`, once (with the release speed when the Mac runs the glide). A glide that follows is its own momentum phase (as on a trackpad). */
+  private endScroll(fling?: Pt) {
     if (!this.scrolling) return;
     this.scrolling = false;
-    this.sink.scroll(0, 0, 'ended');
+    this.sink.scroll(0, 0, 'ended', undefined, fling);
   }
 
   /** The glide is over: the last momentum event. */
@@ -464,10 +498,34 @@ export class GestureEngine {
     const my = -dy * k;
     this.remX += mx;
     this.remY += my;
-    const sm = 0.5; // smooth the speed over the last few events
-    this.sv = { x: this.sv.x * (1 - sm) + (mx / dt) * sm, y: this.sv.y * (1 - sm) + (my / dt) * sm };
-    this.lastScrollT = now;
+    this.posX += mx;
+    this.posY += my;
+    this.samples.push({ t: now, x: this.posX, y: this.posY });
+    if (this.samples.length > 64) this.samples.shift();
     this.emitScroll();
+  }
+
+  private resetSamples() {
+    this.samples = [];
+    this.posX = 0;
+    this.posY = 0;
+  }
+
+  /** The speed (Mac points per ms) the content was moving at as the fingers lifted at `now`; 0 for fingers that rested. */
+  private releaseVelocity(now: number): Pt {
+    const recent = this.samples.filter((s) => now - s.t <= GESTURE.flingWindowMs);
+    const b = recent.at(-1);
+    let a = recent[0];
+    if (!a || !b || b.t <= a.t) return { x: 0, y: 0 };
+    if (b.t - a.t < GESTURE.flingMinSpanMs) {
+      // too short a span to trust: reach back for the newest sample that is old enough, else the first one
+      a = [...this.samples].reverse().find((s) => b.t - s.t >= GESTURE.flingMinSpanMs) ?? this.samples[0]!;
+    }
+    const span = b.t - a.t;
+    if (span <= 0) return { x: 0, y: 0 };
+    const v = { x: (b.x - a.x) / span, y: (b.y - a.y) / span };
+    const speed = Math.hypot(v.x, v.y);
+    return speed > GESTURE.momentumMaxSpeed ? { x: (v.x / speed) * GESTURE.momentumMaxSpeed, y: (v.y / speed) * GESTURE.momentumMaxSpeed } : v;
   }
 
   private emitScroll() {
@@ -482,13 +540,20 @@ export class GestureEngine {
 
   /** A scroll finger lifted: a flick that was still moving glides on, one that rested does not. */
   private startGlide(now: number) {
-    const speed = Math.hypot(this.sv.x, this.sv.y);
-    const flick = !(now - this.lastScrollT > GESTURE.momentumLiftMs || speed < GESTURE.momentumMinSpeed);
-    this.endScroll(); // the finger gesture closes first; the glide is what the Mac hears next
+    const v = this.releaseVelocity(now);
+    const speed = Math.hypot(v.x, v.y);
+    const flick = speed > GESTURE.momentumMinSpeed;
     this.gliding = false;
+    if (flick && this.env.macFling?.()) {
+      // The Mac runs the glide from here: one reliable message with the release speed (points per second) instead of
+      // frames timed on this side and lost at random on the way.
+      this.endScroll({ x: v.x * 1000, y: v.y * 1000 });
+      this.coastUntil = now + glideDurationMs(speed) + COAST_MARGIN_MS;
+      return;
+    }
+    this.endScroll(); // the finger gesture closes first; the glide is what the Mac hears next
     if (!flick) return;
-    const cap = Math.min(1, GESTURE.momentumMaxSpeed / speed);
-    this.mv = { x: this.sv.x * cap, y: this.sv.y * cap };
+    this.mv = v;
     this.mvT = now;
   }
 
@@ -542,6 +607,7 @@ export class GestureEngine {
     else if (this.phase === 'two') this.finishTwo(now);
     this.phase = 'idle';
     this.oneMode = 'pending';
+    this.coastStopped = false;
   }
 
   private releaseHeld() {

@@ -1883,7 +1883,7 @@ export const rdInfoSchema = z.object({
   requireApproval: z.boolean(),
   tiers: z.array(rdTierSchema),
   /** Optional features of this Mac; absent on a Mac that predates them. */
-  capabilities: z.object({ windows: z.boolean().optional(), stage: z.boolean().optional(), clipboardMedia: z.boolean().optional() }).optional(),
+  capabilities: z.object({ windows: z.boolean().optional(), stage: z.boolean().optional(), clipboardMedia: z.boolean().optional(), scrollFling: z.boolean().optional() }).optional(),
 });
 export type RdInfo = z.infer<typeof rdInfoSchema>;
 
@@ -2075,7 +2075,7 @@ export const rdPhoneMessageSchema = z.discriminatedUnion('type', [
     clickCount: z.number().int().min(1).max(3).optional(),
     displayId: z.string().optional(),
   }),
-  z.object({ type: z.literal('pointer.scroll'), seq: z.number().int(), dx: z.number(), dy: z.number(), phase: z.enum(['began', 'changed', 'ended']).optional(), momentum: z.enum(['begin', 'continue', 'end']).optional() }),
+  z.object({ type: z.literal('pointer.scroll'), seq: z.number().int(), dx: z.number(), dy: z.number(), phase: z.enum(['began', 'changed', 'ended']).optional(), momentum: z.enum(['begin', 'continue', 'end']).optional(), vx: z.number().optional(), vy: z.number().optional() }),
   z.object({ type: z.literal('key'), code: z.string().min(1), down: z.boolean() }),
   z.object({ type: z.literal('text.insert'), text: z.string().min(1) }),
   z.object({ type: z.literal('clipboard.set'), text: z.string() }),
@@ -2116,4 +2116,4 @@ export const rdPhoneMessageSchema = z.discriminatedUnion('type', [
 export type RdPhoneMessage = z.infer<typeof rdPhoneMessageSchema>;
 
 /** Limits the Mac enforces on one message; the client stays under them. */
-export const RD_LIMITS = { maxMessageBytes: 64 * 1024, maxTextInsertRunes: 4096, maxClipboardBytes: 256 * 1024, maxScrollDelta: 4000, maxThumbWidth: 480, maxBundleIdLength: 256 } as const;
+export const RD_LIMITS = { maxMessageBytes: 64 * 1024, maxTextInsertRunes: 4096, maxClipboardBytes: 256 * 1024, maxScrollDelta: 4000, maxFlingSpeed: 4000, maxThumbWidth: 480, maxBundleIdLength: 256 } as const;

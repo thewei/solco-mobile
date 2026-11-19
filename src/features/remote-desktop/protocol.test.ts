@@ -71,6 +71,32 @@ describe('sender', () => {
     expect(out[0]!.message).toMatchObject({ dy: 4000 });
   });
 
+  it('a flick ends the gesture with its release speed, and only the end carries it', () => {
+    const { out, send } = rig();
+    send.pointerScroll(0, 0, 'ended', undefined, { x: 0.4, y: -1350.5 }, true);
+    send.pointerScroll(0, 5, 'changed', undefined, { x: 99, y: 99 });
+    send.pointerScroll(0, 0, 'ended', undefined, { x: 99999, y: -99999 });
+    expect(out[0]!.message).toMatchObject({ type: 'pointer.scroll', phase: 'ended', vx: 0, vy: -1350 });
+    expect(out[0]!.message).not.toHaveProperty('momentum');
+    expect(out[1]!.message).not.toHaveProperty('vy');
+    expect(out[2]!.message).toMatchObject({ vx: 4000, vy: -4000 });
+    for (const o of out) expect(rdPhoneMessageSchema.safeParse(o.message).success).toBe(true);
+  });
+
+  it('with an ordering Mac the start, the end and the stop of a scroll are reliable, the rest is not', () => {
+    const { out, send } = rig();
+    send.pointerScroll(0, 0, 'began', undefined, undefined, true);
+    send.pointerScroll(0, 9, 'changed', undefined, undefined, true);
+    send.pointerScroll(0, 0, 'ended', undefined, { x: 0, y: 900 }, true);
+    send.pointerScroll(0, 0, undefined, 'end', undefined, true);
+    expect(out.map((o) => o.channel)).toEqual(['control', 'pointer', 'control', 'control']);
+    // an older Mac has no sequence rule for scroll: all of it stays on the one channel, in order
+    const old = rig();
+    old.send.pointerScroll(0, 0, 'began');
+    old.send.pointerScroll(0, 0, 'ended', undefined, { x: 0, y: 900 });
+    expect(old.out.map((o) => o.channel)).toEqual(['pointer', 'pointer']);
+  });
+
   it('cuts text on a code point, never inside a surrogate pair', () => {
     expect(truncateRunes('a🙂b', 2)).toBe('a🙂');
     const { out, send } = rig();

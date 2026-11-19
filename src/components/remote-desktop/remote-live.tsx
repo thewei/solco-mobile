@@ -171,7 +171,7 @@ const RECONNECT_REASON: Record<string, string> = {
   helper_failed: 'the Mac is restarting capture',
 };
 
-export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = false, onChooseApp }: { session: RdSession; snap: RdSnapshot; onEnd: () => void; /** The Mac offers window mode (`Info.capabilities.windows`). */ windowsOk?: boolean; /** The Mac moves clipboard images and files (`Info.capabilities.clipboardMedia`). */ mediaOk?: boolean; /** Open the Apps page over this session. */ onChooseApp?: () => void }) {
+export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = false, flingOk = false, onChooseApp }: { session: RdSession; snap: RdSnapshot; onEnd: () => void; /** The Mac offers window mode (`Info.capabilities.windows`). */ windowsOk?: boolean; /** The Mac moves clipboard images and files (`Info.capabilities.clipboardMedia`). */ mediaOk?: boolean; /** The Mac runs the glide after a flick (`Info.capabilities.scrollFling`). */ flingOk?: boolean; /** Open the Apps page over this session. */ onChooseApp?: () => void }) {
   const insets = useSafeAreaInsets();
   const [viewport, setViewport] = useState<Viewport>(IDENTITY_VIEWPORT);
   // A window the app would not narrow to the phone shows short (whole width, bars above and below); the user can switch to reading mode: the full height, panned along the width. Never automatic.
@@ -368,6 +368,7 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = 
         viewport={viewport}
         onViewport={setViewport}
         fill={fillMode}
+        flingOk={flingOk}
         onShort={setShort}
         onTouchBegan={() => {
           setBars(false);
@@ -609,7 +610,7 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = 
               // scaled down to fit the phone. Naming it here stops "I pressed + and nothing happened" (2026-11-16).
               snap.state?.clamped
                 ? `${win?.app ?? 'This app'} lays out at ${Math.round(snap.state.clamped.minW)} pt (its own minimum) and is shown at ${Math.round(snap.state.clamped.scale * 100)}%, so its text is already as large as the picture allows. With the isolated Stage on, the width is the app's own and this makes a real difference.`
-                : "The app's own zoom, for this window only. It goes back when the window is given back; the phone never shrinks it below the size you chose on the Mac."
+                : "The app's own zoom. Your Mac remembers the size for each app and starts its next window there; the window goes back to the app's own size when it is given back, and the phone never shrinks it below that."
             }>
             <XStack alignItems="center" gap="$2" paddingHorizontal="$3.5" paddingVertical="$2.5">
               <YStack flex={1} gap={2}>

@@ -48,6 +48,7 @@ export function RemoteSurface({
   onTouchBegan,
   onBackdropTap,
   onSwipe3,
+  flingOk = false,
 }: {
   session: RdSession;
   snap: RdSnapshot;
@@ -64,6 +65,8 @@ export function RemoteSurface({
   onBackdropTap: () => void;
   /** Three fingers swiped — the screen sends the matching macOS shortcut. */
   onSwipe3: (dir: Swipe3) => void;
+  /** The Mac runs the glide after a flick and keeps scroll in order (`Info.capabilities.scrollFling`). */
+  flingOk?: boolean;
 }) {
   const [view, setView] = useState<Size>({ w: 0, h: 0 });
   // The viewport the touch handler works on; the `viewport` prop is only its (throttled) echo.
@@ -103,8 +106,8 @@ export function RemoteSurface({
   swipe.current = onSwipe3;
 
   // The engine reads the latest values through a ref, so it is built once per session.
-  const live = useRef({ view, content, gestureMode, control: snap.mode === 'full', macWidth: display?.width ?? 1440 });
-  live.current = { view, content, gestureMode, control: snap.mode === 'full', macWidth: display?.width ?? 1440 };
+  const live = useRef({ view, content, gestureMode, control: snap.mode === 'full', macWidth: display?.width ?? 1440, flingOk });
+  live.current = { view, content, gestureMode, control: snap.mode === 'full', macWidth: display?.width ?? 1440, flingOk };
   const report = useRef(onViewport);
   report.current = onViewport;
   const echo = useRef(viewport);
@@ -170,6 +173,7 @@ export function RemoteSurface({
           content: () => live.current.content,
           viewport: () => vp.current,
           mode: () => live.current.gestureMode,
+          macFling: () => live.current.flingOk,
           pointsPerPixel: () => {
             const { view: v, content: c, macWidth } = live.current;
             return macWidth / ((containRect(v, c).w || 1) * vp.current.zoom);
@@ -178,7 +182,7 @@ export function RemoteSurface({
         {
           move: (p) => live.current.control && session.send.pointerMove(p),
           button: (b, down, p, count) => live.current.control && session.send.pointerButton(p, b, down, count),
-          scroll: (dx, dy, phase, momentum) => live.current.control && session.send.pointerScroll(dx, dy, phase, momentum),
+          scroll: (dx, dy, phase, momentum, fling) => live.current.control && session.send.pointerScroll(dx, dy, phase, momentum, fling, live.current.flingOk),
           zoom: (focal, factor, pan, liveFingers = true) => applyViewport(zoomAt(vp.current, live.current.view, focal, factor, pan, liveFingers, live.current.content)),
           zoomToggle: (focal) => toggleZoom(focal),
           swipe3: (dir) => swipe.current(dir),

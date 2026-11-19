@@ -370,7 +370,7 @@ describe('v3 golden files', () => {
     expect(exact(rdInfoSchema, await load('remote-desktop-info.json'))).toMatchObject({ protocol: RD_PROTOCOL, state: 'ready', requireApproval: true });
     expect(exact(rdOfferSchema, await load('remote-desktop-offer.json'))).toMatchObject({ protocol: RD_PROTOCOL, mode: 'full', tier: 'standard' });
     expect(exact(rdOfferSchema, await load('remote-desktop-offer-idle.json'))).toMatchObject({ mode: 'view', idle: true });
-    expect(exact(rdInfoSchema, await load('remote-desktop-info.json')).capabilities).toEqual({ windows: true, stage: true, clipboardMedia: true });
+    expect(exact(rdInfoSchema, await load('remote-desktop-info.json')).capabilities).toEqual({ windows: true, stage: true, clipboardMedia: true, scrollFling: true });
     const answer = exact(rdAnswerSchema, await load('remote-desktop-answer.json'));
     expect(answer.state).toMatchObject({ mode: 'full', width: 1728, height: 1080, fps: 30 });
     expect(answer.state.displays[0]).toMatchObject({ isMain: true, scale: 2 });
@@ -397,7 +397,7 @@ describe('v3 golden files', () => {
       exact(rdMacMessageSchema, await load(`remote-desktop-ctl-${name}.json`));
     }
     for (const name of [
-      'pointer-move', 'pointer-button', 'pointer-scroll', 'key', 'text-insert', 'clipboard-set', 'clipboard-get',
+      'pointer-move', 'pointer-button', 'pointer-scroll', 'pointer-scroll-fling', 'key', 'text-insert', 'clipboard-set', 'clipboard-get',
       'display-select', 'quality-set', 'quality-set-60', 'cursor-set', 'privacy-set', 'unlock-request', 'keyframe', 'ping', 'session-end', 'release-all', 'stats-request',
       'windows-list', 'apps-list', 'app-icon-get', 'window-thumb-get', 'target-select-window', 'target-select-display', 'target-activate', 'app-open', 'app-new-window', 'app-quit', 'app-quit-force', 'window-close', 'window-zoom-in', 'window-zoom-reset', 'window-fit', 'window-fit-stage', 'window-fit-off', 'window-menu-get', 'window-menu-invoke',
       'transfer-send-image', 'transfer-send-file', 'transfer-pull', 'transfer-ready', 'transfer-end', 'transfer-ack', 'transfer-done', 'transfer-cancel',
