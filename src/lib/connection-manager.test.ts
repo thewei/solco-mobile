@@ -9,6 +9,8 @@ import {
   FALLBACK_DIRECT_WAIT_MS,
   FLAP_COOLDOWN_MS,
   FLAP_STABLE_MS,
+  LAUNCH_DIRECT_PROBE_TIMEOUT_MS,
+  LAUNCH_LAN_PROBE_TIMEOUT_MS,
   MIN_GAP_MS,
   NETWORK_DEBOUNCE_MS,
   PROBE_TIMEOUT_MS,
@@ -660,5 +662,144 @@ describe('multi-direct and anti-flapping', () => {
     await vi.advanceTimersByTimeAsync(FLAP_STABLE_MS);
     manager.signal({ t: 'alive' });
     manager.dispose();
+  });
+});
+
+describe('the launch race (the app opens on a Mac)', () => {
+  const LAN: DirectAddress = { host: '192.168.1.5', port: 7788 };
+  const TS: DirectAddress = { host: '100.101.102.103', port: 7788 };
+
+  function launchSetup(init: { route: RouteKind; lan?: Behaviour; ts?: Behaviour; relay?: Behaviour; addresses?: DirectAddress[] }) {
+    const state = { route: init.route };
+    const started = Date.now();
+    const direct: { who: 'lan' | 'ts'; at: number; timeoutMs: number }[] = [];
+    const applied: { decision: Decision; reason: Reason; from: RouteKind; took: number }[] = [];
+    const refreshed: true[] = [];
+    let relayProbes = 0;
+    const manager = createConnectionManager({
+      ...clock,
+      view: () => ({ id: 'mac', route: state.route, direct: init.addresses ?? [LAN, TS], hasRelay: true, hasTailcat: false }),
+      probeDirect: (address, timeoutMs) => {
+        const who = address.host === LAN.host ? 'lan' : 'ts';
+        direct.push({ who, at: Date.now() - started, timeoutMs });
+        return answer(who === 'lan' ? (init.lan ?? 40) : (init.ts ?? 'fail'), timeoutMs);
+      },
+      probeRelay: (timeoutMs) => {
+        relayProbes += 1;
+        return answer(init.relay ?? 150, timeoutMs);
+      },
+      probeTailcat: () => answer('fail'),
+      apply: async (_id, decision, context) => {
+        applied.push({ decision, ...context });
+        const changed = decision.route !== state.route;
+        state.route = decision.route;
+        return changed;
+      },
+      refresh: () => refreshed.push(true),
+    });
+    return { manager, state, direct, applied, refreshed, relayProbes: () => relayProbes };
+  }
+
+  it('moves a Mac stored on the relay onto the LAN at once, not after the 3 s upgrade look', async () => {
+    const t = launchSetup({ route: 'relay', lan: 40 });
+    const settled = t.manager.launch();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.direct).toHaveLength(2); // LAN and Tailscale are asked in the same instant
+    await vi.advanceTimersByTimeAsync(300);
+    await settled;
+    expect(t.applied).toHaveLength(1);
+    expect(t.applied[0]).toMatchObject({ decision: { route: 'direct', address: LAN }, reason: 'launch', from: 'relay' });
+    expect(t.applied[0]!.took).toBeLessThan(UPGRADE_FIRST_MS);
+    expect(t.refreshed).toEqual([]); // nothing to rebuild: the first read has not run on the old route yet
+    t.manager.dispose();
+  });
+
+  it('asks LAN and Tailscale together, so a Tailscale path that wakes slowly still wins when the LAN is not there', async () => {
+    const t = launchSetup({ route: 'relay', lan: 'hang', ts: 500 });
+    const settled = t.manager.launch();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.direct.map((p) => p.at)).toEqual([0, 0]);
+    await vi.advanceTimersByTimeAsync(1_200);
+    await settled;
+    expect(t.applied[0]).toMatchObject({ decision: { route: 'direct', address: TS }, reason: 'launch' });
+    t.manager.dispose();
+  });
+
+  it('gives each direct probe its launch budget: short for the LAN, longer for a cold Tailscale path', async () => {
+    const t = launchSetup({ route: 'relay', lan: 'hang', ts: 'hang' });
+    const settled = t.manager.launch();
+    await vi.advanceTimersByTimeAsync(LAUNCH_DIRECT_PROBE_TIMEOUT_MS + 50);
+    await settled;
+    expect(t.direct.find((p) => p.who === 'lan')!.timeoutMs).toBe(LAUNCH_LAN_PROBE_TIMEOUT_MS);
+    expect(t.direct.find((p) => p.who === 'ts')!.timeoutMs).toBe(LAUNCH_DIRECT_PROBE_TIMEOUT_MS);
+    t.manager.dispose();
+  });
+
+  it('probes nothing but the direct addresses while a fallback serves', async () => {
+    const t = launchSetup({ route: 'relay', lan: 40 });
+    const settled = t.manager.launch();
+    await vi.advanceTimersByTimeAsync(400);
+    await settled;
+    expect(t.relayProbes()).toBe(0);
+    t.manager.dispose();
+  });
+
+  it('keeps the fallback quietly when nothing direct answers, and looks again after the first upgrade step', async () => {
+    const t = launchSetup({ route: 'relay', lan: 'hang', ts: 'hang' });
+    t.manager.reset();
+    const settled = t.manager.launch();
+    await vi.advanceTimersByTimeAsync(LAUNCH_DIRECT_PROBE_TIMEOUT_MS + 50);
+    await settled;
+    expect(t.applied).toEqual([]); // not a failure: no retry ladder, no route change
+    const asked = t.direct.length;
+    await vi.advanceTimersByTimeAsync(UPGRADE_FIRST_MS - 500); // a failure would have raced again on the 1 s retry ladder
+    expect(t.direct.length).toBe(asked);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(t.direct.length).toBeGreaterThan(asked); // the upgrade look
+    t.manager.dispose();
+  });
+
+  it('does not wait for the first failed read when the stored direct address is no longer there', async () => {
+    const t = launchSetup({ route: 'direct', lan: 'hang', ts: 'hang', relay: 120 });
+    const settled = t.manager.launch();
+    await vi.advanceTimersByTimeAsync(120 + ACTIVE_DIRECT_WAIT_MS + 100); // the relay's answer plus the direct wait window
+    expect(t.applied).toHaveLength(1);
+    expect(t.applied[0]).toMatchObject({ decision: { route: 'relay' }, reason: 'launch', from: 'direct' });
+    expect(t.applied[0]!.took).toBeLessThan(PROBE_TIMEOUT_MS); // the old way: the first failure, after the probe timeout
+    await vi.advanceTimersByTimeAsync(LAUNCH_DIRECT_PROBE_TIMEOUT_MS);
+    await settled;
+    t.manager.dispose();
+  });
+
+  it('confirms a stored direct route without rebuilding the sockets', async () => {
+    const t = launchSetup({ route: 'direct', lan: 30, ts: 'fail', addresses: [LAN, TS] });
+    const settled = t.manager.launch();
+    await vi.advanceTimersByTimeAsync(300);
+    await settled;
+    expect(t.applied[0]).toMatchObject({ decision: { route: 'direct', address: LAN }, reason: 'launch' });
+    expect(t.refreshed).toEqual([]);
+    t.manager.dispose();
+  });
+
+  it('resolves at once when there is nothing to race, or the app is in the background', async () => {
+    const none = launchSetup({ route: 'relay', addresses: [] });
+    await expect(none.manager.launch()).resolves.toBeUndefined();
+    expect(none.direct).toEqual([]);
+
+    const away = launchSetup({ route: 'relay', lan: 40 });
+    away.manager.signal({ t: 'background' });
+    await expect(away.manager.launch()).resolves.toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(away.direct).toEqual([]);
+    none.manager.dispose();
+    away.manager.dispose();
+  });
+
+  it('resolves a waiting caller when the manager is disposed mid-race', async () => {
+    const t = launchSetup({ route: 'relay', lan: 'hang', ts: 'hang' });
+    const settled = t.manager.launch();
+    await vi.advanceTimersByTimeAsync(10);
+    t.manager.dispose();
+    await expect(settled).resolves.toBeUndefined();
   });
 });

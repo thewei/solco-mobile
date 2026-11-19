@@ -27,7 +27,7 @@ import { createContext, type PropsWithChildren, useCallback, useContext, useEffe
 
 import type { BootstrapV3, HostServingAddress } from '@/contracts/host-v3';
 import { createHostClientV3, HostV3Error, pairWithHost, routeAnswered, type HostClientV3 } from '@/lib/host-client-v3';
-import { createConnectionManager, type ConnectionManager, type Decision, type Signal } from '@/lib/connection-manager';
+import { createConnectionManager, LAUNCH_GATE_MS, type ConnectionManager, type Decision, type Signal } from '@/lib/connection-manager';
 import {
   activateHost,
   activeRecord,
@@ -155,6 +155,11 @@ export function HostV3Provider({ children }: PropsWithChildren) {
   const transport = useMemo(() => getPinnedTransport(), []);
   const [book, setBook] = useState<HostBookV3>(emptyBook);
   const [loaded, setLoaded] = useState(false);
+  // The cold-start gate: from the render that loads a book with an active Mac until its launch race has
+  // settled (or LAUNCH_GATE_MS passed), the first read waits — so it goes straight to the direct path
+  // instead of crossing the stored relay or tunnel first. Only the stored-book load raises it; pairing,
+  // switching Macs and every later race never do.
+  const [launchGate, setLaunchGate] = useState(false);
   // The latest book, so two quick actions never build on a stale one; writes are chained in order.
   const bookRef = useRef<HostBookV3>(book);
   const writes = useRef<Promise<void>>(Promise.resolve());
@@ -169,10 +174,11 @@ export function HostV3Provider({ children }: PropsWithChildren) {
       .then((stored) => {
         bookRef.current = stored;
         setBook(stored);
+        if (stored.activeId && transport) setLaunchGate(true);
         setLoaded(true);
       });
     return load.current;
-  }, []);
+  }, [transport]);
 
   useEffect(() => {
     void ensureLoaded();
@@ -396,7 +402,8 @@ export function HostV3Provider({ children }: PropsWithChildren) {
         const adopted = adoptAddress(bookRef.current, id, decision.address, { now: Date.now(), network });
         if (adopted !== bookRef.current) await commit(adopted);
       }
-      const text = describeRouteChange(from, label, context.took);
+      // The launch race is the app opening, not a change the person watched: it says nothing when it lands on a direct path.
+      const text = context.reason === 'launch' && label.route === 'direct' ? null : describeRouteChange(from, label, context.took);
       if (text) useRouteNotice.getState().post(text);
       const after = bookRef.current.hosts.find((host) => hostId(host) === id);
       if (after === undefined) return false;
@@ -516,9 +523,28 @@ export function HostV3Provider({ children }: PropsWithChildren) {
   useEffect(() => () => managerRef.current?.dispose(), []);
   // Only reset the upgrade/retry ladders when switching to a different Mac (or initial hydration);
   // route switches applied by ConnectionManager itself already schedule the next ladder step.
+  // `launch()` then races every direct address at once instead of waiting for the ladder's first step.
+  const launchSettled = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
-    if (book.activeId) managerRef.current?.reset();
+    if (!book.activeId) return;
+    managerRef.current?.reset();
+    launchSettled.current = managerRef.current?.launch() ?? Promise.resolve();
   }, [book.activeId]);
+  // Release the cold-start gate on the first of: the launch race settled, LAUNCH_GATE_MS passed. (Declared
+  // after the effect above: it reads the promise that effect just made.)
+  useEffect(() => {
+    if (!launchGate) return undefined;
+    let live = true;
+    const release = () => {
+      if (live) setLaunchGate(false);
+    };
+    const timer = setTimeout(release, LAUNCH_GATE_MS);
+    void launchSettled.current.then(release);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [launchGate]);
 
   const connectingP2P = useRef(false);
   const connectP2P = useCallback(
@@ -624,15 +650,19 @@ export function HostV3Provider({ children }: PropsWithChildren) {
   }, [connection, queryClient]);
 
   const hosts = useMemo(() => sortedHosts(book), [book]);
-  const status: HostV3Status = !loaded ? 'loading' : book.activeId ? 'paired' : 'unpaired';
+  // While the cold-start gate holds, the app is in the state it already knows from before the book loaded:
+  // 'loading', no client — so no first read crosses the stored relay or tunnel while the direct path is asked.
+  const status: HostV3Status = !loaded || launchGate ? 'loading' : book.activeId ? 'paired' : 'unpaired';
+  const gatedClient = launchGate ? null : client;
+  const gatedConnection = launchGate ? null : connection;
   const currentRoute: RouteLabel | null = useMemo(() => {
     if (!record) return null;
     if (p2pRoute) return { route: 'p2p' };
     return routeOf(record);
   }, [record, p2pRoute]);
   const value = useMemo<HostV3ContextValue>(
-    () => ({ status, connection, client, hosts, activeId: book.activeId, pinnedAvailable: transport !== null, pair, switchTo, remove, probe, signal, p2pActive: p2pRoute !== undefined, route: currentRoute, connectP2P, markConnected, noteNet }),
-    [status, connection, client, hosts, book.activeId, transport, pair, switchTo, remove, probe, signal, p2pRoute, currentRoute, connectP2P, markConnected, noteNet],
+    () => ({ status, connection: gatedConnection, client: gatedClient, hosts, activeId: book.activeId, pinnedAvailable: transport !== null, pair, switchTo, remove, probe, signal, p2pActive: p2pRoute !== undefined, route: currentRoute, connectP2P, markConnected, noteNet }),
+    [status, gatedConnection, gatedClient, hosts, book.activeId, transport, pair, switchTo, remove, probe, signal, p2pRoute, currentRoute, connectP2P, markConnected, noteNet],
   );
   return <HostV3Context.Provider value={value}>{children}</HostV3Context.Provider>;
 }

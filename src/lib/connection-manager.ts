@@ -2,7 +2,8 @@
 //          bootstrap probes per route, `apply` (adopt a route), `refresh` (rebuild the client) and optional
 //          `resetDirectConnections` (evict stale idle sockets on the direct transport). No React, no sockets,
 //          no storage: the whole policy runs under fake timers in vitest.
-// [OUTPUT]: createConnectionManager(deps) → { signal, reset, dispose }, plus the two pure pieces it is built
+// [OUTPUT]: createConnectionManager(deps) → { signal, reset, launch, dispose } (`launch`: the app opened on a Mac —
+//           race every direct address at once, now, and tell the first-read gate when it settled), plus the two pure pieces it is built
 //           from: raceRoutes (probe routes at once with tier/context-aware windows) and chooseRoute (three-tier
 //           selection: Tier-0 LAN/USB > Tier-1 Tailscale direct while usable > Tier-2 faster fallback of relay/tunnel).
 // [POS]: The one owner of "which way in is the Mac reached, and is it still alive". Enforces strict direct-mesh
@@ -37,7 +38,7 @@ export interface ManagerView {
   p2pActive?: boolean;
 }
 
-export type Reason = 'network' | 'failure' | 'foreground' | 'retry' | 'upgrade';
+export type Reason = 'network' | 'failure' | 'foreground' | 'launch' | 'retry' | 'upgrade';
 export type Signal = { t: 'network' } | { t: 'failure' } | { t: 'alive' } | { t: 'foreground' } | { t: 'background' };
 export type Decision = { route: 'direct'; address: DirectAddress } | { route: 'relay' } | { route: 'tailcat' };
 
@@ -70,6 +71,15 @@ export const UPGRADE_LADDER_MS = [10_000, 15_000, 30_000, 60_000] as const;
 /** First look after the app starts on a non-optimal route. */
 export const UPGRADE_FIRST_MS = 3_000;
 export const PROBE_TIMEOUT_MS = 5_000;
+/**
+ * The launch race (the app opened on a Mac): LAN/USB answers in tens of ms or not at all, so a probe that has not
+ * answered by now is a "not home"; a cold Tailscale path needs its handshake or a re-discovery, so it gets longer
+ * — but not the full probe timeout, which would hold every trouble signal behind the launch race.
+ */
+export const LAUNCH_LAN_PROBE_TIMEOUT_MS = 1_500;
+export const LAUNCH_DIRECT_PROBE_TIMEOUT_MS = 3_000;
+/** The most the first read waits for the launch race (the provider's gate); past it the stored route serves. */
+export const LAUNCH_GATE_MS = 300;
 /** The relay's TLS handshake through a proxy can take seconds (the desktop's dial cap is 8 s for the same reason): the probe gets the same headroom. */
 export const RELAY_PROBE_TIMEOUT_MS = 8_000;
 /** A cold tunnel needs its handshake (and often a DERP hop) before the first answer, so it gets longer than a LAN/relay probe. */
@@ -327,10 +337,16 @@ export function chooseRoute(
   return fallback;
 }
 
-const PRIORITY: Record<Reason, number> = { upgrade: 0, retry: 1, foreground: 2, failure: 3, network: 4 };
+const PRIORITY: Record<Reason, number> = { upgrade: 0, retry: 1, launch: 2, foreground: 3, failure: 4, network: 5 };
 
 export interface ConnectionManager {
   signal(signal: Signal): void;
+  /**
+   * The app opened on this Mac (or the active Mac changed): race the direct addresses now, not after the upgrade
+   * ladder's first step. Resolves when the first race that follows has settled, at once when there is nothing to
+   * race (no direct address, or the app is in the background) — the provider's first-read gate waits on it.
+   */
+  launch(): Promise<void>;
   /** The active Mac (or its route) changed: forget the ladders and schedule an upgrade look when off Tier-0. */
   reset(): void;
   dispose(): void;
@@ -348,6 +364,13 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
   let failures = 0;
   let upgradeStep = 0;
   let disposed = false;
+  // `launch()` callers waiting for a race to settle.
+  let launchWaiters: (() => void)[] = [];
+  const flushLaunchWaiters = () => {
+    const waiters = launchWaiters;
+    launchWaiters = [];
+    for (const resolve of waiters) resolve();
+  };
 
   // Flap dampening ledger: tracks recent promotions into direct addresses that collapsed within FLAP_STABLE_MS.
   let directPromotedAt: number | null = null;
@@ -432,13 +455,19 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
 
   const run = async (reason: Reason): Promise<void> => {
     if (disposed) return;
-    if (!foreground && (reason === 'upgrade' || reason === 'retry')) return; // resumed by the next foreground
+    if (!foreground && (reason === 'upgrade' || reason === 'retry' || reason === 'launch')) {
+      flushLaunchWaiters();
+      return; // resumed by the next foreground
+    }
     if (inflight) {
       if (!queued || PRIORITY[reason] > PRIORITY[queued]) queued = reason;
       return;
     }
     const view = deps.view();
-    if (!view) return;
+    if (!view) {
+      flushLaunchWaiters();
+      return;
+    }
     inflight = true;
     lastRaceAt = deps.now();
     try {
@@ -483,11 +512,22 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
         return;
       }
 
+      // The launch race asks "is the Mac reachable directly right now?" with every direct address at once (LAN and
+      // Tailscale together, which also wakes the Tailscale path). While a fallback already serves, it probes nothing
+      // else; a stored direct route that no longer answers needs the fallbacks in the same race.
+      const launching = reason === 'launch';
+      const fallbackServing = view.route === 'relay' || view.route === 'tailcat';
+      const directProbeTimeout = (address: DirectAddress): number =>
+        !launching ? PROBE_TIMEOUT_MS : directTierRank(address.host) === 0 ? LAUNCH_LAN_PROBE_TIMEOUT_MS : LAUNCH_DIRECT_PROBE_TIMEOUT_MS;
+      const directProbes = candidateDirect.map(
+        (address): RouteProbe => ({ kind: 'direct', address, run: () => deps.probeDirect(address, directProbeTimeout(address)) }),
+      );
+
       const probes: RouteProbe[] =
-        reason === 'upgrade' && view.p2pActive
-          ? candidateDirect.map((address): RouteProbe => ({ kind: 'direct', address, run: () => deps.probeDirect(address, PROBE_TIMEOUT_MS) }))
+        (reason === 'upgrade' && view.p2pActive) || (launching && fallbackServing)
+          ? directProbes
           : [
-              ...candidateDirect.map((address): RouteProbe => ({ kind: 'direct', address, run: () => deps.probeDirect(address, PROBE_TIMEOUT_MS) })),
+              ...directProbes,
               ...(view.hasRelay ? [{ kind: 'relay', run: () => deps.probeRelay(RELAY_PROBE_TIMEOUT_MS) } satisfies RouteProbe] : []),
               ...(view.hasTailcat ? [{ kind: 'tailcat', run: () => deps.probeTailcat(TAILCAT_PROBE_TIMEOUT_MS) } satisfies RouteProbe] : []),
             ];
@@ -495,12 +535,20 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
       const directWaitMs =
         reason === 'upgrade'
           ? UPGRADE_DIRECT_WAIT_MS
-          : (reason === 'failure' || reason === 'foreground') && view.route === 'direct'
+          : (reason === 'failure' || reason === 'foreground' || launching) && view.route === 'direct'
             ? ACTIVE_DIRECT_WAIT_MS
             : FALLBACK_DIRECT_WAIT_MS;
 
       const result = await raceRoutes(probes, deps, { preferredDirectHost: view.direct[0]?.host, directWaitMs });
       if (disposed) return;
+
+      // Nothing direct answered while a fallback serves: not a failure and nothing to change. Look again soon
+      // (the first step of the upgrade ladder), as the app always has on a non-optimal start.
+      if (launching && fallbackServing && !result.direct) {
+        failures = 0;
+        schedule('upgrade', UPGRADE_FIRST_MS);
+        return;
+      }
 
       if (reason === 'upgrade' && view.p2pActive && (view.route === 'relay' || view.route === 'tailcat') && !result.direct) {
         failures = 0;
@@ -594,13 +642,16 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
         directPromotedKey = null;
       }
 
-      if (!changed && reason !== 'upgrade') deps.refresh();
+      // An upgrade look or a launch race that changes nothing must not disturb the sockets (a launch that
+      // confirms the stored route has nothing to rebuild; the first read has not even been made on a fresh client).
+      if (!changed && reason !== 'upgrade' && reason !== 'launch') deps.refresh();
       scheduleUpgrade(view, decision);
     } catch {
       failures += 1;
       schedule('retry', retryDelay());
     } finally {
       inflight = false;
+      flushLaunchWaiters();
       const next = queued;
       queued = null;
       if (next && failures === 0) schedule(next, Math.max(0, MIN_GAP_MS - (deps.now() - lastRaceAt)));
@@ -666,9 +717,19 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
         hasLocalLanCandidate(view);
       if (onFallback || onTailscaleWithLan) schedule('upgrade', UPGRADE_FIRST_MS);
     },
+    launch() {
+      if (disposed || !foreground) return Promise.resolve();
+      const view = deps.view();
+      if (!view || view.direct.length === 0) return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        launchWaiters.push(resolve);
+        schedule('launch', 0);
+      });
+    },
     dispose() {
       disposed = true;
       clear();
+      flushLaunchWaiters();
     },
   };
 }
