@@ -31,7 +31,7 @@ export function FeedbackPrefetchBridge() {
   useEffect(() => {
     if (!client || !activeId) return;
     const prefetch = createFeedbackPrefetch({
-      read: () => client.feedback(),
+      read: (thread) => client.feedback(thread),
       load: () => loadFeedbackCache(activeId),
       save: (copy) => void saveFeedbackCache(activeId, copy),
       caps: () => {

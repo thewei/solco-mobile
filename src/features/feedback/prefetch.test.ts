@@ -8,15 +8,17 @@ import { createFeedbackPrefetch, PREFETCH_MIN_GAP_MS, PREFETCH_RETRY_MS } from '
 
 const snapshot: FeedbackSnapshot = {
   online: true,
-  threads: [{ id: 't_1', title: 'Fix the build', project: 'solco', client: 'cursor', status: 'waiting', waiting: 1, updatedAt: 1, createdAt: 1 } as never],
-  waiting: 1,
+  threads: [{ id: 't_1', title: 'Fix the build', project: 'solco', client: 'cursor', status: 'idle', waiting: 0, lastAt: 1, askCount: 1 } as never],
+  waiting: 0,
   selected: '',
 };
+const thread = (id: string, waiting: number, lastAt: number) => ({ id, project: 'solco', title: id, lastAt, waiting, askCount: 1 });
+const detailOf = (id: string) => ({ id, projectKey: 'p', project: 'solco', title: id, createdAt: 1, lastAt: 1, waiting: 1, asks: [] });
 const unreachable = () => new HostV3Error('transport', 'no route');
 
-function setup(over: { read?: () => Promise<FeedbackSnapshot>; caps?: () => { served: boolean; caps: { manage: boolean; context: boolean } } | null; skip?: () => boolean; prev?: FeedbackCache | null } = {}) {
+function setup(over: { read?: (thread?: string) => Promise<FeedbackSnapshot>; caps?: () => { served: boolean; caps: { manage: boolean; context: boolean } } | null; skip?: () => boolean; prev?: FeedbackCache | null } = {}) {
   const saved: FeedbackCache[] = [];
-  const read = vi.fn(over.read ?? (async () => snapshot));
+  const read = vi.fn(over.read ?? (async (_thread?: string) => snapshot));
   const prefetch = createFeedbackPrefetch({
     read,
     load: async () => over.prev ?? null,
@@ -43,6 +45,33 @@ describe('feedback prefetch', () => {
     expect(saved).toHaveLength(1);
     expect(saved[0]!.snapshot.threads).toHaveLength(1);
     expect(saved[0]!.caps).toEqual({ manage: true, context: false });
+    prefetch.dispose();
+  });
+
+  it('saves the timelines of the two threads that wait most, most waiting first, and skips a thread that waits for nothing', async () => {
+    const list: FeedbackSnapshot = { online: true, threads: [thread('t_idle', 0, 9), thread('t_a', 1, 5), thread('t_b', 3, 1), thread('t_c', 1, 8)], waiting: 5, selected: '' };
+    const { read, saved, prefetch } = setup({ read: async (id) => (id ? { ...list, selected: id, detail: detailOf(id) } : list) });
+    prefetch.poke();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read.mock.calls.map((c) => c[0])).toEqual([undefined, 't_b', 't_c']);
+    const last = saved[saved.length - 1]!;
+    expect(last.details.map((d) => d.id)).toEqual(['t_b', 't_c']);
+    expect(last.snapshot.threads).toHaveLength(4);
+    prefetch.dispose();
+  });
+
+  it('a failed timeline read keeps the saved list and does not start the retries', async () => {
+    const list: FeedbackSnapshot = { online: true, threads: [thread('t_a', 1, 5)], waiting: 1, selected: '' };
+    const { read, saved, prefetch } = setup({
+      read: async (id) => {
+        if (id) throw unreachable();
+        return list;
+      },
+    });
+    prefetch.poke();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(saved).toHaveLength(1);
     prefetch.dispose();
   });
 

@@ -63,6 +63,9 @@ export default function FeedbackScreen() {
   // The landing a live read already delivered: a controller rebuilt by a network switch must not deliver it again, or the
   // page would jump back to the thread a notification once named.
   const landingDelivered = useRef('');
+  // Whether the page has shown any read yet: only a page that has nothing may be given the saved copy for a slow first
+  // read (a controller rebuilt by a network switch must not move a page that already shows live data back to the copy).
+  const viewShown = useRef(false);
   // The Mac whose page has been up. Once it is, a dead route (a new client, a bootstrap retry, a failed read) never takes
   // the WebView down: it holds what the user is typing, and the page shows its own "can't reach your Mac" banner.
   const [pageFor, setPageFor] = useState<string | null>(null);
@@ -76,6 +79,7 @@ export default function FeedbackScreen() {
   useEffect(() => {
     setOpenThread(null);
     setWebUrl('');
+    viewShown.current = false;
   }, [activeId]);
 
   const controller = useMemo(() => {
@@ -113,6 +117,7 @@ export default function FeedbackScreen() {
       landingDelivered.current === landingKey ? undefined : landing,
       activeId ? { load: async () => saved ?? loadFeedbackCache(activeId), save: (copy) => void saveFeedbackCache(activeId, copy), caps: { manage: manageable, context: pickable } } : undefined,
       activeId ? feedbackOutbox(activeId) : undefined,
+      { coldStart: () => !viewShown.current },
     );
     // `saved` only seeds the first read of the file; the controller keeps its own copy after that.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -149,6 +154,7 @@ export default function FeedbackScreen() {
               }
               return pageController.call(method, args).then((value) => {
                 if (method === 'feedback.Snapshot') {
+                  viewShown.current = true;
                   const read = value as { focus?: unknown; webUrl?: unknown } | null;
                   if (read?.focus) landingDelivered.current = landingKey;
                   if (typeof read?.webUrl === 'string') setWebUrl((prev) => (prev === read.webUrl ? prev : (read.webUrl as string)));

@@ -187,3 +187,78 @@ describe('feedback controller', () => {
     expect(outbox.size()).toBe(0);
   });
 });
+
+
+describe('feedback controller: a slow first read shows the saved copy', () => {
+  const copy = {
+    savedAt: 1_000,
+    caps: { manage: false, context: false },
+    snapshot: { online: true, threads: [{ id: 't_1', project: 'solco', title: 'Fix', lastAt: 1, waiting: 1, askCount: 1 }], waiting: 1, selected: '' },
+    details: [],
+  };
+  const store = { load: async () => copy, save: vi.fn(), caps: { manage: false, context: false } };
+
+  it('answers the copy as refreshing when the live read is slower than the gate, then joins that read', async () => {
+    vi.useFakeTimers();
+    try {
+      let release!: (s: FeedbackSnapshot) => void;
+      const live = new Promise<FeedbackSnapshot>((resolve) => (release = resolve));
+      const ops = { snapshot: vi.fn(() => live), answer: vi.fn(async () => {}), end: vi.fn(async () => {}) };
+      const controller = createFeedbackController(ops, () => 'dark', undefined, store, undefined, { coldStart: () => true });
+      const first = controller.call('feedback.Snapshot', ['']);
+      await vi.advanceTimersByTimeAsync(300);
+      expect(await first).toMatchObject({ stale: 1_000, refreshing: true, online: false });
+      const second = controller.call('feedback.Snapshot', ['']); // the page's follow-up joins the read in flight
+      release({ ...snapshot, threads: [] });
+      const view = (await second) as { stale?: number; refreshing?: boolean; online: boolean };
+      expect(ops.snapshot).toHaveBeenCalledTimes(1);
+      expect(view.stale).toBeUndefined();
+      expect(view.refreshing).toBeUndefined();
+      expect(view.online).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('answers live at once when the read is fast, and never swaps in the copy once the page has shown something', async () => {
+    const fast = createFeedbackController({ snapshot: vi.fn(async () => snapshot), answer: vi.fn(), end: vi.fn() }, () => 'dark', undefined, store, undefined, { coldStart: () => true });
+    expect(((await fast.call('feedback.Snapshot', [''])) as { stale?: number }).stale).toBeUndefined();
+
+    vi.useFakeTimers();
+    try {
+      const slow = createFeedbackController(
+        { snapshot: vi.fn(() => new Promise<FeedbackSnapshot>((resolve) => setTimeout(() => resolve(snapshot), 2_000))), answer: vi.fn(), end: vi.fn() },
+        () => 'dark',
+        undefined,
+        store,
+        undefined,
+        { coldStart: () => false },
+      );
+      const read = slow.call('feedback.Snapshot', ['']);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(((await read) as { stale?: number }).stale).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the old behaviour when nothing is saved: waits for the live read', async () => {
+    vi.useFakeTimers();
+    try {
+      const empty = { load: async () => null, save: vi.fn(), caps: { manage: false, context: false } };
+      const controller = createFeedbackController(
+        { snapshot: vi.fn(() => new Promise<FeedbackSnapshot>((resolve) => setTimeout(() => resolve(snapshot), 1_000))), answer: vi.fn(), end: vi.fn() },
+        () => 'dark',
+        undefined,
+        empty,
+        undefined,
+        { coldStart: () => true },
+      );
+      const read = controller.call('feedback.Snapshot', ['']);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(((await read) as { stale?: number; online: boolean }).online).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

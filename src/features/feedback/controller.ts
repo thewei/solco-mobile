@@ -57,6 +57,11 @@ export interface FeedbackPageView extends FeedbackSnapshot {
   canPick: boolean;
   /** Unix ms of the saved copy this read comes from: the Host could not be reached. Absent = live. */
   stale?: number;
+  /**
+   * The saved copy is shown only while the live read is still on its way (the first read of an open that took longer than a
+   * moment): the page reads again at once, draws no "can't reach your Mac" banner and keeps its write buttons.
+   */
+  refreshing?: true;
   /** The Asks whose answer waits on this phone for the Mac (ids and times; the page freezes those forms). Absent = none. */
   queued?: { ask: string; at: number }[];
   /** Answers the Host refused since the last read (the Ask closed or gone): each is reported once. */
@@ -93,8 +98,17 @@ export function feedbackFailureText(error: unknown): string {
 
 /** A copy is written at most this often while reads keep succeeding. */
 const SAVE_EVERY_MS = 4_000;
+/** The first read of an open that has not come back in this long is answered with the saved copy (marked `refreshing`) while it goes on. */
+export const REFRESH_AFTER_MS = 300;
+/** A read of the same thread and query started this recently is joined, not repeated (the page's follow-up to a `refreshing` view). */
+const JOIN_WITHIN_MS = 2_500;
 
-export function createFeedbackController(ops: FeedbackOps, scheme: () => 'light' | 'dark', landing?: FeedbackLanding, saved?: FeedbackStore, outbox?: FeedbackOutbox) {
+export interface FeedbackControllerOptions {
+  /** True while the page has shown nothing yet: only then may the saved copy stand in for a slow first read. */
+  coldStart?: () => boolean;
+}
+
+export function createFeedbackController(ops: FeedbackOps, scheme: () => 'light' | 'dark', landing?: FeedbackLanding, saved?: FeedbackStore, outbox?: FeedbackOutbox, options?: FeedbackControllerOptions) {
   let pending = landing;
   const now = saved?.now ?? Date.now;
   let copy: FeedbackCache | null = null;
@@ -118,6 +132,40 @@ export function createFeedbackController(ops: FeedbackOps, scheme: () => 'light'
       return { snapshot: replay(copy, selected), stale: copy.savedAt };
     }
   };
+  type Read = { snapshot: FeedbackSnapshot; stale?: number };
+  let inflight: { key: string; at: number; promise: Promise<Read> } | null = null;
+  const readShared = (selected: string, query: string): Promise<Read> => {
+    const key = `${selected}\n${query}`;
+    if (inflight && inflight.key === key && now() - inflight.at < JOIN_WITHIN_MS) return inflight.promise;
+    const entry = { key, at: now(), promise: read(selected, query) };
+    inflight = entry;
+    const clear = () => {
+      if (inflight === entry) inflight = null;
+    };
+    entry.promise.then(clear, clear);
+    return entry.promise;
+  };
+  /** The page's read: live, except that a cold open whose live read is slow gets the saved copy first. */
+  const readForPage = async (selected: string, query: string): Promise<Read & { refreshing?: true }> => {
+    const live = readShared(selected, query);
+    const settled = live.then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    let outcome: Awaited<typeof settled> | null;
+    if (options?.coldStart?.()) {
+      outcome = await Promise.race([settled, new Promise<null>((resolve) => setTimeout(() => resolve(null), REFRESH_AFTER_MS))]);
+      if (outcome === null) {
+        await copyLoaded;
+        if (copy) return { snapshot: replay(copy, selected), stale: copy.savedAt, refreshing: true };
+        outcome = await settled;
+      }
+    } else {
+      outcome = await settled;
+    }
+    if ('error' in outcome) throw outcome.error;
+    return outcome.value;
+  };
   return {
     async call(method: string, args: readonly unknown[]): Promise<unknown> {
       try {
@@ -126,7 +174,7 @@ export function createFeedbackController(ops: FeedbackOps, scheme: () => 'light'
             // A pending landing names the thread to read, whatever the page last had open.
             const selected = pending?.thread ?? (typeof args[0] === 'string' ? args[0] : '');
             const query = pending ? '' : typeof args[1] === 'string' ? args[1].trim() : '';
-            const { snapshot, stale } = await read(selected, query);
+            const { snapshot, stale, refreshing } = await readForPage(selected, query);
             const view: FeedbackPageView = { ...snapshot, theme: scheme(), canOpenGit: false, canManage: !!ops.manage, canPick: !!ops.pick };
             if (outbox) {
               await outbox.ready;
@@ -138,6 +186,7 @@ export function createFeedbackController(ops: FeedbackOps, scheme: () => 'light'
             }
             if (stale) {
               view.stale = stale;
+              if (refreshing) view.refreshing = true;
               return view; // the landing stays pending until a live read can honour it
             }
             if (pending) {
