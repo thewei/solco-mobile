@@ -11,15 +11,15 @@ Before developing Solco Mobile, read:
 5. `docs/web-pwa-architecture.md` + `docs/web-pwa-local-domain.md` — Web/PWA track: architecture and the local-domain runbook (prox / serve-web / same-origin API bridge).
 6. `docs/android-development-prep.md` — Android track: toolchain state, dev-build loop, and the A04 native VT decision path.
 
-## Private assets (solco-docs)
+## Private assets (private Hub)
 
-`docs/` and `.agents/` (the `solco-mobile-dev` / `solco-mobile-install` skills and their device facts) are symlinks into the **private** sibling repository `../solco-docs` (its `solco-mobile/` folder); `.gitignore` keeps them out of every commit here, and everything "Start here" names under `docs/` is read through the link as before. The rulebook is the `solco-docs` skill in the Solco repository (`../solco/.agents/skills/solco-docs/SKILL.md`); these rules apply to every session:
+The development record and Agent skills are private Hub-managed assets, linked into this public checkout through ignored paths (`docs/`, `.agents/`, and where present `designs/` and development-only scripts). Design originals are managed by a separate private design repository; keys are managed by bwbridge. The manifest and owner rules are in the local ../solco/.agents/skills/solco-private-assets/SKILL.md.
 
-- **Read.** A path that does not resolve means a missing link or checkout: `bash ../solco-docs/link.sh --check`, then `bash ../solco-docs/link.sh`. No `../solco-docs`: stop and tell the user; never recreate, stub or guess those files here.
-- **Write and commit.** Mobile architecture, UX and roadmap text, runbooks, skills and device facts are written through the link and committed in solco-docs (`bash ../solco/.agents/skills/solco-docs/scripts/commit-docs.sh -m "…" -- docs/…`); code, tests and rules are a separate commit here (`bash ../solco/.agents/skills/solco-commit/scripts/commit-paths.sh`). Two repositories, two commits, never `git add -A`; also check `git -C ../solco-docs status --short`. The Android keystore and every other key stay in solco-docs, never here.
-- **Authorship.** Commit as the user's GitHub identity: both scripts set it, a hand-typed `git commit` passes it (the skill has name and address). Never a placeholder name, never the personal address from the global git config.
-- **No leak back.** Nothing private goes into this repository's files, commit messages or CI: document text, device serials, adb or LAN addresses, tokens, pairing codes, keystores, home paths, user and machine names, personal mail. Those facts live in solco-docs only; a fixture uses a neutral value (`192.168.1.x` and the other placeholder subnets, `/Users/me`, a device called `Test Mac`), and `commit-paths.sh` refuses added lines that carry the real ones. `pnpm typecheck`, `pnpm lint`, `pnpm test` and CI pass on a clone without solco-docs.
-- **Publish.** Push only when asked, after the outbound scan and author check (`solco-commit`); solco-docs stays private, no force-push and no tag there.
+- **Read / repair.** `bash ../solco/.agents/skills/solco-private-assets/scripts/link-assets.sh --check` verifies links and ownership; `bash ../solco/.agents/skills/solco-private-assets/scripts/link-assets.sh` repairs missing/legacy links. If the private Hub is unavailable, stop; never create substitute files in this public repository.
+- **Write / commit.** Edit through the linked path. Public code and its rules are committed with the scoped `solco-commit` helper; private development records with the scoped `solco-private-assets` commit helper in the Hub; design originals only in the private design repository. Never `git add -A` or stage linked contents into public Git.
+- **Credentials.** Signing keys and keystores belong in bwbridge/nodewarden. Until vault readback is verified, preserve the legacy private backup; no value or base64 enters a public repo, log or commit.
+- **No leak.** Public files, CI and commits cannot include private decisions, evidence, personal device/network details, machine names, home paths, account data or secret values. The standalone CI must work without the private Hub.
+- **Publish.** Push only on explicit request, after hygiene/author checks. No force-push; keep every private repository private.
 
 ## Product boundary
 

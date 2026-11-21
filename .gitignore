@@ -20,5 +20,5 @@ expo-env.d.ts
 # Personal agent skills (local-only; not part of the public app)
 /.agents
 
-# Private maintainer documents, linked from the private solco-docs (never committed).
+# Private maintainer documents, linked from the private Hub (never committed).
 /docs
