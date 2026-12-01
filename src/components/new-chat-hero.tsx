@@ -7,8 +7,9 @@
 //        and the page's composer stays live under it); it fades out while the keyboard is up. The draft puts the agent chip
 //        inside the composer; the composer is the web page's, so the chip sits here beside the host chip.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+import { useState } from 'react';
 import { Pressable, View } from 'react-native';
-import Animated, { interpolate, useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { interpolate, runOnJS, useAnimatedKeyboard, useAnimatedReaction, useAnimatedStyle } from 'react-native-reanimated';
 import { Text } from 'tamagui';
 
 import { Icon } from '@/components/icon';
@@ -44,11 +45,30 @@ export function NewChatHero({
   onAgent?: () => void;
 }) {
   const keyboard = useAnimatedKeyboard();
-  // The keyboard takes the room the hero stands in: it fades out over the first 60 dp of the lift.
-  const fade = useAnimatedStyle(() => ({ opacity: interpolate(keyboard.height.get(), [0, 60], [1, 0], 'clamp') }));
+  const [hidden, setHidden] = useState(false);
+  useAnimatedReaction(
+    () => keyboard.height.get() > 10,
+    (next, prev) => {
+      if (next !== prev) runOnJS(setHidden)(next);
+    },
+    [],
+  );
+  // The keyboard takes the room the hero stands in: it fades out over the first 60 dp of the lift
+  // and stops intercepting touches/accessibility once the keyboard rises past 10 dp.
+  const fade = useAnimatedStyle(() => {
+    const h = keyboard.height.get();
+    return {
+      opacity: interpolate(h, [0, 60], [1, 0], 'clamp'),
+      pointerEvents: h > 10 ? 'none' : 'box-none',
+    };
+  });
   const hostLabel = offline ? `on ${host} (offline)` : `on ${host}`;
   return (
-    <Animated.View pointerEvents="box-none" style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingBottom: bottomGap }, fade]}>
+    <Animated.View
+      pointerEvents={hidden ? 'none' : 'box-none'}
+      accessibilityElementsHidden={hidden}
+      importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
+      style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingBottom: bottomGap }, fade]}>
       <View style={{ maxWidth: 270, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
         {LEAD.map((word) => (
           <Text key={word} color={colors.text} fontSize={typeScale.hero.fontSize} lineHeight={typeScale.hero.lineHeight} marginRight={7}>{word}</Text>
