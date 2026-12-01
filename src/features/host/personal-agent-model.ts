@@ -244,6 +244,34 @@ export interface CoordinatorSnapshot {
   workspaces: readonly TreeWorkspace[];
 }
 
+/** Thrown when a Coordinator wait or ready-send poll is cancelled via `AbortSignal` (e.g. screen unmount). */
+export class CancelledError extends Error {
+  constructor() {
+    super('Cancelled');
+    this.name = 'CancelledError';
+  }
+}
+
+function sleepWithSignal(sleep: (ms: number) => Promise<void>, ms: number, signal?: AbortSignal): Promise<void> {
+  if (!signal) return sleep(ms);
+  if (signal.aborted) return Promise.reject(new CancelledError());
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => reject(new CancelledError());
+    signal.addEventListener('abort', onAbort, { once: true });
+    sleep(ms).then(
+      () => {
+        signal.removeEventListener('abort', onAbort);
+        if (signal.aborted) reject(new CancelledError());
+        else resolve();
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+    );
+  });
+}
+
 /**
  * After a Coordinator start: look until its Herdr pane is addressable — in this phone's tree and (where Chat is served) named
  * as an Agent by Herdr, because before that the route would be a Terminal. A failed, stopped or unreachable Coordinator ends
@@ -257,17 +285,20 @@ export async function waitForCoordinatorPane(options: {
   now: () => number;
   timeoutMs?: number;
   everyMs?: number;
+  signal?: AbortSignal;
 }): Promise<TreePane> {
-  const { read, instance, chatServed, sleep, now, timeoutMs = 90_000, everyMs = 1500 } = options;
+  const { read, instance, chatServed, sleep, now, timeoutMs = 90_000, everyMs = 1500, signal } = options;
   const deadline = now() + timeoutMs;
   for (;;) {
+    if (signal?.aborted) throw new CancelledError();
     const { coordinator, workspaces } = await read();
+    if (signal?.aborted) throw new CancelledError();
     const convo = conversationState(coordinator, workspaces, instance);
     if (convo.kind === 'open' && (convo.pane.agent || !chatServed)) return convo.pane;
     if (convo.kind === 'idle') throw new Error(convo.failed ? 'The Coordinator could not start on your Mac.' : 'The Coordinator stopped before it was ready.');
     if (convo.kind === 'elsewhere') throw new Error('The Coordinator runs somewhere this phone cannot reach. Restart it on your Mac.');
     if (now() >= deadline) throw new Error('The Coordinator is taking too long to start. Check your Mac.');
-    await sleep(everyMs);
+    await sleepWithSignal(sleep, everyMs, signal);
   }
 }
 
@@ -282,17 +313,20 @@ export async function sendWhenReady(options: {
   now: () => number;
   timeoutMs?: number;
   everyMs?: number;
+  signal?: AbortSignal;
 }): Promise<void> {
-  const { send, sleep, now, timeoutMs = 90_000, everyMs = 1500 } = options;
+  const { send, sleep, now, timeoutMs = 90_000, everyMs = 1500, signal } = options;
   const deadline = now() + timeoutMs;
   for (;;) {
+    if (signal?.aborted) throw new CancelledError();
     try {
       return await send();
     } catch (failure) {
+      if (signal?.aborted) throw new CancelledError();
       const code = failure instanceof HostV3Error ? failure.code : undefined;
       if ((code !== 'not_ready' && code !== 'busy') || now() >= deadline) throw failure;
     }
-    await sleep(everyMs);
+    await sleepWithSignal(sleep, everyMs, signal);
   }
 }
 

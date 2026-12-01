@@ -59,6 +59,11 @@ describe('personal agent model', () => {
     expect(cards[0]?.failed).toBe(true);
     expect(resultCards([r('a', 'done', 5000)], 5000)).toEqual([]); // dismissed at its own time
     expect(resultCards([r('a', 'done', 1), r('b', 'done', 2), r('c', 'done', 3), r('d', 'done', 4)], 0).map((c) => c.result.taskId)).toEqual(['d', 'c', 'b']);
+    // Dismissing the newest card by taskId keeps older unread/failed cards visible.
+    const afterDismissNewest = resultCards([r('old_fail', 'failed', 5000), r('newest_done', 'done', 9000), r('mid_review', 'review_required', 7000)], {
+      tasks: { newest_done: 9000 },
+    });
+    expect(afterDismissNewest.map((c) => c.result.taskId)).toEqual(['mid_review', 'old_fail']);
   });
 
   it('opens a result only into the pane its own Herdr session and pane id name', () => {
@@ -308,5 +313,40 @@ describe('sending to a just-started Coordinator', () => {
   it('gives the last refusal back when the agent never becomes ready', async () => {
     const r = run(Array.from({ length: 100 }, () => refused('not_ready')), 4000);
     await expect(r.result).rejects.toMatchObject({ code: 'not_ready' });
+  });
+
+  it('aborts polling immediately when signal is aborted', async () => {
+    const ac = new AbortController();
+    let reads = 0;
+    const waitPromise = waitForCoordinatorPane({
+      read: async () => {
+        reads += 1;
+        return { coordinator: { state: 'starting' } as AssistantCoordinator, workspaces: [] };
+      },
+      instance: 'default',
+      chatServed: true,
+      sleep: () => new Promise(() => undefined),
+      now: () => 0,
+      signal: ac.signal,
+    });
+    await Promise.resolve();
+    ac.abort();
+    await expect(waitPromise).rejects.toMatchObject({ name: 'CancelledError' });
+    expect(reads).toBe(1);
+
+    const ac2 = new AbortController();
+    ac2.abort();
+    let sends = 0;
+    await expect(
+      sendWhenReady({
+        send: async () => {
+          sends += 1;
+        },
+        sleep: async () => undefined,
+        now: () => 0,
+        signal: ac2.signal,
+      }),
+    ).rejects.toMatchObject({ name: 'CancelledError' });
+    expect(sends).toBe(0);
   });
 });

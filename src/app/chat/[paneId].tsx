@@ -57,7 +57,7 @@ import {
   type LaunchTarget,
 } from '@/features/host/launch-model';
 import { flattenPanes, paneRoute, paneTitle } from '@/features/host/pane-model';
-import { adoptableCoordinatorPane, COORDINATOR_AGENT_UNAVAILABLE, conversationWord, coordinatorStartAgent, sendWhenReady, waitForCoordinatorPane } from '@/features/host/personal-agent-model';
+import { adoptableCoordinatorPane, CancelledError, COORDINATOR_AGENT_UNAVAILABLE, conversationWord, coordinatorStartAgent, sendWhenReady, waitForCoordinatorPane } from '@/features/host/personal-agent-model';
 import { useAssistantDetail, useBootstrapV3, useChatStream, useCoordinatorChat, useGitStatus, useHostInstance, useTreeV3 } from '@/features/host/queries-v3';
 import { HostV3Error } from '@/lib/host-client-v3';
 import { pickAttachment } from '@/lib/pick-attachment';
@@ -307,10 +307,30 @@ export default function ChatScreen() {
   // The sent text stands as a row meanwhile (`startText`); a failure settles it with the reason and the next send tries again
   // — nothing here ever resends by itself, so an uncertain delivery is never doubled.
   const [startText, setStartText] = useState('');
+  const abortRef = useRef(new AbortController());
+  useEffect(() => {
+    const next = new AbortController();
+    abortRef.current = next;
+    return () => next.abort();
+  }, []);
   const startConversation = useCallback(
     async (text: string) => {
       if (!client || !instance || !assistantId) throw new Error(NOT_CONNECTED);
       if (inFlight.current) throw new Error('The Coordinator is still starting — one moment.');
+      const signal = abortRef.current.signal;
+      if (signal.aborted) return;
+      const sleep = (ms: number) =>
+        new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, ms);
+          signal.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(timer);
+              resolve();
+            },
+            { once: true },
+          );
+        });
       inFlight.current = true;
       setLaunching(true);
       setLaunchError(null);
@@ -319,6 +339,7 @@ export default function ChatScreen() {
         const detail = await client.assistantDetail(assistantId).catch((e: unknown) => {
           throw sentence(e);
         });
+        if (signal.aborted) return;
         if (detail.assistant.status !== 'active') throw new Error('Paused — resume it before sending.');
         if (detail.coordinator.state !== 'starting' && detail.coordinator.state !== 'ready') {
           const agent = coordinatorStartAgent(detail.agents);
@@ -326,6 +347,7 @@ export default function ChatScreen() {
           await client.startCoordinator(newRequestId(), assistantId, agent).catch((e: unknown) => {
             throw sentence(e);
           });
+          if (signal.aborted) return;
         }
         const found = await waitForCoordinatorPane({
           read: async () => {
@@ -334,28 +356,34 @@ export default function ChatScreen() {
           },
           instance,
           chatServed: true,
-          sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+          sleep,
           now: Date.now,
+          signal,
         });
+        if (signal.aborted) return;
         // A restart has nothing to say: the pane is adopted as soon as it is addressable.
         if (text) {
           await sendWhenReady({
             send: () => client.sendChat(instance, found.paneId, { text }).then(() => undefined),
-            sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+            sleep,
             now: Date.now,
+            signal,
           }).catch((e: unknown) => {
+            if (e instanceof CancelledError) throw e;
             throw sentence(e);
           });
         }
+        if (signal.aborted) return;
         void queryClient.invalidateQueries({ queryKey: ['v3', 'tree', instance] });
         setAdopted({ paneId: found.paneId, terminalId: found.terminalId });
       } catch (failure) {
+        if (signal.aborted || failure instanceof CancelledError) return;
         const message = failure instanceof Error ? failure.message : String(failure);
         setLaunchError(message);
         throw new Error(message);
       } finally {
         inFlight.current = false;
-        setLaunching(false);
+        if (!signal.aborted) setLaunching(false);
       }
     },
     [client, instance, assistantId, queryClient],
