@@ -678,9 +678,9 @@ export default function ChatScreen() {
         </Fade>
       </SafeAreaView>
       <Menu visible={menuOpen} onClose={() => setMenuOpen(false)}>
-        {terminalId ? <MenuItem label="Open terminal" onPress={choose(openTerminal)} /> : null}
+        {Platform.OS !== 'web' && terminalId ? <MenuItem label="Open terminal" onPress={choose(openTerminal)} /> : null}
         {reviewWorkspace ? <MenuItem label="Open changes" detail={changedCount === undefined ? undefined : `${changedCount} ${changedCount === 1 ? 'file' : 'files'}`} onPress={choose(openChanges)} /> : null}
-        {assistantId && (terminalId || reviewWorkspace) ? <MenuRule /> : null}
+        {assistantId && ((Platform.OS !== 'web' && terminalId) || reviewWorkspace) ? <MenuRule /> : null}
         {assistantId && memoryServed ? <MenuItem label="Memory" onPress={choose(() => router.push({ pathname: '/assistants/memory/[id]', params: { id: assistantId } }))} /> : null}
         {assistantId ? <MenuItem label="Assistant" onPress={choose(() => router.push({ pathname: '/assistants/[id]', params: { id: assistantId, manage: '1' } }))} /> : null}
         {assistantId ? <MenuItem label="All chats" onPress={choose(() => router.navigate('/'))} /> : null}

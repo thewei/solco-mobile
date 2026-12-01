@@ -436,8 +436,8 @@ export default function TerminalScreen() {
     <Screen
       back
       title="Terminal"
-      subtitle={[workspaceLabel, controlling ? 'on this phone' : watching ? 'watching the Mac' : ''].filter(Boolean).join(' · ') || undefined}
-      actions={[{ icon: IconDotsVertical, label: 'More', onPress: () => setMenuOpen(true) }]}>
+      subtitle={Terminal ? ([workspaceLabel, controlling ? 'on this phone' : watching ? 'watching the Mac' : ''].filter(Boolean).join(' · ') || undefined) : undefined}
+      actions={Terminal ? [{ icon: IconDotsVertical, label: 'More', onPress: () => setMenuOpen(true) }] : []}>
       <SafeAreaView edges={['bottom']} style={{ flex: 1, backgroundColor: colors.chrome }}>
         <KeyboardInset>
           {phase === 'reconnecting' ? <Banner tone="bad" text="Terminal disconnected. The Mac may have gone to sleep." action="Reconnect" onAction={reconnect} /> : null}
@@ -491,14 +491,26 @@ export default function TerminalScreen() {
           ) : null}
         </KeyboardInset>
       </SafeAreaView>
+      {/* Web has no native libghostty renderer: show a clear platform notice instead of an endless Connecting spinner. */}
+      {!Terminal ? (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.canvas }]}>
+          <EmptyState
+            icon={IconTerminal2}
+            title="Terminal is not available on Web"
+            text="The live terminal requires the Solco iOS or Android app."
+            action="Go back"
+            onAction={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+          />
+        </View>
+      ) : null}
       {/* A closed terminal is the design's `gone` page: an empty card with the way back. */}
-      {gone ? (
+      {Terminal && gone ? (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.canvas }]}>
           <EmptyState icon={IconTerminal2} title="This terminal no longer exists" text="It was closed on the Mac." action="Back to list" onAction={() => router.back()} />
         </View>
       ) : null}
       {/* Over the whole card, not the safe-area body: the design centres "Connecting…" on the card. */}
-      {phase === 'connecting' ? (
+      {Terminal && phase === 'connecting' ? (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.canvas }]}>
           <EmptyState spin icon={IconLoader2} title="Connecting…" text={`Opening the terminal on ${hostName}.`} />
         </View>
