@@ -41,11 +41,11 @@ export function AssistantDock({
 }) {
   const now = useNow();
   const write = usePersonalAgentWrite();
-  const seenAt = useResultsStore((state) => state.seen[detail?.assistant.id ?? ''] ?? 0);
+  const seen = useResultsStore((state) => state.seen[detail?.assistant.id ?? '']);
   const dismiss = useResultsStore((state) => state.dismiss);
   if (!detail) return null;
   const pending = canDecide ? detail.approvals.filter((a) => a.state === 'pending') : [];
-  const cards = resultCards(detail.results, seenAt, 8);
+  const cards = resultCards(detail.results, seen, 8);
   const total = pending.length + cards.length;
   if (total === 0) return null;
   const approvals = pending.slice(0, SHOWN);
@@ -70,7 +70,7 @@ export function AssistantDock({
           <Card key={card.result.taskId} padded gap={6}>
             <XStack alignItems="center" gap={8}>
               <Text flex={1} color={colors.text} fontSize={14} fontWeight="700" numberOfLines={1}>{card.result.title}</Text>
-              <Tap role="button" accessibilityLabel="Dismiss" onPress={() => dismiss(detail.assistant.id, card.result.at)} width={44} height={44} alignItems="center" justifyContent="center">
+              <Tap role="button" accessibilityLabel="Dismiss" onPress={() => dismiss(detail.assistant.id, card.result.taskId, card.result.at)} width={44} height={44} alignItems="center" justifyContent="center">
                 <Icon as={IconX} size="md" tone="muted" />
               </Tap>
             </XStack>

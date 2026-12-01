@@ -68,9 +68,20 @@ const RESULT_LABEL: Record<string, string> = { done: 'Finished', failed: 'Failed
  * the person last dismissed the cards, newest first. The filter lives in the core — the desktop reads the same projection — so
  * nothing here decides what counts as a result and no text is generated.
  */
-export function resultCards(results: readonly AssistantResult[], seenAt: number, limit = 3): ResultCard[] {
+export function resultCards(
+  results: readonly AssistantResult[],
+  seen: number | { watermark?: number; tasks?: Record<string, number> } | undefined,
+  limit = 3,
+): ResultCard[] {
+  const watermark = typeof seen === 'number' ? seen : (seen?.watermark ?? 0);
+  const dismissedTasks = typeof seen === 'number' ? undefined : seen?.tasks;
   return results
-    .filter((r) => r.at > seenAt)
+    .filter((r) => {
+      if (watermark > 0 && r.at <= watermark) return false;
+      const dismissedAt = dismissedTasks?.[r.taskId];
+      if (dismissedAt !== undefined && r.at <= dismissedAt) return false;
+      return true;
+    })
     .sort((a, b) => b.at - a.at)
     .slice(0, limit)
     .map((result) => ({ result, label: RESULT_LABEL[result.state] ?? result.state, failed: result.state === 'failed' }));

@@ -11,27 +11,36 @@ beforeEach(() => {
   useResultsStore.setState({ seen: {} });
 });
 
-describe('result-card watermark persistence', () => {
-  it('adopts the stored watermarks at start without writing', async () => {
-    storage.load.mockResolvedValue({ a_1: 500 });
+describe('result-card dismissal persistence', () => {
+  it('adopts the stored entries at start without writing', async () => {
+    storage.load.mockResolvedValue({ a_1: { watermark: 500, tasks: { t_1: 600 } } });
     await hydrateResultsSeen();
-    expect(useResultsStore.getState().seen).toEqual({ a_1: 500 });
+    expect(useResultsStore.getState().seen).toEqual({ a_1: { watermark: 500, tasks: { t_1: 600 } } });
     expect(storage.save).not.toHaveBeenCalled();
   });
 
-  it('saves every watermark on a dismissal and never moves one backwards', () => {
-    useResultsStore.getState().dismiss('a_1', 900);
-    useResultsStore.getState().dismiss('a_1', 400);
-    useResultsStore.getState().dismiss('a_2', 100);
-    expect(useResultsStore.getState().seen).toEqual({ a_1: 900, a_2: 100 });
-    expect(storage.save).toHaveBeenLastCalledWith({ a_1: 900, a_2: 100 });
+  it('records each dismissed taskId independently without advancing a global watermark', () => {
+    useResultsStore.getState().dismiss('a_1', 't_new', 900);
+    useResultsStore.getState().dismiss('a_1', 't_old', 400);
+    useResultsStore.getState().dismiss('a_2', 't_1', 100);
+    expect(useResultsStore.getState().seen).toEqual({
+      a_1: { tasks: { t_new: 900, t_old: 400 } },
+      a_2: { tasks: { t_1: 100 } },
+    });
+    expect(storage.save).toHaveBeenLastCalledWith({
+      a_1: { tasks: { t_new: 900, t_old: 400 } },
+      a_2: { tasks: { t_1: 100 } },
+    });
   });
 
-  it('keeps a dismissal made before the stored watermarks were read (newest wins)', async () => {
-    storage.load.mockResolvedValue({ a_1: 500, a_2: 700 });
+  it('merges a dismissal made before stored entries finished hydrating', async () => {
+    storage.load.mockResolvedValue({ a_1: { watermark: 500, tasks: { t_old: 600 } }, a_2: { tasks: { t_2: 700 } } });
     const pending = hydrateResultsSeen();
-    useResultsStore.getState().dismiss('a_1', 900);
+    useResultsStore.getState().dismiss('a_1', 't_new', 900);
     await pending;
-    expect(useResultsStore.getState().seen).toEqual({ a_1: 900, a_2: 700 });
+    expect(useResultsStore.getState().seen).toEqual({
+      a_1: { watermark: 500, tasks: { t_new: 900, t_old: 600 } },
+      a_2: { tasks: { t_2: 700 } },
+    });
   });
 });
