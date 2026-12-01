@@ -38,9 +38,18 @@ export interface ManagerView {
   p2pActive?: boolean;
 }
 
-export type Reason = 'network' | 'failure' | 'foreground' | 'launch' | 'retry' | 'upgrade';
+export type Reason = 'network' | 'failure' | 'foreground' | 'launch' | 'retry' | 'degrade' | 'upgrade';
 export type Signal = { t: 'network' } | { t: 'failure' } | { t: 'alive' } | { t: 'foreground' } | { t: 'background' };
 export type Decision = { route: 'direct'; address: DirectAddress } | { route: 'relay' } | { route: 'tailcat' };
+
+export interface ManagerState {
+  /** True while a user-visible connection / recovery / foreground / network race is in flight. */
+  connecting: boolean;
+  /** Latest measured RTT (ms) of the active/winning route, or null if not yet measured. */
+  rttMs: number | null;
+  /** Smoothed RTT jitter/fluctuation (ms) from consecutive samples, or null until 2+ samples. */
+  jitterMs: number | null;
+}
 
 export interface ManagerDeps {
   now(): number;
@@ -56,6 +65,8 @@ export interface ManagerDeps {
   refresh(): void;
   /** Evict idle pooled direct sockets before recovering from trouble so half-open connections are not reused. */
   resetDirectConnections?(): void;
+  /** Notified whenever connecting state or RTT/jitter telemetry changes. */
+  onStateChange?(state: ManagerState): void;
 }
 
 /** The phone's network flaps (several events per switch): act once, shortly after the last. */
@@ -102,6 +113,13 @@ export const CONFIRM_PAUSE_MS = 150;
 /** Staying on a promoted direct route this long clears bounce history; dropping sooner escalates cooldown. */
 export const FLAP_STABLE_MS = 60_000;
 export const FLAP_COOLDOWN_MS = [15_000, 30_000, 60_000, 120_000] as const;
+/**
+ * Sustained-degradation window before switching away from an active route (especially direct)
+ * on a speed/packet-loss fluctuation: re-check after DEGRADE_RECHECK_MS, and only switch once
+ * degradation persists across DEGRADE_WINDOW_MS with a faster verified alternative.
+ */
+export const DEGRADE_WINDOW_MS = 5_000;
+export const DEGRADE_RECHECK_MS = 2_500;
 /** A direct answer this quick ends the race at once (once Tier-0 siblings finish). */
 const DIRECT_INSTANT_MS = 150;
 
@@ -337,7 +355,7 @@ export function chooseRoute(
   return fallback;
 }
 
-const PRIORITY: Record<Reason, number> = { upgrade: 0, retry: 1, launch: 2, foreground: 3, failure: 4, network: 5 };
+const PRIORITY: Record<Reason, number> = { upgrade: 0, retry: 1, degrade: 2, launch: 3, foreground: 4, failure: 5, network: 6 };
 
 export interface ConnectionManager {
   signal(signal: Signal): void;
@@ -349,6 +367,10 @@ export interface ConnectionManager {
   launch(): Promise<void>;
   /** The active Mac (or its route) changed: forget the ladders and schedule an upgrade look when off Tier-0. */
   reset(): void;
+  /** Record an external RTT sample (e.g. from bootstrap) to keep latency/jitter telemetry fresh. */
+  recordRtt(rttMs: number): void;
+  /** Current connecting / latency / jitter snapshot. */
+  state(): ManagerState;
   dispose(): void;
 }
 
@@ -376,6 +398,32 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
   let directPromotedAt: number | null = null;
   let directPromotedKey: string | null = null;
   const flaps = new Map<string, { bounces: number; holdUntil: number }>();
+
+  // Sustained-degradation window: prevents switching routes on a single latency spike or transient hiccup.
+  let degradedSince: number | null = null;
+
+  // Connection telemetry state exposed to the UI.
+  let connecting = false;
+  let rttMs: number | null = null;
+  let jitterMs: number | null = null;
+
+  const snapshot = (): ManagerState => ({ connecting, rttMs, jitterMs });
+  const emitState = () => deps.onStateChange?.(snapshot());
+  const setConnecting = (next: boolean) => {
+    if (connecting === next) return;
+    connecting = next;
+    emitState();
+  };
+  const recordRtt = (rawMs: number) => {
+    if (!Number.isFinite(rawMs) || rawMs < 0) return;
+    const sample = Math.round(rawMs);
+    if (rttMs !== null) {
+      const delta = Math.abs(sample - rttMs);
+      jitterMs = jitterMs === null ? delta : Math.round(jitterMs * 0.6 + delta * 0.4);
+    }
+    rttMs = sample;
+    emitState();
+  };
 
   const clear = () => {
     if (timer !== null) deps.clearTimer(timer);
@@ -455,7 +503,7 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
 
   const run = async (reason: Reason): Promise<void> => {
     if (disposed) return;
-    if (!foreground && (reason === 'upgrade' || reason === 'retry' || reason === 'launch')) {
+    if (!foreground && (reason === 'upgrade' || reason === 'retry' || reason === 'degrade' || reason === 'launch')) {
       flushLaunchWaiters();
       return; // resumed by the next foreground
     }
@@ -469,10 +517,13 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
       return;
     }
     inflight = true;
+    if (reason !== 'upgrade') setConnecting(true);
     lastRaceAt = deps.now();
     try {
       const now = deps.now();
-      if (reason === 'failure' || reason === 'network' || reason === 'foreground') {
+      // Only evict pooled direct sockets upfront when we are NOT currently serving over direct,
+      // so a transient signal on an active direct route never kills healthy sockets before probing.
+      if (view.route !== 'direct' && (reason === 'failure' || reason === 'network' || reason === 'foreground')) {
         deps.resetDirectConnections?.();
       }
 
@@ -535,7 +586,7 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
       const directWaitMs =
         reason === 'upgrade'
           ? UPGRADE_DIRECT_WAIT_MS
-          : (reason === 'failure' || reason === 'foreground' || launching) && view.route === 'direct'
+          : (reason === 'failure' || reason === 'foreground' || reason === 'network' || reason === 'degrade' || launching) && view.route === 'direct'
             ? ACTIVE_DIRECT_WAIT_MS
             : FALLBACK_DIRECT_WAIT_MS;
 
@@ -546,6 +597,8 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
       // (the first step of the upgrade ladder), as the app always has on a non-optimal start.
       if (launching && fallbackServing && !result.direct) {
         failures = 0;
+        if (view.route === 'relay' && result.relay) recordRtt(result.relay.rtt);
+        else if (view.route === 'tailcat' && result.tailcat) recordRtt(result.tailcat.rtt);
         schedule('upgrade', UPGRADE_FIRST_MS);
         return;
       }
@@ -567,11 +620,12 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
 
       let decision: Decision = rawDecision;
       const activeDirect = view.route === 'direct' ? view.direct[0] : undefined;
+      let directConfirmedAfterFailure = false;
 
       // Confirm-before-downgrade: on an active direct route, a single transient hiccup (e.g. Tailscale
       // wakeup or half-open socket) must pass a quick pool-evicted confirm probe before falling back.
       if (
-        (reason === 'failure' || reason === 'foreground') &&
+        (reason === 'failure' || reason === 'foreground' || reason === 'network' || reason === 'degrade') &&
         view.route === 'direct' &&
         activeDirect !== undefined &&
         result.direct === null &&
@@ -579,8 +633,39 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
       ) {
         if (await confirmDirect(activeDirect)) {
           decision = { route: 'direct', address: activeDirect };
+          directConfirmedAfterFailure = true;
         }
         if (disposed) return;
+      }
+
+      // Sustained-degradation guard: do NOT switch away from an active direct route on a single
+      // latency spike or transient failure. Require degradation to persist across DEGRADE_WINDOW_MS
+      // with a verified, already-connected faster alternative before switching.
+      // (`launch` is cold-start discovery, and `network` where confirmDirect also failed means OS network changed.)
+      let heldByDegradeWindow = false;
+      if (
+        view.route === 'direct' &&
+        activeDirect !== undefined &&
+        decision.route !== 'direct' &&
+        reason !== 'launch' &&
+        !(reason === 'network' && result.direct === null)
+      ) {
+        const checkAt = deps.now();
+        if (degradedSince === null) {
+          degradedSince = checkAt;
+          heldByDegradeWindow = true;
+        } else if (checkAt - degradedSince < DEGRADE_WINDOW_MS) {
+          heldByDegradeWindow = true;
+        }
+        if (heldByDegradeWindow) {
+          const remaining = Math.max(200, Math.min(DEGRADE_RECHECK_MS, DEGRADE_WINDOW_MS - (checkAt - degradedSince)));
+          decision = { route: 'direct', address: result.direct?.address ?? activeDirect };
+          schedule('degrade', remaining);
+        } else {
+          degradedSince = null;
+        }
+      } else if (decision.route === 'direct') {
+        degradedSince = null;
       }
 
       // Confirm-before-promote: an address that previously flapped must pass two consecutive checks
@@ -609,6 +694,11 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
 
       decision = keepStickyFallback(reason, view, decision, result);
       failures = 0;
+
+      // Record RTT telemetry for the winning/serving route.
+      if (decision.route === 'direct' && result.direct) recordRtt(result.direct.rtt);
+      else if (decision.route === 'relay' && result.relay) recordRtt(result.relay.rtt);
+      else if (decision.route === 'tailcat' && result.tailcat) recordRtt(result.tailcat.rtt);
 
       const prevKey = activeDirect ? addressKey(activeDirect) : null;
       const changed = await deps.apply(view.id, decision, { reason, from: view.route, took: result.took });
@@ -642,15 +732,22 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
         directPromotedKey = null;
       }
 
-      // An upgrade look or a launch race that changes nothing must not disturb the sockets (a launch that
-      // confirms the stored route has nothing to rebuild; the first read has not even been made on a fresh client).
-      if (!changed && reason !== 'upgrade' && reason !== 'launch') deps.refresh();
+      // An upgrade look, launch race, or a direct route that answered cleanly without socket eviction
+      // must not disturb active sockets/WebSockets. Only refresh on actual failure/eviction or non-direct paths.
+      const shouldRefresh =
+        !changed &&
+        !heldByDegradeWindow &&
+        reason !== 'upgrade' &&
+        reason !== 'launch' &&
+        (view.route !== 'direct' || reason === 'failure' || directConfirmedAfterFailure);
+      if (shouldRefresh) deps.refresh();
       scheduleUpgrade(view, decision);
     } catch {
       failures += 1;
       schedule('retry', retryDelay());
     } finally {
       inflight = false;
+      setConnecting(false);
       flushLaunchWaiters();
       const next = queued;
       queued = null;
@@ -682,12 +779,13 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
         }
         case 'alive':
           failures = 0;
+          degradedSince = null;
           if (directPromotedAt !== null && deps.now() - directPromotedAt >= FLAP_STABLE_MS) {
             if (directPromotedKey) flaps.delete(directPromotedKey);
             directPromotedAt = null;
             directPromotedKey = null;
           }
-          if (timer !== null && timerReason === 'retry') clear();
+          if (timer !== null && (timerReason === 'retry' || timerReason === 'degrade')) clear();
           return;
         case 'background':
           foreground = false;
@@ -706,6 +804,10 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
     reset() {
       failures = 0;
       upgradeStep = 0;
+      degradedSince = null;
+      rttMs = null;
+      jitterMs = null;
+      emitState();
       clear();
       const view = deps.view();
       if (!view || !foreground || view.direct.length === 0) return;
@@ -726,6 +828,8 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
         schedule('launch', 0);
       });
     },
+    recordRtt,
+    state: snapshot,
     dispose() {
       disposed = true;
       clear();

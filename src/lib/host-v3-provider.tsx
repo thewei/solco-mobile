@@ -27,7 +27,7 @@ import { createContext, type PropsWithChildren, useCallback, useContext, useEffe
 
 import type { BootstrapV3, HostServingAddress } from '@/contracts/host-v3';
 import { createHostClientV3, HostV3Error, pairWithHost, routeAnswered, type HostClientV3 } from '@/lib/host-client-v3';
-import { createConnectionManager, LAUNCH_GATE_MS, type ConnectionManager, type Decision, type Signal } from '@/lib/connection-manager';
+import { createConnectionManager, LAUNCH_GATE_MS, type ConnectionManager, type Decision, type ManagerState, type Signal } from '@/lib/connection-manager';
 import {
   activateHost,
   activeRecord,
@@ -96,6 +96,10 @@ interface HostV3ContextValue {
   p2pActive: boolean;
   /** Current active route label (direct with via, relay, tailcat, or p2p). */
   route: RouteLabel | null;
+  /** Live connecting/probing state and RTT/jitter telemetry for the active route. */
+  connectionState: ManagerState;
+  /** Record a fresh RTT measurement (e.g. from bootstrap) for the active route. */
+  recordRtt(rttMs: number): void;
   /**
    * Reached through the relay: try to open a P2P link through it (needs the Mac's `capabilities.p2p`
    * and the native WebRTC module). Failure leaves the relay in place; a Mac without P2P is not asked
@@ -160,6 +164,7 @@ export function HostV3Provider({ children }: PropsWithChildren) {
   // instead of crossing the stored relay or tunnel first. Only the stored-book load raises it; pairing,
   // switching Macs and every later race never do.
   const [launchGate, setLaunchGate] = useState(false);
+  const [managerState, setManagerState] = useState<ManagerState>({ connecting: false, rttMs: null, jitterMs: null });
   // The latest book, so two quick actions never build on a stale one; writes are chained in order.
   const bookRef = useRef<HostBookV3>(book);
   const writes = useRef<Promise<void>>(Promise.resolve());
@@ -504,22 +509,15 @@ export function HostV3Provider({ children }: PropsWithChildren) {
         void managerDeps.current.queryClient.invalidateQueries({ queryKey: ['v3'] });
       },
       resetDirectConnections: () => managerDeps.current.transport?.resetConnections?.(),
+      onStateChange: (next) => setManagerState(next),
     });
   }
   const signal = useCallback((next: Signal) => {
-    // A WebRTC link does not survive a network switch (no ICE restart): leave it at once, the relay serves meanwhile.
-    if (next.t === 'network' && p2pRef.current) {
-      p2pRef.current.route.close();
-      setP2P(null);
-    }
-    // Old pooled sockets and tunnel paths on the previous network go stale silently: clear both before the race.
-    if (next.t === 'network') {
-      transport?.resetConnections?.();
-      lastTunnelRebuild.current = Date.now();
-      void resetTailcatClients();
-    }
     managerRef.current?.signal(next);
-  }, [transport]);
+  }, []);
+  const recordRtt = useCallback((rttMs: number) => {
+    managerRef.current?.recordRtt(rttMs);
+  }, []);
   useEffect(() => () => managerRef.current?.dispose(), []);
   // Only reset the upgrade/retry ladders when switching to a different Mac (or initial hydration);
   // route switches applied by ConnectionManager itself already schedule the next ladder step.
@@ -631,23 +629,24 @@ export function HostV3Provider({ children }: PropsWithChildren) {
     }
   }, [p2p, book.activeId, connection, record?.lastRoute]);
 
-  // The active Mac moved to another address or switched between direct and relay (same
-  // certificate): what was cached came from the old way in.
-  const lastConnection = useRef<HostConnectionV3 | null>(null);
+  // The active Mac moved to another address or switched between direct, tunnel, and relay (same
+  // certificate): what was cached came from the old way in, so refetch seamlessly in the background.
+  const lastConnection = useRef<{ connection: HostConnectionV3 | null; route: string | null }>({ connection: null, route: null });
   useEffect(() => {
     const previous = lastConnection.current;
-    lastConnection.current = connection;
+    lastConnection.current = { connection, route: activeRoute };
     if (
-      previous &&
+      previous.connection &&
       connection &&
-      previous.fingerprint === connection.fingerprint &&
-      (previous.host !== connection.host ||
-        previous.port !== connection.port ||
-        Boolean(previous.relay) !== Boolean(connection.relay))
+      previous.connection.fingerprint === connection.fingerprint &&
+      (previous.connection.host !== connection.host ||
+        previous.connection.port !== connection.port ||
+        Boolean(previous.connection.relay) !== Boolean(connection.relay) ||
+        previous.route !== activeRoute)
     ) {
       void queryClient.invalidateQueries({ queryKey: ['v3'] });
     }
-  }, [connection, queryClient]);
+  }, [connection, activeRoute, queryClient]);
 
   const hosts = useMemo(() => sortedHosts(book), [book]);
   // While the cold-start gate holds, the app is in the state it already knows from before the book loaded:
@@ -661,8 +660,8 @@ export function HostV3Provider({ children }: PropsWithChildren) {
     return routeOf(record);
   }, [record, p2pRoute]);
   const value = useMemo<HostV3ContextValue>(
-    () => ({ status, connection: gatedConnection, client: gatedClient, hosts, activeId: book.activeId, pinnedAvailable: transport !== null, pair, switchTo, remove, probe, signal, p2pActive: p2pRoute !== undefined, route: currentRoute, connectP2P, markConnected, noteNet }),
-    [status, gatedConnection, gatedClient, hosts, book.activeId, transport, pair, switchTo, remove, probe, signal, p2pRoute, currentRoute, connectP2P, markConnected, noteNet],
+    () => ({ status, connection: gatedConnection, client: gatedClient, hosts, activeId: book.activeId, pinnedAvailable: transport !== null, pair, switchTo, remove, probe, signal, p2pActive: p2pRoute !== undefined, route: currentRoute, connectionState: managerState, recordRtt, connectP2P, markConnected, noteNet }),
+    [status, gatedConnection, gatedClient, hosts, book.activeId, transport, pair, switchTo, remove, probe, signal, p2pRoute, currentRoute, managerState, recordRtt, connectP2P, markConnected, noteNet],
   );
   return <HostV3Context.Provider value={value}>{children}</HostV3Context.Provider>;
 }

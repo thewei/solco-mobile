@@ -40,10 +40,15 @@ function useForgetOnUnauthorized(error: unknown) {
 let lastStamped: string | null = null;
 
 export function useBootstrapV3() {
-  const { client, activeId, markConnected, noteNet } = useHostV3();
+  const { client, activeId, markConnected, noteNet, recordRtt } = useHostV3();
   const query = useQuery({
     queryKey: ['v3', 'bootstrap'],
-    queryFn: () => client!.bootstrap(),
+    queryFn: async () => {
+      const startedAt = Date.now();
+      const data = await client!.bootstrap();
+      recordRtt(Date.now() - startedAt);
+      return data;
+    },
     enabled: client !== null,
     retry: 1,
   });

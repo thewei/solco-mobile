@@ -10,7 +10,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 ../CLAUDE.md
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ActivityIndicator, ScrollView, View } from 'react-native';
 import { Text } from 'tamagui';
 
 import { Banner } from '@/components/banner';
@@ -33,6 +33,8 @@ import { useHostFeedback, useHostInstance, usePersonalAgentOverview, useTreeV3 }
 import { threadMatch, threadSections } from '@/features/host/thread-model';
 import { HostV3Error } from '@/lib/host-client-v3';
 import { useHostV3 } from '@/lib/host-v3-provider';
+import type { ManagerState } from '@/lib/connection-manager';
+import type { RouteLabel } from '@/lib/route-optimizer';
 import { useBackHandler } from '@/lib/use-back-handler';
 import { usePhoneNetwork } from '@/lib/use-phone-network';
 import { useNow } from '@/lib/use-now';
@@ -45,20 +47,108 @@ const EARLIER_STEP = 20;
 /** The list keeps this much clear under its last row so the FAB never covers it. */
 const FAB_TAIL = 96;
 
-function Wordmark() {
+function shortRouteName(route: RouteLabel | null): string {
+  if (!route) return '';
+  if (route.route === 'relay') return 'Relay';
+  if (route.route === 'tailcat') return 'Tunnel';
+  if (route.route === 'p2p') return 'P2P';
+  if (route.via === 'Tailscale') return 'TS';
+  return route.via ?? 'Direct';
+}
+
+function ConnectionPill({
+  connecting,
+  blocked,
+  route,
+  telemetry,
+}: {
+  connecting: boolean;
+  blocked: boolean;
+  route: RouteLabel | null;
+  telemetry: ManagerState;
+}) {
+  if (!connecting && !route && !blocked) return null;
+
+  const dotColor = blocked
+    ? colors.danger
+    : route?.route === 'relay' || route?.route === 'tailcat'
+      ? colors.attention
+      : colors.success;
+
+  let label: string;
+  if (connecting) {
+    const name = shortRouteName(route);
+    label = name ? `Connecting · ${name}` : 'Connecting';
+  } else {
+    const name = shortRouteName(route) || 'Offline';
+    const rtt = telemetry.rttMs !== null ? ` · ${telemetry.rttMs}ms` : '';
+    const jitter = telemetry.rttMs !== null && telemetry.jitterMs !== null ? ` ±${telemetry.jitterMs}` : '';
+    label = `${name}${rtt}${jitter}`;
+  }
+
   return (
-    <View style={{ flex: 1, minWidth: 0, paddingLeft: 17, paddingRight: 8 }}>
-      <Text color={colors.text} fontSize={typeScale.appbar.fontSize} lineHeight={typeScale.appbar.lineHeight} fontWeight="700" letterSpacing={-0.2} numberOfLines={1}>
+    <View
+      accessibilityLabel={label}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        height: 22,
+        paddingHorizontal: 8,
+        borderRadius: 11,
+        backgroundColor: colors.surface,
+        borderWidth: 1,
+        borderColor: colors.border,
+        marginLeft: 8,
+        flexShrink: 1,
+        minWidth: 0,
+      }}>
+      {connecting ? (
+        <View style={{ width: 12, height: 12, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="small" color={colors.accentText} style={{ transform: [{ scale: 0.62 }] }} />
+        </View>
+      ) : (
+        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: dotColor }} />
+      )}
+      <Text
+        color={colors.textMuted}
+        fontSize={11}
+        lineHeight={14}
+        fontWeight="500"
+        numberOfLines={1}
+        ellipsizeMode="tail"
+        style={{ fontVariant: ['tabular-nums'], flexShrink: 1 }}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+function Wordmark({
+  connecting,
+  blocked,
+  route,
+  telemetry,
+}: {
+  connecting: boolean;
+  blocked: boolean;
+  route: RouteLabel | null;
+  telemetry: ManagerState;
+}) {
+  return (
+    <View style={{ flex: 1, minWidth: 0, paddingLeft: 17, paddingRight: 8, flexDirection: 'row', alignItems: 'center' }}>
+      <Text color={colors.text} fontSize={typeScale.appbar.fontSize} lineHeight={typeScale.appbar.lineHeight} fontWeight="700" letterSpacing={-0.2} numberOfLines={1} style={{ flexShrink: 0 }}>
         Solco
         <Text color={colors.textMuted} fontSize={typeScale.appbar.fontSize} lineHeight={typeScale.appbar.lineHeight} fontWeight="400" letterSpacing={0}>{' Mobile'}</Text>
       </Text>
+      <ConnectionPill connecting={connecting} blocked={blocked} route={route} telemetry={telemetry} />
     </View>
   );
 }
 
 export default function ChatsScreen() {
   const router = useRouter();
-  const { connection } = useHostV3();
+  const { status, connection, route, connectionState } = useHostV3();
   const { bootstrap, instance } = useHostInstance();
   const tree = useTreeV3(instance);
   const now = useNow();
@@ -233,7 +323,18 @@ export default function ChatsScreen() {
   return (
     <Screen
       back={searching ? closeSearch : undefined}
-      bar={searching ? <SearchField value={query} onChangeText={setQuery} placeholder="Search chats" /> : <Wordmark />}
+      bar={
+        searching ? (
+          <SearchField value={query} onChangeText={setQuery} placeholder="Search chats" />
+        ) : (
+          <Wordmark
+            connecting={status === 'loading' || connectionState.connecting}
+            blocked={blocked}
+            route={route}
+            telemetry={connectionState}
+          />
+        )
+      }
       actions={searching ? [filter] : [{ icon: IconSearch, label: 'Search chats', onPress: () => setSearching(true) }, filter]}>
       {body}
       {instance && launchKinds.length > 0 && !loading && !empty && !(blocked && !hasData) ? (
