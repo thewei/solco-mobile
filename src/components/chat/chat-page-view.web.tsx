@@ -21,12 +21,35 @@ export function ChatPageView({ state, conversationId, route, seedDraft = '', ope
     [scheme, route, conversationId, seedDraft],
   );
   const post = (message: ToPage) => frame.current?.contentWindow?.postMessage(JSON.stringify(message), '*');
-  const latest = useRef({ state, onCall, onReady });
-  latest.current = { state, onCall, onReady };
+  const latest = useRef({ state, openSubagent, onCall, onReady });
+  latest.current = { state, openSubagent, onCall, onReady };
+  const pageReady = useRef(false);
+  const asked = useRef(false);
+  const readyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const tryOpenSubagent = () => {
+    const { state: current, openSubagent: target } = latest.current;
+    if (!pageReady.current || asked.current || !target || !current?.subagents?.some((sub) => sub.id === target)) return;
+    asked.current = true;
+    post(eventMessage('chat:subagent-open', target));
+  };
+
+  useEffect(() => {
+    pageReady.current = false;
+    asked.current = false;
+  }, [html]);
+
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow || typeof event.data !== 'string') return;
       if (isPageReady(event.data)) {
+        if (readyTimer.current) {
+          clearTimeout(readyTimer.current);
+          readyTimer.current = null;
+        }
+        pageReady.current = true;
+        if (latest.current.state) post(eventMessage('chat:updated', latest.current.state));
+        tryOpenSubagent();
         latest.current.onReady?.();
         return;
       }
@@ -38,7 +61,13 @@ export function ChatPageView({ state, conversationId, route, seedDraft = '', ope
       );
     };
     window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      if (readyTimer.current) {
+        clearTimeout(readyTimer.current);
+        readyTimer.current = null;
+      }
+    };
   }, []);
 
   // The bar's Back for the Feedback page: one event per press (a mount with 0 sends nothing).
@@ -49,14 +78,10 @@ export function ChatPageView({ state, conversationId, route, seedDraft = '', ope
     post(eventMessage('feedback:back', ''));
   }, [backSignal]);
 
-  const asked = useRef(false);
   useEffect(() => {
-    if (!state) return;
+    if (!state || !pageReady.current) return;
     post(eventMessage('chat:updated', state));
-    if (!asked.current && openSubagent && state.subagents?.some((sub) => sub.id === openSubagent)) {
-      asked.current = true;
-      post(eventMessage('chat:subagent-open', openSubagent));
-    }
+    tryOpenSubagent();
   }, [state, openSubagent]);
 
   return (
@@ -67,7 +92,16 @@ export function ChatPageView({ state, conversationId, route, seedDraft = '', ope
       sandbox="allow-scripts allow-same-origin allow-popups"
       onLoad={() => {
         if (latest.current.state) post(eventMessage('chat:updated', latest.current.state));
-        setTimeout(() => latest.current.onReady?.(), 600);
+        if (readyTimer.current) clearTimeout(readyTimer.current);
+        readyTimer.current = setTimeout(() => {
+          readyTimer.current = null;
+          if (!pageReady.current) {
+            pageReady.current = true;
+            if (latest.current.state) post(eventMessage('chat:updated', latest.current.state));
+            tryOpenSubagent();
+          }
+          latest.current.onReady?.();
+        }, 600);
       }}
       style={{ flex: 1, width: '100%', height: '100%', border: 0, background: 'transparent' }}
     />
