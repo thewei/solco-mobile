@@ -40,6 +40,7 @@ import { KeyboardInset } from '@/components/keyboard-inset';
 import { Menu, MenuItem, MenuRule } from '@/components/menu';
 import { Fade, Skeleton } from '@/components/motion';
 import { Screen } from '@/components/screen';
+import { chatOpMode } from '@/features/chat/op-mode';
 import { refusalText } from '@/features/chat/refusals';
 import { createChatController, type ChatOps } from '@/features/chat-web/controller';
 import { COORDINATOR_CHAT_PREFIX, coordinatorHistoryFrame, isCoordinatorChatId } from '@/features/chat-web/coordinator-history';
@@ -357,15 +358,16 @@ export default function ChatScreen() {
   );
 
   const [pageState, setPageState] = useState<PageState | null>(null);
+  const opMode = chatOpMode({ pending: pending !== null, pane, offlineId });
   const opsRef = useRef<ChatOps | null>(null);
   opsRef.current = {
     send: async (text, interrupt) => {
-      if (pending) {
+      if (opMode === 'pending') {
         if (inFlight.current) throw new Error('The agent is still starting — one moment.');
         await runLaunch(text);
         return;
       }
-      if (offlineId && !pane) {
+      if (opMode === 'offline') {
         await startConversation(text);
         return;
       }
@@ -375,7 +377,7 @@ export default function ChatScreen() {
       });
     },
     stop: async () => {
-      if (pending) throw new Error('Nothing is running yet.');
+      if (opMode === 'pending') throw new Error('Nothing is running yet.');
       if (!client || !instance || !pane) throw new Error(NOT_CONNECTED);
       await client.stopChat(instance, pane).catch((e: unknown) => {
         throw sentence(e);
@@ -388,8 +390,8 @@ export default function ChatScreen() {
       });
     },
     catalog: async () => {
-      // While pending the page gets the folder's draft catalog — the same one compose's page reads.
-      if (pending) {
+      // While pending (before a real pane is adopted) the page gets the folder's draft catalog — the same one compose's page reads.
+      if (opMode === 'pending' && pending) {
         if (!client || !instance || !pending.target || !pending.kind) throw new Error(NOT_CONNECTED);
         return client.draftCatalog(instance, draftFolder(pending.target), pending.kind);
       }
@@ -399,7 +401,7 @@ export default function ChatScreen() {
     openTerminal,
     older,
     files: async (token) => {
-      if (pending) {
+      if (opMode === 'pending' && pending) {
         if (!client || !instance || !pending.target) return [];
         return client.draftFiles(instance, draftFolder(pending.target), token);
       }
