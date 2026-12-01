@@ -107,6 +107,10 @@ export default function ComposeScreen() {
   const [pickedKind, setPickedKind] = useState(first(params.kind));
   const kind = agentKinds.some((k) => k.id === pickedKind) ? pickedKind : (agentKinds[0]?.id ?? '');
   const kindLabel = agentKinds.find((k) => k.id === kind)?.label ?? '';
+  const [pickedModel, setPickedModel] = useState('');
+  useEffect(() => {
+    setPickedModel('');
+  }, [kind]);
   const [sheet, setSheet] = useState<'workspace' | 'host' | 'agent' | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -196,6 +200,10 @@ export default function ComposeScreen() {
     },
     openMicrophoneSettings: () => void Linking.openSettings(),
     provider: () => kindLabel || undefined,
+    model: () => pickedModel || undefined,
+    switchModel: (id) => {
+      setPickedModel(id);
+    },
     outline: () => useChatPrefsStore.getState().chatOutline,
   };
   // A new agent or folder is a new catalog: the controller asks the Host once per (kind, folder).
@@ -230,6 +238,8 @@ export default function ComposeScreen() {
           transcribe: (audioBase64, mime) => opsRef.current!.transcribe(audioBase64, mime),
           openMicrophoneSettings: () => opsRef.current!.openMicrophoneSettings(),
           provider: () => opsRef.current!.provider?.(),
+          model: () => opsRef.current!.model?.(),
+          switchModel: (id) => opsRef.current!.switchModel?.(id),
           outline: () => opsRef.current!.outline?.() ?? false,
         },
         setPageState,
@@ -241,7 +251,7 @@ export default function ComposeScreen() {
   useEffect(() => {
     // A refused start reads as the sentence above the composer, exactly as a failed start does on Chat.
     controller.feed({ phase: 'live', frame: null, fallbackStatus: 'idle', draft: true, ...(notice ? { outcome: notice } : {}) });
-  }, [controller, attachServed, voiceServed, kindLabel, notice]);
+  }, [controller, attachServed, voiceServed, kindLabel, pickedModel, notice]);
 
   // A new draft conversation (kind or folder changed) reloads the page under the cover again.
   useEffect(() => {

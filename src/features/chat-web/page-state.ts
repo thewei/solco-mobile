@@ -194,6 +194,8 @@ export interface PageInput {
   features?: PageFeatures;
   /** The agent's display name while no conversation states one (the new-session draft). */
   provider?: string;
+  /** The chosen model id while no conversation states one (the new-session draft). */
+  model?: string;
   /** One line above the composer (a failed start), overriding the queue view's line. */
   outcome?: string;
 }
@@ -236,6 +238,7 @@ export function toPageState(input: PageInput): PageState {
       ...(input.draft ? { draft: true } : {}),
       disposition: dispositionOf(input.fallbackStatus),
       ...(input.provider ? { provider: input.provider } : {}),
+      ...(input.model ? { model: input.model } : {}),
       ...queueView(input),
       ...(input.outcome ? { outcome: input.outcome } : {}),
       ...(input.canReview ? { canReview: true } : {}),

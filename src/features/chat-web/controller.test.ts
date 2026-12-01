@@ -356,12 +356,37 @@ describe('catalog and model switch', () => {
     await expect(c.call('chat.SwitchModel', ['x'])).rejects.toThrow(/picker/);
   });
 
-  it('switches by sending the agent\'s own typed command', async () => {
+  it('switches by sending the agent\'s own typed command without echoing a fake user turn', async () => {
     const { c, ops } = setup({ catalog: vi.fn().mockResolvedValue(host) });
+    c.feed({ phase: 'live', frame: frame() });
     await c.call('chat.SwitchModel', [' anthropic/sonnet ']);
     expect(ops.send).toHaveBeenCalledWith('/model anthropic/sonnet', false);
+    expect(c.state().turns).toEqual([]);
+    expect(c.state().echoPending).toBeUndefined();
     await expect(c.call('chat.SwitchModel', ['a\nb'])).rejects.toThrow(/Invalid/);
     await expect(c.call('chat.SwitchModel', [''])).rejects.toThrow(/Invalid/);
+  });
+
+  it('records model selection in draft mode without sending or launching a session', async () => {
+    let picked = '';
+    const switchModel = vi.fn((id: string) => {
+      picked = id;
+    });
+    const { c, ops } = setup({
+      catalog: vi.fn().mockResolvedValue(host),
+      switchModel,
+      model: () => picked || undefined,
+    });
+    c.feed({ phase: 'live', frame: null, fallbackStatus: 'idle', draft: true });
+    await c.call('chat.SwitchModel', [' anthropic/sonnet ']);
+    expect(switchModel).toHaveBeenCalledWith('anthropic/sonnet');
+    expect(ops.send).not.toHaveBeenCalled();
+    expect(c.state().model).toBe('anthropic/sonnet');
+
+    const withoutHandler = setup({ catalog: vi.fn().mockResolvedValue(host) });
+    withoutHandler.c.feed({ phase: 'live', frame: null, fallbackStatus: 'idle', draft: true });
+    await expect(withoutHandler.c.call('chat.SwitchModel', ['anthropic/sonnet'])).rejects.toThrow(/Start the session/);
+    expect(withoutHandler.ops.send).not.toHaveBeenCalled();
   });
 });
 

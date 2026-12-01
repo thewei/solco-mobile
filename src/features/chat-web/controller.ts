@@ -64,6 +64,10 @@ export interface ChatOps {
   openMicrophoneSettings(): void;
   /** The agent's display name before any conversation states one (only the new-session draft has no frame). */
   provider?(): string | undefined;
+  /** The chosen model id before any conversation states one (only the new-session draft has no frame). */
+  model?(): string | undefined;
+  /** Records a model selection in draft mode without launching or sending a chat message. */
+  switchModel?(id: string): Promise<void> | void;
   /** Whether the conversation outline (TOC) rail is enabled. Default false. */
   outline?(): boolean;
 }
@@ -127,6 +131,7 @@ export function createChatController(paneId: string, ops: ChatOps, onChange: (st
       frame: input.frame,
       fallbackStatus: input.fallbackStatus,
       provider: ops.provider?.(),
+      model: ops.model?.(),
       echo,
       // A standing echo is the transcript until the stream confirms it: no connecting flash over the row,
       // and the `waiting` invite (a launch pending) wins over the connecting spinner.
@@ -275,7 +280,13 @@ export function createChatController(paneId: string, ops: ChatOps, onChange: (st
           if (id === '' || /[\r\n]/.test(id)) throw new Error('Invalid model.');
           const { verb } = await loadCatalog();
           if (verb === '') throw new Error('This agent switches models through its own picker.');
-          return deliver(`${verb}${id}`, false);
+          if (input.draft) {
+            if (!ops.switchModel) throw new Error('Start the session before switching models.');
+            await ops.switchModel(id);
+            return build();
+          }
+          await ops.send(`${verb}${id}`, false);
+          return build();
         }
         case 'chat.ListFiles':
           // A suggestion list, not an action: a Host that cannot answer just shows none.
