@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import Animated, { FadeInDown, FadeOut } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from 'tamagui';
 
 import { colors, radii, type as typeScale } from '@/theme/tokens';
@@ -22,6 +23,7 @@ const PLAIN_MS = 1800;
 const ACTION_MS = 6000;
 
 export function useToast() {
+  const insets = useSafeAreaInsets();
   const [state, setState] = useState<ToastState | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const counter = useRef(0);
@@ -50,7 +52,7 @@ export function useToast() {
   );
 
   const toast = state ? (
-    <Animated.View key={state.id} entering={FadeInDown.duration(200)} exiting={FadeOut.duration(200)} pointerEvents="box-none" style={{ position: 'absolute', left: 16, right: 16, bottom: 16 }}>
+    <Animated.View key={state.id} entering={FadeInDown.duration(200)} exiting={FadeOut.duration(200)} pointerEvents="box-none" style={{ position: 'absolute', left: 16 + insets.left, right: 16 + insets.right, bottom: 16 + insets.bottom }}>
       <View
         accessibilityLiveRegion="polite"
         style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 16, borderRadius: radii.toast, backgroundColor: colors.toast, elevation: 6 }}>

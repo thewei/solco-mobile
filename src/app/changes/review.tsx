@@ -8,6 +8,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { FlatList, Platform, Pressable, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from 'tamagui';
 
 import { Banner } from '@/components/banner';
@@ -72,6 +73,7 @@ function FileRow({ file, open, staged, canStage, busy, onToggle, onStage }: { fi
 
 export default function ReviewScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ workspaceId: string; instance?: string; title?: string; path?: string }>();
   const workspaceId = first(params.workspaceId);
   const focusPath = first(params.path);
@@ -196,7 +198,7 @@ export default function ReviewScreen() {
           }}
         />
         {canWrite && plan ? (
-          <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 14, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.chrome }}>
+          <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 14 + insets.bottom, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.chrome }}>
             <PillButton
               fill
               size="lg"

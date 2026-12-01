@@ -60,7 +60,7 @@ export function AppBar({ title, subtitle, back, actions = [], children }: { titl
   const insets = useSafeAreaInsets();
   const onBack = useBack(back);
   return (
-    <View style={{ backgroundColor: colors.chrome, paddingTop: insets.top }}>
+    <View style={{ backgroundColor: colors.chrome, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: metrics.appBar.height + metrics.appBar.paddingBottom, paddingHorizontal: 4, paddingBottom: metrics.appBar.paddingBottom }}>
         {onBack ? <BarButton icon={IconArrowLeft} label="Back" onPress={onBack} /> : null}
         {children ?? (
@@ -97,12 +97,13 @@ export function Screen({
 }) {
   // Subscribe to scheme changes so chrome/canvas/AppBar repaint without remounting the navigation tree.
   useScheme();
+  const insets = useSafeAreaInsets();
   return (
     <View style={{ flex: 1, backgroundColor: colors.chrome }}>
       <AppBar title={title} subtitle={subtitle} back={back} actions={actions}>
         {bar}
       </AppBar>
-      <View style={{ flex: 1, backgroundColor: colors.canvas, borderTopLeftRadius: radii.lg, borderTopRightRadius: radii.lg, overflow: 'hidden' }}>{children}</View>
+      <View style={{ flex: 1, backgroundColor: colors.canvas, borderTopLeftRadius: radii.lg, borderTopRightRadius: radii.lg, overflow: 'hidden', paddingLeft: insets.left, paddingRight: insets.right }}>{children}</View>
       {overlay}
     </View>
   );
