@@ -38,6 +38,8 @@ Baseline:
 - Gorhom Bottom Sheet 5 for Workspace/Project jump sheets and other modal sheet flows; SDK 54 `@expo/ui` stays deferred because its SwiftUI/Compose surface is still beta/alpha.
 - TanStack Query for Host/server state, Zustand only for small client-local state, Zod at external data boundaries, SecureStore for device credentials.
 
+`react-native-webrtc` is built on libwebrtc M155 and **carries no H.265 codec** (the upstream H.265 request is closed `wontfix`; verified 2026-12-01). Video codec choices must therefore not assume "the phone can decode HEVC": Remote Desktop cannot move to HEVC by changing only the Mac-side encoder — the phone side has to gain a decoder first. Inside WebRTC the usable video codecs are H.264, VP8 and VP9.
+
 ## Web / PWA local integration
 
 Before touching `scripts/serve-web.mjs`, `.prox.yaml`, the Host wire fixtures or WebSocket credentials, read `scripts/CLAUDE.md`, `src/contracts/CLAUDE.md` and `src/lib/CLAUDE.md` (the rules were moved there word for word); the runbook is `docs/web-pwa-local-domain.md`. Never reintroduce header-based WS auth, never edit fixtures by hand.
