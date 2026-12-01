@@ -1066,6 +1066,7 @@ export function useChatStream(instance: string | null, paneId: string | null, li
   useEffect(() => {
     if (!client || !instance || !paneId) return undefined;
     let stopped = false;
+    let terminal = false;
     // Reconnects can overlap a delayed close/probe from the previous socket.
     // Only the newest generation may touch the visible Chat or schedule work.
     let generation = 0;
@@ -1106,6 +1107,7 @@ export function useChatStream(instance: string | null, paneId: string | null, li
           if (stopped || ticket !== generation) return;
           if (error instanceof HostV3Error && error.kind === 'http' && error.code === 'no_conversation') return waitForConversation();
           if (error instanceof HostV3Error && error.kind === 'http' && error.status === 404) {
+            terminal = true;
             const k = chatFrameKey(instance, paneId);
             if (k) chatFrameCache.delete(k);
             setFrame(null);
@@ -1117,6 +1119,11 @@ export function useChatStream(instance: string | null, paneId: string | null, li
       );
     };
     const connect = () => {
+      if (stopped || terminal) return;
+      if (timer) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
       const ticket = ++generation;
       socket?.close();
       let gotFrame = false;
@@ -1138,6 +1145,7 @@ export function useChatStream(instance: string | null, paneId: string | null, li
             return waitForConversation();
           }
           if (event.gone) {
+            terminal = true;
             if (k) cacheDelete(k);
             setFrame(null);
             setPhase('gone');
@@ -1153,7 +1161,7 @@ export function useChatStream(instance: string | null, paneId: string | null, li
     const appSub =
       Platform.OS !== 'web'
         ? AppState.addEventListener('change', (state) => {
-            if (state === 'active' && !stopped) {
+            if (state === 'active' && !stopped && !terminal) {
               connect();
             }
           })
