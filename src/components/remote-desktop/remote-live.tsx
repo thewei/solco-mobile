@@ -96,7 +96,7 @@ function Pill({ children, shrink = false }: { children: React.ReactNode; shrink?
 
 function RoundButton({ as, label, onPress, active = false, disabled = false }: { as: Glyph; label: string; onPress?: () => void; active?: boolean; disabled?: boolean }) {
   return (
-    <Tap key={fillKey(active)} role="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} width={40} height={40} borderRadius={20} alignItems="center" justifyContent="center" opacity={disabled ? 0.35 : 1} backgroundColor={active ? colors.accentSoft : 'transparent'}>
+    <Tap key={fillKey(active)} role="button" accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} hitSlop={4} onPress={onPress} width={40} height={40} borderRadius={20} alignItems="center" justifyContent="center" opacity={disabled ? 0.35 : 1} backgroundColor={active ? colors.accentSoft : 'transparent'}>
       <Icon as={as} tone={active ? 'accent' : 'text'} />
     </Tap>
   );
@@ -116,7 +116,7 @@ function DockItem({ as, label, onPress, active = false }: { as: Glyph; label: st
 /** Fit | Original: the shown window at the phone's size, or at its own (the Mac gives it back at once). */
 function FitSwitch({ fit, onChange }: { fit: boolean; onChange: (fit: boolean) => void }) {
   const seg = (on: boolean, label: string) => (
-    <Tap role="button" accessibilityLabel={label} accessibilityState={{ selected: fit === on }} onPress={() => onChange(on)} height={32} paddingHorizontal="$2.5" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={fit === on ? colors.accentSoft : 'transparent'}>
+    <Tap role="button" accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: fit === on }} hitSlop={8} onPress={() => onChange(on)} height={36} paddingHorizontal="$2.5" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={fit === on ? colors.accentSoft : 'transparent'}>
       <Text color={fit === on ? colors.accentText : colors.textMuted} fontSize={12} fontWeight="650">{label}</Text>
     </Tap>
   );
@@ -140,7 +140,7 @@ function SizeSwitch({ size, percent, onChange }: { size: DisplaySize; percent: n
   return (
     <XStack alignItems="center">
       {DISPLAY_SIZE_ORDER.map((key) => (
-        <Tap key={key} role="button" accessibilityLabel={SIZE_LABELS[key]} accessibilityState={{ selected: size === key }} onPress={() => onChange(key)} height={32} paddingHorizontal="$2.5" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={size === key ? colors.accentSoft : 'transparent'}>
+        <Tap key={key} role="button" accessibilityRole="button" accessibilityLabel={SIZE_LABELS[key]} accessibilityState={{ selected: size === key }} hitSlop={8} onPress={() => onChange(key)} height={36} paddingHorizontal="$2.5" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={size === key ? colors.accentSoft : 'transparent'}>
           <Text color={size === key ? colors.accentText : colors.textMuted} fontSize={12} fontWeight="650">{SIZE_SHORT[key]}</Text>
         </Tap>
       ))}
@@ -413,7 +413,7 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = 
           <Pill shrink>
             {transferActive ? <ActivityIndicator color={colors.textMuted} style={{ marginLeft: 8 }} /> : null}
             <Text color={transfer.status === 'failed' ? colors.danger : colors.text} fontSize={13} paddingHorizontal="$2" paddingVertical="$1" flexShrink={1}>{transferLine(transfer)}</Text>
-            <Tap role="button" accessibilityLabel={transferActive ? 'Cancel transfer' : 'Dismiss'} onPress={() => (transferActive ? session.transferCancel() : session.transferDismiss())} width={32} height={32} borderRadius={16} alignItems="center" justifyContent="center">
+            <Tap role="button" accessibilityRole="button" accessibilityLabel={transferActive ? 'Cancel transfer' : 'Dismiss'} hitSlop={8} onPress={() => (transferActive ? session.transferCancel() : session.transferDismiss())} width={36} height={36} borderRadius={18} alignItems="center" justifyContent="center">
               <Icon as={IconX} tone="muted" />
             </Tap>
           </Pill>
@@ -452,7 +452,7 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = 
               {snap.reconnecting.attempt > 1 ? <Text color={colors.textMuted} fontSize={11}>{`Attempt ${snap.reconnecting.attempt} · ${RECONNECT_REASON[snap.reconnecting.last ?? ''] ?? 'retrying'}`}</Text> : null}
               {fitLeft ? <Text color={colors.textMuted} fontSize={11}>{`The window goes back to its own size in ${fitLeft}`}</Text> : null}
             </YStack>
-            <Tap role="button" accessibilityLabel="Cancel reconnecting" onPress={onEnd} height={32} paddingHorizontal="$3" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={colors.surfaceRaised}>
+            <Tap role="button" accessibilityRole="button" accessibilityLabel="Cancel reconnecting" hitSlop={8} onPress={onEnd} height={36} paddingHorizontal="$3" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={colors.surfaceRaised}>
               <Text color={colors.text} fontSize={13} fontWeight="600">End</Text>
             </Tap>
           </Pill>
@@ -516,7 +516,7 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = 
               <Pill>
                 <Text color={colors.text} fontSize={13} fontWeight="600" paddingHorizontal="$2">The Mac is locked</Text>
                 {full && snap.state.canUnlock ? (
-                  <Tap role="button" accessibilityLabel="Unlock the Mac" onPress={() => (session.send.unlockRequest(), say('Unlocking the Mac…'), wake())} height={32} paddingHorizontal="$3" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={colors.accent}>
+                  <Tap role="button" accessibilityRole="button" accessibilityLabel="Unlock the Mac" hitSlop={8} onPress={() => (session.send.unlockRequest(), say('Unlocking the Mac…'), wake())} height={36} paddingHorizontal="$3" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={colors.accent}>
                     <Text color={colors.onAccent} fontSize={13} fontWeight="650">Unlock</Text>
                   </Tap>
                 ) : null}
@@ -528,7 +528,7 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = 
               {appKeys ? (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={ROW_BOX} contentContainerStyle={rowContent(6, 6)} keyboardShouldPersistTaps="always">
                   {appKeys.map((q) => (
-                    <Tap key={`app-${q.mods.join('+')}+${q.code}+${q.label}`} role="button" accessibilityLabel={q.label} onPress={() => (shortcuts.shortcut(q), wake())} minWidth={44} height={34} paddingHorizontal="$2.5" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={colors.accentSoft}>
+                    <Tap key={`app-${q.mods.join('+')}+${q.code}+${q.label}`} role="button" accessibilityRole="button" accessibilityLabel={q.label} hitSlop={6} onPress={() => (shortcuts.shortcut(q), wake())} minWidth={44} height={36} paddingHorizontal="$2.5" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={colors.accentSoft}>
                       <Text color={colors.accentText} fontSize={13} fontWeight="600">{q.label}</Text>
                     </Tap>
                   ))}
@@ -537,7 +537,7 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = 
               {full && quickKeys.length > 0 ? (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={ROW_BOX} contentContainerStyle={rowContent(6, 6)} keyboardShouldPersistTaps="always">
                   {quickKeys.map((q) => (
-                    <Tap key={`${q.mods.join('+')}+${q.code}`} role="button" accessibilityLabel={q.label} onPress={() => (shortcuts.shortcut(q), wake())} minWidth={44} height={34} paddingHorizontal="$2.5" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={colors.surfaceRaised}>
+                    <Tap key={`${q.mods.join('+')}+${q.code}`} role="button" accessibilityRole="button" accessibilityLabel={q.label} hitSlop={6} onPress={() => (shortcuts.shortcut(q), wake())} minWidth={44} height={36} paddingHorizontal="$2.5" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={colors.surfaceRaised}>
                       <Text color={colors.text} fontSize={13} fontWeight="600">{q.label}</Text>
                     </Tap>
                   ))}

@@ -17,7 +17,7 @@ const styles = themed(() => StyleSheet.create({
   container: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12, backgroundColor: colors.canvas },
   title: { color: colors.danger, fontFamily: fontFamilies.bold, fontSize: 16 },
   message: { color: colors.textMuted, fontFamily: fontFamilies.regular, fontSize: 13, textAlign: 'center', lineHeight: 17 },
-  button: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 999, backgroundColor: colors.surfaceRaised },
+  button: { minHeight: 44, minWidth: 120, paddingHorizontal: 20, paddingVertical: 12, alignItems: 'center', justifyContent: 'center', borderRadius: 999, backgroundColor: colors.surfaceRaised },
   buttonText: { color: colors.text, fontFamily: fontFamilies.medium, fontSize: 14 },
 }));
 
@@ -46,6 +46,9 @@ export class ErrorBoundary extends Component<Props, State> {
             {this.state.error?.message ?? 'An unexpected error occurred.'}
           </Text>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Try again"
+            hitSlop={8}
             style={styles.button}
             onPress={() => this.setState({ hasError: false, error: null })}>
             <Text style={styles.buttonText}>Try Again</Text>
