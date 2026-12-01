@@ -47,7 +47,7 @@ import {
   createAssistantApprovalNoticePump,
   parseAssistantApproval,
 } from '@/features/host/assistant-approval-notice';
-import { assistantPushRoute, assistantPushHostId } from '@/features/host/system-push-route';
+import { assistantPushHostId, notificationColdStartRoute } from '@/features/host/system-push-route';
 import { newRequestId } from '@/features/host/launch-model';
 import { keepAliveStatus } from '@/features/host/keep-alive-status';
 import { paneRoute, summarize } from '@/features/host/pane-model';
@@ -123,9 +123,9 @@ export function BackgroundBridge({ children }: PropsWithChildren) {
   clientRef.current = client;
 
   // One heads-up channel for attention notifications: a silent LOW one sat unseen in the shade, and
-  // "an agent needs you" is worth a banner. Android channels are immutable once created, so recreate
-  // it on every cold start to pick up config changes. The runtime permission (Android 13+) is asked
-  // here, once, instead of only from the Connect screen's card nobody opens.
+  // "an agent needs you" is worth a banner. Never delete the active channel on cold start (deleting
+  // wipes unread shade notifications and resets user sound settings); bump ATTENTION_CHANNEL to
+  // migrate channel config instead. The runtime permission (Android 13+) is asked here, once.
   useEffect(() => {
     if (Platform.OS === 'web') return;
     void (async () => {
@@ -133,7 +133,6 @@ export function BackgroundBridge({ children }: PropsWithChildren) {
       Notifications.setNotificationHandler({
         handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
       });
-      await Notifications.deleteNotificationChannelAsync(ATTENTION_CHANNEL).catch(() => undefined);
       await Notifications.setNotificationChannelAsync(ATTENTION_CHANNEL, {
         name: 'Agent activity',
         importance: Notifications.AndroidImportance.HIGH,
@@ -385,7 +384,7 @@ export function BackgroundBridge({ children }: PropsWithChildren) {
     const handlePushRoute = (response: Notifications.NotificationResponse): boolean => {
       if (response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return false;
       const data = response.notification.request.content.data;
-      const route = assistantPushRoute(data);
+      const route = notificationColdStartRoute(data);
       if (!route) return false;
       const hasMac = data?.hostId !== undefined;
       const mac = hasMac ? assistantPushHostId(data) : null;
@@ -408,7 +407,7 @@ export function BackgroundBridge({ children }: PropsWithChildren) {
       void (async () => {
         try {
           if (matching && matching.fingerprint !== activeId) await switchTo(matching.fingerprint);
-          router.push(route);
+          router.push(route as Href);
           // Never replay a prior push on the next cold launch after the user
           // already opened it, and never perform a notification action here.
           await Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
