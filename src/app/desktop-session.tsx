@@ -23,7 +23,9 @@ import { useHostInstance, useRemoteDesktopInfo } from '@/features/host/queries-v
 import { TIER_LABEL } from '@/features/remote-desktop/quality';
 import { useRemoteDesktop } from '@/features/remote-desktop/use-remote-desktop';
 import { hostId } from '@/lib/host-book';
+import { confirmAction } from '@/lib/confirm-action';
 import { useHostV3 } from '@/lib/host-v3-provider';
+import { useBackHandler } from '@/lib/use-back-handler';
 import { displayName } from '@/features/remote-desktop/prefs';
 import { useRdPrefs } from '@/features/remote-desktop/prefs-store';
 import { IconAppWindow, IconClick, IconDeviceDesktop, IconEye } from '@/theme/glyphs';
@@ -71,7 +73,22 @@ export default function DesktopSessionScreen() {
     }, [supported]), // eslint-disable-line react-hooks/exhaustive-deps
   );
 
-  if (snap.status === 'connecting' || snap.status === 'live') {
+  const activeSession = snap.status === 'connecting' || snap.status === 'live';
+  useBackHandler(activeSession, () => {
+    if (snap.status === 'live' && choosing && snap.state?.target !== 'none') {
+      setChoosing(false);
+      return;
+    }
+    confirmAction({
+      title: `Disconnect from ${computer}?`,
+      message: 'Your Remote Desktop session will end.',
+      confirmLabel: 'Disconnect',
+      destructive: true,
+      onConfirm: () => end(),
+    });
+  });
+
+  if (activeSession) {
     const none = snap.state?.target === 'none';
     if (snap.status === 'live' && (none || choosing)) {
       return (

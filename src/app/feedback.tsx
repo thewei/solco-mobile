@@ -27,6 +27,7 @@ import { feedbackOutbox } from '@/features/feedback/outbox-bridge';
 import { useBootstrapV3 } from '@/features/host/queries-v3';
 import { loadFeedbackCache, saveFeedbackCache } from '@/lib/feedback-cache-storage';
 import { useHostV3 } from '@/lib/host-v3-provider';
+import { useBackHandler } from '@/lib/use-back-handler';
 import { IconExternalLink, IconInbox } from '@/theme/glyphs';
 import { activeScheme, colors } from '@/theme/tokens';
 
@@ -74,6 +75,7 @@ export default function FeedbackScreen() {
   // is up) for the bar's title, and the bar's Back goes to the page's list first (`backSignal`) before it leaves the screen.
   const [openThread, setOpenThread] = useState<{ id: string; title: string } | null>(null);
   const [backSignal, setBackSignal] = useState(0);
+  useBackHandler(openThread !== null, () => setBackSignal((n) => n + 1));
   // The Mac's web entry, as its last live read named it: the bar's "open in browser" button.
   const [webUrl, setWebUrl] = useState('');
   useEffect(() => {
