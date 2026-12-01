@@ -1,6 +1,6 @@
 // [INPUT]: v3 tree DTOs (workspaces → tabs → panes) and whether the Host serves Chat.
 // [OUTPUT]: paneTitle (the Mac sidebar's title chain), paneRoute (where a pane opens), flattenPanes,
-//           summarize (needs-you / working / idle groups, most recently worked first), agoShort,
+//           summarize (needs-you / working / idle groups, most recently worked first), agoShort, workingAge,
 //           comparePanes (the urgency order of the lists), agentAge + reportsAges (the age word of a settled row, and
 //           `New` for an agent that never ran a turn — for 10 minutes after the Host first saw it, then its age).
 // [POS]: Pure presentation model shared by Chats, Sessions and the Workspace page; no IO, no state.
@@ -28,6 +28,11 @@ export function agoShort(thenMs: number | undefined, now: number): string {
   const hours = Math.floor(minutes / 60);
   if (hours < 48) return `${hours}h`;
   return `${Math.floor(hours / 24)}d`;
+}
+
+/** How long a working agent has been in its current run (`<1m`, `4m`, `2h`); falls back to `lastActiveMs` for older Hosts. */
+export function workingAge(pane: TreePane, now: number): string {
+  return agoShort(pane.agent?.workingSinceMs ?? pane.agent?.lastActiveMs, now);
 }
 
 /**

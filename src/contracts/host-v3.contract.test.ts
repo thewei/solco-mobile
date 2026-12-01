@@ -160,7 +160,7 @@ describe('v3 golden files', () => {
     const tree = exact(treeV3Schema, await load('tree.json'));
     const panes = tree.workspaces[0]?.tabs[0]?.panes ?? [];
     expect(panes.map((p) => p.paneId)).toEqual(['w1:p1', 'w1:p2']);
-    expect(panes[0]?.agent).toMatchObject({ provider: 'claude', status: 'working', title: 'Fix the parser', lastActiveMs: 1785546001000, firstSeenMs: 1785546002000 });
+    expect(panes[0]?.agent).toMatchObject({ provider: 'claude', status: 'working', title: 'Fix the parser', lastActiveMs: 1785546001000, firstSeenMs: 1785546002000, workingSinceMs: 1785545760000 });
     expect(panes[0]?.agent?.background?.map((b) => [b.kind, b.id, b.state])).toEqual([
       ['subagent', 'agent-a1', 'working'],
       ['service', 'svc:w1:p1', 'running'],

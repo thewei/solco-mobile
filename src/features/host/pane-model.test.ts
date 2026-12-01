@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { TreePane, TreeWorkspace } from '@/contracts/host-v3';
 
-import { agentAge, agoShort, backgroundBusy, backgroundStatus, backgroundSummary, comparePanes, flattenPanes, paneRoute, paneTitle, reportsAges, summarize } from './pane-model';
+import { agentAge, agoShort, backgroundBusy, backgroundStatus, backgroundSummary, comparePanes, flattenPanes, paneRoute, paneTitle, reportsAges, summarize, workingAge } from './pane-model';
 
 const shell: TreePane = { paneId: 'p1', terminalId: 't1', cwd: '/Users/me/proj' };
 const agent = (status: string): TreePane => ({ paneId: 'p2', terminalId: 't2', agent: { provider: 'claude', status } });
@@ -39,6 +39,28 @@ describe('agoShort', () => {
     expect(agoShort(now - 47 * 3_600_000, now)).toBe('47h');
     expect(agoShort(now - 50 * 3_600_000, now)).toBe('2d');
     expect(agoShort(now + 60_000, now)).toBe('<1m');
+  });
+});
+
+describe('workingAge', () => {
+  const now = 10_000_000_000;
+  it('measures elapsed time from workingSinceMs rather than the refreshed lastActiveMs', () => {
+    const pane: TreePane = {
+      paneId: 'p',
+      terminalId: 't',
+      agent: { provider: 'antigravity', status: 'working', lastActiveMs: now - 5_000, workingSinceMs: now - 4 * 60_000 },
+    };
+    expect(workingAge(pane, now)).toBe('4m');
+    expect(workingAge(pane, now + 8 * 60_000)).toBe('12m');
+  });
+  it('falls back to lastActiveMs for older Hosts without workingSinceMs', () => {
+    const pane: TreePane = {
+      paneId: 'p',
+      terminalId: 't',
+      agent: { provider: 'claude', status: 'working', lastActiveMs: now - 2 * 60_000 },
+    };
+    expect(workingAge(pane, now)).toBe('2m');
+    expect(workingAge(agent('working'), now)).toBe('');
   });
 });
 

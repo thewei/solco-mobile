@@ -90,6 +90,8 @@ export const treeAgentSchema = z.object({
   lastActiveMs: z.number().int().nonnegative().optional(),
   /** When the Host first saw this terminal running an agent (Unix ms, Host clock; the Host keeps it in memory, so a restart counts again). Dates a chat that never ran a turn; absent from older Hosts. */
   firstSeenMs: z.number().int().nonnegative().optional(),
+  /** When the current working run started (Unix ms), only set while working; absent from older Hosts or non-working agents. */
+  workingSinceMs: z.number().int().nonnegative().optional(),
   /** What runs beside the agent: its sub-agents and the service its pane serves (absent from older Hosts). */
   background: z.array(treeBackgroundSchema).optional(),
 });

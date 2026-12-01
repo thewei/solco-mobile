@@ -28,7 +28,7 @@ import { useFeedbackQueued } from '@/features/feedback/outbox-bridge';
 import { describeConnectFailure } from '@/features/host/connect-failure';
 import { blocksScreen, useFailureGrace } from '@/features/host/failure-grace';
 import { agoLabel } from '@/features/host/host-card-model';
-import { agentAge, agoShort, flattenPanes, paneRoute, paneTitle, reportsAges, type FlatPane } from '@/features/host/pane-model';
+import { agentAge, agoShort, flattenPanes, paneRoute, paneTitle, reportsAges, workingAge, type FlatPane } from '@/features/host/pane-model';
 import { useHostFeedback, useHostInstance, usePersonalAgentOverview, useTreeV3 } from '@/features/host/queries-v3';
 import { threadMatch, threadSections } from '@/features/host/thread-model';
 import { HostV3Error } from '@/lib/host-client-v3';
@@ -224,7 +224,7 @@ export default function ChatsScreen() {
       workspace={item.workspace.label}
       title={paneTitle(item.pane)}
       status={status}
-      statusExtra={status === 'working' ? agoShort(item.pane.agent?.lastActiveMs, now) : undefined}
+      statusExtra={status === 'working' ? workingAge(item.pane, now) : undefined}
       host={hostName}
       provider={item.pane.agent?.provider}
       query={query}

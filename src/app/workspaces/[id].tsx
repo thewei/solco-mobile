@@ -13,7 +13,7 @@ import { ListRow, MoreButton, Section, Shelf } from '@/components/list-group';
 import { Screen } from '@/components/screen';
 import { ListSkeleton } from '@/components/skeletons';
 import { ThreadRow } from '@/components/thread-row';
-import { agentAge, agoShort, comparePanes, flattenPanes, paneRoute, paneTitle, reportsAges } from '@/features/host/pane-model';
+import { agentAge, comparePanes, flattenPanes, paneRoute, paneTitle, reportsAges, workingAge } from '@/features/host/pane-model';
 import { useGitStatus, useHostInstance, useTreeV3 } from '@/features/host/queries-v3';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { useNow } from '@/lib/use-now';
@@ -81,7 +81,7 @@ export default function WorkspaceScreen() {
               workspace={workspace.label}
               title={paneTitle(item.pane)}
               status={status}
-              statusExtra={status === 'working' ? agoShort(item.pane.agent?.lastActiveMs, now) : undefined}
+              statusExtra={status === 'working' ? workingAge(item.pane, now) : undefined}
               time={status === undefined ? agentAge(item.pane, now, agesKnown) : undefined}
               host={status === undefined ? undefined : hostName}
               provider={status === undefined ? undefined : item.pane.agent?.provider}

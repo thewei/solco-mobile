@@ -5,7 +5,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { Shelf } from '@/components/list-group';
 import { ThreadRow } from '@/components/thread-row';
-import { agentAge, agoShort, paneTitle, reportsAges, type FlatPane } from '@/features/host/pane-model';
+import { agentAge, paneTitle, reportsAges, workingAge, type FlatPane } from '@/features/host/pane-model';
 
 type Pane = FlatPane['pane'];
 
@@ -15,7 +15,6 @@ function Group({ label, items, kind, hostName, now, agesKnown, onOpen }: { label
     <>
       <Shelf label={label} count={String(items.length)} />
       {items.map(({ pane, workspace }) => {
-        const age = agoShort(pane.agent?.lastActiveMs, now);
         return kind === 'idle' ? (
           <ThreadRow key={pane.paneId} slim workspace={workspace.label} title={paneTitle(pane)} time={agentAge(pane, now, agesKnown)} onPress={() => onOpen(pane)} />
         ) : (
@@ -24,7 +23,7 @@ function Group({ label, items, kind, hostName, now, agesKnown, onOpen }: { label
             workspace={workspace.label}
             title={paneTitle(pane)}
             status={kind}
-            statusExtra={kind === 'working' ? age : undefined}
+            statusExtra={kind === 'working' ? workingAge(pane, now) : undefined}
             host={hostName}
             provider={pane.agent?.provider}
             onPress={() => onOpen(pane)}
