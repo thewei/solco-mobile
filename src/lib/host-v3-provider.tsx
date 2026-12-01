@@ -362,15 +362,19 @@ export function HostV3Provider({ children }: PropsWithChildren) {
   const probe = useCallback(
     async (id: string) => {
       const target = bookRef.current.hosts.find((host) => hostId(host) === id);
-      // Without a pinned transport only a Mac whose tunnel or relay endpoint is reachable qualifies.
-      const tunnel = tunnelTransport ?? null;
-      if (!target || (!transport && !tunnel && !(target.relay && target.lastRoute === 'relay'))) {
+      if (!target) {
+        throw new HostV3Error('transport', 'This computer is not paired on this phone.');
+      }
+      const targetConnection = toConnection(target);
+      // Without a pinned transport only a Mac whose own tunnel or relay endpoint is reachable qualifies.
+      const tunnel = target.tailcat && target.lastRoute === 'tailcat' ? await getTailcatTransport(targetConnection) : null;
+      if (!transport && !tunnel && !(target.relay && target.lastRoute === 'relay')) {
         throw new HostV3Error('transport', 'This computer is not paired on this phone.');
       }
       const route = target.tailcat && target.lastRoute === 'tailcat' ? tunnel : transport;
-      await createHostClientV3(route, toConnection(target)).bootstrap();
+      await createHostClientV3(route, targetConnection).bootstrap();
     },
-    [transport, tunnelTransport],
+    [transport],
   );
 
   // The one owner of "which way in, and is it alive" (lib/connection-manager.ts). It reads the active Mac
