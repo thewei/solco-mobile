@@ -103,6 +103,20 @@ describe('draftSeed', () => {
     new Function('localStorage', draftSeed('w1:p1', 'other'))(localStorage);
     expect(store.get('solco:chat-draft:w1:p1')).toBe('say "hi"\n');
   });
+  it('escapes </script> and line separators so inline script injection cannot break out', () => {
+    const payload = 'fix </script><img src=x onerror=alert(1)>\u2028\u2029end';
+    const seed = draftSeed('p</script>', payload);
+    expect(seed).not.toContain('</script>');
+    expect(seed).not.toContain('<');
+    expect(seed).not.toContain('\u2028');
+    expect(seed).not.toContain('\u2029');
+    const html = withShim('<head></head><body></body>', seed);
+    expect(html.match(/<\/script>/gi)).toHaveLength(1);
+    const store = new Map<string, string>();
+    const localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+    new Function('localStorage', seed)(localStorage);
+    expect(store.get('solco:chat-draft:p</script>')).toBe(payload);
+  });
 });
 
 describe('routeSeed', () => {

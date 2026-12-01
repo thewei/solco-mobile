@@ -102,13 +102,21 @@ export function routeSeed(route: 'feedback' | undefined): string {
   return route ? `window.__SOLCO_ROUTE__=${JSON.stringify(route)};` : '';
 }
 
+/** JSON-encodes a string safely for embedding inside an inline `<script>` tag. */
+function inlineJson(value: string): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
 /**
  * Seeds the page's own draft store (`solco:chat-draft:<conversationId>`, the key its App reads on load) once,
  * so a launch whose prompt could not be delivered (a first-run trust prompt) lands in the composer.
  */
 export function draftSeed(conversationId: string, draft: string): string {
   if (draft === '') return '';
-  return `try{var k=${JSON.stringify(`solco:chat-draft:${conversationId}`)};if(!localStorage.getItem(k))localStorage.setItem(k,${JSON.stringify(draft)});}catch(e){}`;
+  return `try{var k=${inlineJson(`solco:chat-draft:${conversationId}`)};if(!localStorage.getItem(k))localStorage.setItem(k,${inlineJson(draft)});}catch(e){}`;
 }
 
 /** The page with the shim as its first script. */
