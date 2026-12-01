@@ -158,11 +158,15 @@ export function createChatController(paneId: string, ops: ChatOps, onChange: (st
     queueCancelled = false;
     return build();
   };
-  // An edit/move the Host accepted, drawn at once; the next frame that differs from the one it was
-  // made on carries the Host's own order and takes over.
+  // An edit/move/cancel the Host accepted, drawn at once (stacking onto any active optimistic override for the same frame);
+  // the next frame whose queue differs from `base` clears `queuedOverride` and takes over.
   const bridgeQueue = (change: (items: NonNullable<PageState['queuedItems']>) => NonNullable<PageState['queuedItems']>): PageState => {
     const items = input.frame?.queued?.items;
-    if (items) queuedOverride = { base: JSON.stringify(items), items: change(items) };
+    if (items) {
+      const base = JSON.stringify(items);
+      const source = queuedOverride?.base === base ? queuedOverride.items : items;
+      queuedOverride = { base, items: change(source) };
+    }
     return build();
   };
   const clearEcho = () => {
@@ -205,6 +209,10 @@ export function createChatController(paneId: string, ops: ChatOps, onChange: (st
       if (next.frame?.queued) queuedLocal = ''; // the Host carries it now
       else if (next.frame && queuedLocal && next.frame.agentStatus !== 'working') queuedLocal = ''; // delivered or gone
       if (!next.frame?.queued) queueCancelled = false;
+      if (queuedOverride) {
+        const nextItems = next.frame?.queued?.items;
+        if (!nextItems || JSON.stringify(nextItems) !== queuedOverride.base) queuedOverride = undefined;
+      }
       emit();
     },
     prime,
@@ -216,6 +224,7 @@ export function createChatController(paneId: string, ops: ChatOps, onChange: (st
             await ops.cancelQueued();
             queuedLocal = '';
             queueCancelled = true;
+            queuedOverride = undefined;
           }
           return build();
         case 'chat.CancelQueuedItem': {

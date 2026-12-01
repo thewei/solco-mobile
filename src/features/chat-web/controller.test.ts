@@ -515,6 +515,27 @@ describe('follow-up queue', () => {
     c.feed({ phase: 'live', frame: working() });
     await expect(c.call('chat.Send', ['x'])).rejects.toThrow('may not have been delivered');
   });
+
+  it('stacks consecutive optimistic edits/reorders on the same frame and clears stale override when the frame changes', async () => {
+    const { c } = setup({ canQueue: vi.fn().mockReturnValue(true), canEdit: vi.fn().mockReturnValue(true) });
+    const initial = [
+      { id: 'q1', text: 'first', state: 'queued' },
+      { id: 'q2', text: 'second', state: 'queued' },
+    ];
+    c.feed({ phase: 'live', frame: working({ queued: { items: initial } }) });
+    // Consecutive edit + reorder before the Host pushes a new frame must preserve both changes.
+    await c.call('chat.EditQueuedItem', ['q1', 'first edited']);
+    await c.call('chat.ReorderQueued', ['q2', 0]);
+    expect(c.state().queuedItems).toEqual([
+      { id: 'q2', text: 'second', state: 'queued' },
+      { id: 'q1', text: 'first edited', state: 'queued' },
+    ]);
+    // Once the Host pushes a different queue frame, the override is cleared and never resurrects if the original sequence reappears.
+    c.feed({ phase: 'live', frame: working({ queued: { items: [{ id: 'q2', text: 'second', state: 'queued' }] } }) });
+    expect(c.state().queuedItems).toEqual([{ id: 'q2', text: 'second', state: 'queued' }]);
+    c.feed({ phase: 'live', frame: working({ queued: { items: initial } }) });
+    expect(c.state().queuedItems).toEqual(initial);
+  });
 });
 
 describe('review changes', () => {
