@@ -4,7 +4,6 @@
 //        it back; Delete forever removes the conversation for good (confirmed here, and refused by the Mac while an Assistant's
 //        terminal for the group is still open). The Mac's refusal is shown in its own words; nothing changes on a refusal.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ScrollView, Text, XStack, YStack } from 'tamagui';
 
@@ -18,6 +17,7 @@ import { Tap } from '@/components/tap';
 import type { Group } from '@/contracts/host-v3';
 import { groupLifecycleMessage } from '@/features/host/personal-agent-model';
 import { useArchivedGroups, useBootstrapV3, useGroupLifecycle } from '@/features/host/queries-v3';
+import { confirmAction } from '@/lib/confirm-action';
 import { IconRotate, IconTrash } from '@/theme/glyphs';
 import { colors, spacing } from '@/theme/tokens';
 
@@ -29,10 +29,13 @@ export default function ArchivedGroupsScreen() {
   const lifecycle = useGroupLifecycle();
 
   const confirmDelete = (group: Group) =>
-    Alert.alert(`Delete ${group.title}?`, 'This permanently removes the group’s messages from your computer. The Assistants themselves are not touched. This cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete forever', style: 'destructive', onPress: () => lifecycle.mutate({ action: 'delete', id: group.id, revision: group.revision }) },
-    ]);
+    confirmAction({
+      title: `Delete ${group.title}?`,
+      message: 'This permanently removes the group’s messages from your computer. The Assistants themselves are not touched. This cannot be undone.',
+      confirmLabel: 'Delete forever',
+      destructive: true,
+      onConfirm: () => lifecycle.mutate({ action: 'delete', id: group.id, revision: group.revision }),
+    });
 
   return (
     <Screen back title="Archived groups">

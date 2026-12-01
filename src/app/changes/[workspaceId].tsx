@@ -8,7 +8,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 ../CLAUDE.md
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Alert, ScrollView } from 'react-native';
+import { ScrollView } from 'react-native';
 
 import { Banner } from '@/components/banner';
 import { CommitSheet, type CommitAction } from '@/components/commit-sheet';
@@ -20,6 +20,7 @@ import { ListSkeleton } from '@/components/skeletons';
 import { useToast } from '@/components/toast';
 import { branchName, commitAllPlan, controlsSubtitle, fetchedLine, gitFailureMessage, gitWriteFailureMessage, syncActions, type SyncAction } from '@/features/host/git-model';
 import { useGitStatus, useGitWrite, useHostInstance, type GitJob } from '@/features/host/queries-v3';
+import { confirmAction } from '@/lib/confirm-action';
 import { useNow } from '@/lib/use-now';
 import { IconArrowDown, IconArrowUp, IconFileDiff, IconGitBranch, IconGitCommit, IconRefresh } from '@/theme/glyphs';
 
@@ -78,10 +79,12 @@ export default function GitControlsScreen() {
       );
     };
     if (!action.confirm) return void go();
-    Alert.alert(action.confirm.title, action.confirm.message, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: action.confirm.button, onPress: () => void go() },
-    ]);
+    confirmAction({
+      title: action.confirm.title,
+      message: action.confirm.message,
+      confirmLabel: action.confirm.button,
+      onConfirm: () => void go(),
+    });
   };
 
   // Stage what is not staged yet, then commit every listed file; "& push" publishes the new commit right after.

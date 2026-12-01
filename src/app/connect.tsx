@@ -11,7 +11,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { Text } from 'tamagui';
 
 import { Banner } from '@/components/banner';
@@ -22,6 +22,7 @@ import { OptionSheet } from '@/components/option-sheet';
 import { PillButton } from '@/components/pill-button';
 import { Screen } from '@/components/screen';
 import { Field } from '@/components/text-field';
+import { confirmAction } from '@/lib/confirm-action';
 import { describeConnectFailure } from '@/features/host/connect-failure';
 import { agoLabel, lastConnectedLine, routeLabel } from '@/features/host/host-card-model';
 import { useHostProbes } from '@/features/host/queries-v3';
@@ -73,17 +74,16 @@ export default function HostsScreen() {
   };
 
   const confirmForget = (record: HostRecordV3) =>
-    Alert.alert(`Forget ${record.name || 'this computer'}?`, 'It stops appearing on this phone. The computer still lists the phone until you revoke it there.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Forget',
-        style: 'destructive',
-        onPress: () => {
-          setChosen(null);
-          void remove(hostId(record));
-        },
+    confirmAction({
+      title: `Forget ${record.name || 'this computer'}?`,
+      message: 'It stops appearing on this phone. The computer still lists the phone until you revoke it there.',
+      confirmLabel: 'Forget',
+      destructive: true,
+      onConfirm: () => {
+        setChosen(null);
+        void remove(hostId(record));
       },
-    ]);
+    });
 
   // Without the native pinned transport (iOS) a direct pair is refused by pairWithHost, but a relay pair works,
   // so the entries stay and the hint names what that phone needs.

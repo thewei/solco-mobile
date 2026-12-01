@@ -9,7 +9,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert } from 'react-native';
+import { ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ScrollView, Text, XStack, YStack } from 'tamagui';
 
@@ -23,6 +23,7 @@ import { Tap } from '@/components/tap';
 import { Field } from '@/components/text-field';
 import { cardStatus, routeLabel, type ProbeState } from '@/features/host/host-card-model';
 import { useHostProbes } from '@/features/host/queries-v3';
+import { confirmAction } from '@/lib/confirm-action';
 import { displayName, sortDevices } from '@/features/remote-desktop/prefs';
 import { hydrateRdPrefs, useRdPrefs } from '@/features/remote-desktop/prefs-store';
 import { hostId, recordRoute, type HostRecordV3 } from '@/lib/host-book';
@@ -99,17 +100,22 @@ export default function DesktopDevicesScreen() {
     const probe = probes[id] ?? 'checking';
     const name = displayName(prefs, id, record.name || 'this computer');
     if (probe === 'unauthorized') {
-      Alert.alert('Needs re-pairing', `${name} no longer knows this phone. Scan its QR code again in Connection settings.`, [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Pair again', onPress: () => router.push('/connect') },
-      ]);
+      confirmAction({
+        title: 'Needs re-pairing',
+        message: `${name} no longer knows this phone. Scan its QR code again in Connection settings.`,
+        confirmLabel: 'Pair again',
+        onConfirm: () => router.push('/connect'),
+      });
       return;
     }
     if (probe !== 'ok') {
-      Alert.alert('Can’t reach this computer', `Make sure ${name} is awake, Solco is running and both are on the same network (or Tailscale).`, [
-        { text: 'OK', style: 'cancel' },
-        { text: 'Check again', onPress: () => void queryClient.invalidateQueries({ queryKey: ['v3', 'probe'] }) },
-      ]);
+      confirmAction({
+        title: 'Can’t reach this computer',
+        message: `Make sure ${name} is awake, Solco is running and both are on the same network (or Tailscale).`,
+        cancelLabel: 'OK',
+        confirmLabel: 'Check again',
+        onConfirm: () => void queryClient.invalidateQueries({ queryKey: ['v3', 'probe'] }),
+      });
       return;
     }
     setOpening(id);
@@ -123,10 +129,13 @@ export default function DesktopDevicesScreen() {
   };
 
   const forget = (record: HostRecordV3) =>
-    Alert.alert(`Forget ${displayName(prefs, hostId(record), record.name || 'this computer')}?`, 'It disappears from this phone; pair it again to bring it back.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Forget', style: 'destructive', onPress: () => void remove(hostId(record)) },
-    ]);
+    confirmAction({
+      title: `Forget ${displayName(prefs, hostId(record), record.name || 'this computer')}?`,
+      message: 'It disappears from this phone; pair it again to bring it back.',
+      confirmLabel: 'Forget',
+      destructive: true,
+      onConfirm: () => void remove(hostId(record)),
+    });
 
   return (
     <Screen

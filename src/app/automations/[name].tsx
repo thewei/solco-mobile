@@ -8,7 +8,6 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef } from 'react';
-import { Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ScrollView, Text, XStack, YStack } from 'tamagui';
 
@@ -17,6 +16,7 @@ import { pullRefresh } from '@/components/pull-refresh';
 import { Screen } from '@/components/screen';
 import { Card, SectionLabel } from '@/components/section';
 import { ListSkeleton } from '@/components/skeletons';
+import { confirmAction } from '@/lib/confirm-action';
 
 import type { AutomationDetail, AutomationOp } from '@/contracts/host-v3';
 import { automationActionMessage, automationAgentName, openablePane, runRowLine } from '@/features/host/automations-model';
@@ -80,10 +80,13 @@ export default function AutomationDetailScreen() {
 
   const act = (op: AutomationOp) => write.mutate({ kind: 'op', name, op }, { onSuccess: () => { if (op === 'delete') router.back(); } });
   const confirmDelete = () =>
-    Alert.alert(`Delete ${name}?`, 'The automation and its schedule are removed from your computer. Past runs stay in their panes.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => act('delete') },
-    ]);
+    confirmAction({
+      title: `Delete ${name}?`,
+      message: 'The automation and its schedule are removed from your computer. Past runs stay in their panes.',
+      confirmLabel: 'Delete',
+      destructive: true,
+      onConfirm: () => act('delete'),
+    });
 
   const data = detail.data;
   const busy = write.isPending;

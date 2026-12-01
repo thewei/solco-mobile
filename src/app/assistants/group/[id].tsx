@@ -11,7 +11,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, FlatList, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { FlatList, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Input, Text, XStack, YStack } from 'tamagui';
 
@@ -23,6 +23,7 @@ import { Screen } from '@/components/screen';
 import { ListSkeleton } from '@/components/skeletons';
 import { Tap } from '@/components/tap';
 import type { GroupMember } from '@/contracts/host-v3';
+import { confirmAction } from '@/lib/confirm-action';
 import {
   agentNotes,
   applyMention,
@@ -214,10 +215,12 @@ export default function GroupScreen() {
 
   const confirmArchive = () => {
     if (!group) return;
-    Alert.alert(`Archive ${group.title}?`, 'The group leaves your list and nobody is woken while it is archived. Its messages are kept; restore or delete it from Chats → Archived groups. Close the Assistants’ terminals for this group first.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Archive', onPress: () => lifecycle.mutate({ action: 'archive', id: group.id, revision: group.revision }, { onSuccess: () => router.back() }) },
-    ]);
+    confirmAction({
+      title: `Archive ${group.title}?`,
+      message: 'The group leaves your list and nobody is woken while it is archived. Its messages are kept; restore or delete it from Chats → Archived groups. Close the Assistants’ terminals for this group first.',
+      confirmLabel: 'Archive',
+      onConfirm: () => lifecycle.mutate({ action: 'archive', id: group.id, revision: group.revision }, { onSuccess: () => router.back() }),
+    });
   };
 
   const openAssistant = (assistantId: string) => router.push({ pathname: '/assistants/[id]', params: { id: assistantId } });

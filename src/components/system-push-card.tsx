@@ -3,12 +3,13 @@
 // [POS]: Connection settings; local foreground-service alerts remain independent.
 import * as Notifications from 'expo-notifications';
 import { useEffect, useState } from 'react';
-import { Alert, AppState, Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { Text, YStack } from 'tamagui';
 
 import { PillButton } from '@/components/pill-button';
 import { Card } from '@/components/section';
 import { useBootstrapV3 } from '@/features/host/queries-v3';
+import { showNotice } from '@/lib/confirm-action';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { expoProjectId } from '@/lib/expo-push-config';
 import { colors } from '@/theme/tokens';
@@ -60,7 +61,7 @@ export function SystemPushCard() {
     setBusy(true); setError('');
     try {
       const queued = await client.testSystemPush();
-      if (queued) Alert.alert('Test push queued', 'Expo accepted the test notification. Lock your phone to check Android delivery; receipt and phone display are separate.');
+      if (queued) showNotice('Test push queued', 'Expo accepted the test notification. Lock your phone to check Android delivery; receipt and phone display are separate.');
     } catch {
       setError('Could not send a system push test. Check FCM credentials and Mac connectivity.');
     } finally { setBusy(false); }

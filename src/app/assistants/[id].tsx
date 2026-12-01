@@ -8,7 +8,6 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ScrollView, Text, XStack, YStack } from 'tamagui';
 
@@ -23,6 +22,7 @@ import { Field } from '@/components/text-field';
 import type { AssistantDetail, AssistantTask, AssistantTaskAction, TreePane } from '@/contracts/host-v3';
 import { coordinatorChatId } from '@/features/chat-web/coordinator-history';
 import { agoShort, paneRoute } from '@/features/host/pane-model';
+import { confirmAction } from '@/lib/confirm-action';
 import {
   adoptableCoordinatorPane,
   coordinatorStartAgent,
@@ -118,20 +118,15 @@ export default function AssistantScreen() {
   };
   const confirmStop = (restart: boolean) => {
     if (!data) return;
-    Alert.alert(
-      restart ? 'Restart the Coordinator?' : 'Stop the Coordinator?',
-      restart
+    confirmAction({
+      title: restart ? 'Restart the Coordinator?' : 'Stop the Coordinator?',
+      message: restart
         ? 'It stops and starts again on your Mac. A turn in progress is interrupted; the conversation continues.'
         : 'It stops on your Mac and its terminal closes. A turn in progress is interrupted; the conversation stays and sending again starts it.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: restart ? 'Restart' : 'Stop',
-          style: restart ? 'default' : 'destructive',
-          onPress: () => write.mutate({ kind: 'coordinatorStop', id: data.assistant.id }, { onSuccess: restart ? startCoordinator : undefined }),
-        },
-      ],
-    );
+      confirmLabel: restart ? 'Restart' : 'Stop',
+      destructive: !restart,
+      onConfirm: () => write.mutate({ kind: 'coordinatorStop', id: data.assistant.id }, { onSuccess: restart ? startCoordinator : undefined }),
+    });
   };
 
   const convo = data ? conversationState(data.coordinator, tree.data?.workspaces ?? [], instance ?? '') : null;

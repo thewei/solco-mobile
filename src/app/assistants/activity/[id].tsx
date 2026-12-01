@@ -5,7 +5,6 @@
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Alert } from 'react-native';
 import { ScrollView, Text, XStack, YStack } from 'tamagui';
 
 import { PillButton } from '@/components/pill-button';
@@ -18,6 +17,7 @@ import { mergeActivityFacts, nextActivityCursor } from '@/features/host/activity
 import { createRequestIds, personalAgentMessage } from '@/features/host/personal-agent-model';
 import { factLabel, factTone } from '@/features/host/progress-model';
 import { useAssistantActivityHint, useAssistantCoordinatorReport, useAssistantDetail, useBootstrapV3 } from '@/features/host/queries-v3';
+import { confirmAction } from '@/lib/confirm-action';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { colors, spacing, themed } from '@/theme/tokens';
 
@@ -117,34 +117,33 @@ export default function AssistantActivityScreen() {
     if (!client || !id || !manage || resolvingReport || pending?.state !== 'uncertain' || pending.throughSeq <= 0) return;
     const target = pending.throughSeq;
     const owner = id;
-    Alert.alert(
-      action === 'skip' ? 'Report already delivered?' : 'Send the report again?',
-      action === 'skip'
+    confirmAction({
+      title: action === 'skip' ? 'Report already delivered?' : 'Send the report again?',
+      message: action === 'skip'
         ? 'Check the original OMP Chat first. Marking this handled discards this pending report; all activity facts remain available.'
         : 'Herdr may have already delivered the report to OMP. Sending it again can produce a duplicate. Check the original conversation before confirming.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: action === 'skip' ? 'Mark handled' : 'Retry delivery', style: action === 'retry' ? 'destructive' : 'default', onPress: () => {
-          const token = epoch.current;
-          const requestId = reportIds.begin(owner + ':' + target + ':' + action);
-          setResolvingReport(true);
-          void client.resolveAssistantCoordinatorReport(requestId, owner, target, action)
-            .then(() => {
-              if (token !== epoch.current) return;
-              reportIds.settle(null);
-              setError('');
-              void report.refetch();
-            })
-            .catch((err) => {
-              if (token !== epoch.current) return;
-              reportIds.settle(err);
-              setError(personalAgentMessage(err));
-              void report.refetch();
-            })
-            .finally(() => { if (token === epoch.current) setResolvingReport(false); });
-        } },
-      ],
-    );
+      confirmLabel: action === 'skip' ? 'Mark handled' : 'Retry delivery',
+      destructive: action === 'retry',
+      onConfirm: () => {
+        const token = epoch.current;
+        const requestId = reportIds.begin(owner + ':' + target + ':' + action);
+        setResolvingReport(true);
+        void client.resolveAssistantCoordinatorReport(requestId, owner, target, action)
+          .then(() => {
+            if (token !== epoch.current) return;
+            reportIds.settle(null);
+            setError('');
+            void report.refetch();
+          })
+          .catch((err) => {
+            if (token !== epoch.current) return;
+            reportIds.settle(err);
+            setError(personalAgentMessage(err));
+            void report.refetch();
+          })
+          .finally(() => { if (token === epoch.current) setResolvingReport(false); });
+      },
+    });
   };
 
   const markRead = () => {
