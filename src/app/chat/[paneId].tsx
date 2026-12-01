@@ -140,14 +140,18 @@ export default function ChatScreen() {
   const pending = useRef(pendingOf(params)).current;
   const seedPrompt = pending?.prompt ?? '';
 
-  const [adopted, setAdopted] = useState<{ paneId: string; terminalId: string } | null>(null);
+  const [adopted, setAdopted] = useState<{ paneId: string; terminalId: string } | null>(() =>
+    assistantId && !offlineId && !pending && paneIdParam
+      ? { paneId: paneIdParam, terminalId: first(params.terminalId) }
+      : null,
+  );
   const [launching, setLaunching] = useState(pending !== null);
   const [launchError, setLaunchError] = useState<string | null>(null);
   const [promptPending, setPromptPending] = useState(false);
   const [pageReady, setPageReady] = useState(false);
 
-  // The real pane once the launch answered; while it is null the screen owns the launch and no stream runs.
-  const pane = adopted?.paneId ?? (pending || offlineId ? null : paneIdParam);
+  // The real pane once the launch answered (or the Assistant's live pane while it is up); while it is null the screen owns the launch / history and no stream runs.
+  const pane = adopted?.paneId ?? (pending || assistantId ? null : paneIdParam);
   const terminalId = adopted?.terminalId ?? first(params.terminalId);
 
   const bootstrap = useBootstrapV3();
@@ -164,13 +168,13 @@ export default function ChatScreen() {
   const CHAT_PAGE_LIMIT = 15;
   // "Earlier messages" of that window = a longer read of the same conversation (pages walked up so far).
   const [olderPages, setOlderPages] = useState(0);
-  const history = useCoordinatorChat(offlineId, offlineId !== '' && historyServed && !pane, olderPages, CHAT_PAGE_LIMIT);
+  const history = useCoordinatorChat(assistantId, assistantId !== '' && historyServed && !pane, olderPages, CHAT_PAGE_LIMIT);
   const historyFrame = useMemo(() => (history.data ? coordinatorHistoryFrame(history.data) : null), [history.data]);
   const manageServed = bootstrap.data?.capabilities.personalAgentManage === true;
   const memoryServed = bootstrap.data?.capabilities.personalAgentMemory === true;
   // While the window shows history it keeps asking the core whether the Coordinator came up elsewhere (the Mac, another phone).
-  // The same read feeds the dock above the page (approvals, result cards), so it also runs — slower — while a pane carries the chat.
-  const windowDetail = useAssistantDetail(offlineId, offlineId !== '' && !launching, pane ? 10_000 : 5000);
+  // The same read feeds the dock above the page (approvals, result cards) and the header status, so it also runs — slower — while a pane carries the chat.
+  const windowDetail = useAssistantDetail(assistantId, assistantId !== '' && !launching, pane ? 10_000 : 5000);
   const canDecide = bootstrap.data?.capabilities.personalAgentApprove === true;
   const { phase, frame, older: olderOnPane } = useChatStream(instance, pane, CHAT_PAGE_LIMIT);
   const maxOlderPages = Math.floor(240 / CHAT_PAGE_LIMIT);
@@ -305,27 +309,27 @@ export default function ChatScreen() {
   const [startText, setStartText] = useState('');
   const startConversation = useCallback(
     async (text: string) => {
-      if (!client || !instance || !offlineId) throw new Error(NOT_CONNECTED);
+      if (!client || !instance || !assistantId) throw new Error(NOT_CONNECTED);
       if (inFlight.current) throw new Error('The Coordinator is still starting — one moment.');
       inFlight.current = true;
       setLaunching(true);
       setLaunchError(null);
       if (text) setStartText(text);
       try {
-        const detail = await client.assistantDetail(offlineId).catch((e: unknown) => {
+        const detail = await client.assistantDetail(assistantId).catch((e: unknown) => {
           throw sentence(e);
         });
         if (detail.assistant.status !== 'active') throw new Error('Paused — resume it before sending.');
         if (detail.coordinator.state !== 'starting' && detail.coordinator.state !== 'ready') {
           const agent = coordinatorStartAgent(detail.agents);
           if (!agent) throw new Error(COORDINATOR_AGENT_UNAVAILABLE);
-          await client.startCoordinator(newRequestId(), offlineId, agent).catch((e: unknown) => {
+          await client.startCoordinator(newRequestId(), assistantId, agent).catch((e: unknown) => {
             throw sentence(e);
           });
         }
         const found = await waitForCoordinatorPane({
           read: async () => {
-            const [now, workspaces] = await Promise.all([client.assistantDetail(offlineId), client.tree(instance)]);
+            const [now, workspaces] = await Promise.all([client.assistantDetail(assistantId), client.tree(instance)]);
             return { coordinator: now.coordinator, workspaces: workspaces.workspaces };
           },
           instance,
@@ -354,11 +358,11 @@ export default function ChatScreen() {
         setLaunching(false);
       }
     },
-    [client, instance, offlineId, queryClient],
+    [client, instance, assistantId, queryClient],
   );
 
   const [pageState, setPageState] = useState<PageState | null>(null);
-  const opMode = chatOpMode({ pending: pending !== null, pane, offlineId });
+  const opMode = chatOpMode({ pending: pending !== null, pane, offlineId: assistantId });
   const opsRef = useRef<ChatOps | null>(null);
   opsRef.current = {
     send: async (text, interrupt) => {
@@ -536,25 +540,25 @@ export default function ChatScreen() {
   const fellBackAt = useRef(0);
   const backToHistory = useCallback(() => {
     fellBackAt.current = Date.now();
-    queryClient.removeQueries({ queryKey: ['v3', 'personal-agent', 'coordinator-chat', offlineId] });
+    queryClient.removeQueries({ queryKey: ['v3', 'personal-agent', 'coordinator-chat', assistantId] });
     setAdopted(null);
     setStartText('');
     setOlderPages(0);
     controller.prime('');
-  }, [offlineId, queryClient, controller]);
+  }, [assistantId, queryClient, controller]);
   useEffect(() => {
-    if (!offlineId || !adopted || phase !== 'gone' || launching) return;
+    if (!assistantId || !adopted || phase !== 'gone' || launching) return;
     backToHistory();
-  }, [offlineId, adopted, phase, launching, backToHistory]);
+  }, [assistantId, adopted, phase, launching, backToHistory]);
 
   // …and the other way: a Coordinator that came up elsewhere (the Mac, another phone) while this window shows history is carried in
   // place — only from a read newer than the last fall-back, so a stale "ready" never revives a pane that was just stopped.
   useEffect(() => {
-    if (!offlineId || pane || launching || launchError || !instance || !windowDetail.data) return;
+    if (!assistantId || pane || launching || launchError || !instance || !windowDetail.data) return;
     if (windowDetail.dataUpdatedAt <= fellBackAt.current) return;
     const live = adoptableCoordinatorPane(windowDetail.data.coordinator, tree.data?.workspaces ?? [], instance, true);
     if (live) setAdopted({ paneId: live.paneId, terminalId: live.terminalId });
-  }, [offlineId, pane, launching, launchError, instance, windowDetail.data, windowDetail.dataUpdatedAt, tree.data]);
+  }, [assistantId, pane, launching, launchError, instance, windowDetail.data, windowDetail.dataUpdatedAt, tree.data]);
 
   // An Assistant window opened on a Coordinator the core put to sleep by itself wakes it in the background, so it is up by the time the
   // first word is typed. Once per opening: a sleep while the window stays open is not undone, and a person's Stop (no stopReason) is
@@ -573,21 +577,21 @@ export default function ChatScreen() {
   useEffect(() => {
     controller.feed({
       // An Assistant window shows its history until the adopted pane's own first frame replaces it.
-      phase: pane ? phase : offlineId && history.isLoading ? 'connecting' : 'live',
-      frame: frame ?? (offlineId ? historyFrame : null),
-      fallbackStatus: launchError ? 'idle' : (paneStatus ?? (pane ? undefined : offlineId && !launching ? 'idle' : 'working')),
+      phase: pane ? phase : assistantId && history.isLoading ? 'connecting' : 'live',
+      frame: frame ?? (assistantId ? historyFrame : null),
+      fallbackStatus: launchError ? 'idle' : (paneStatus ?? (pane ? undefined : assistantId && !launching ? 'idle' : 'working')),
       waiting: pending ? (seedPrompt && !promptPending ? false : true) : undefined,
       draft: !pane,
       echoSettled: launchError ? true : undefined,
       ...(launchError ? { outcome: launchError } : {}),
     });
-  }, [controller, phase, frame, paneStatus, pane, pending, seedPrompt, promptPending, launchError, offlineId, history.isLoading, historyFrame, launching, changedCount]);
+  }, [controller, phase, frame, paneStatus, pane, pending, seedPrompt, promptPending, launchError, assistantId, history.isLoading, historyFrame, launching, changedCount]);
 
   const [menuOpen, setMenuOpen] = useState(false);
   const hostName = connection?.name || bootstrap.data?.hostName || '';
   const subtitle = assistantId ? assistantWord : [headerWorkspace, hostName].filter(Boolean).join(' · ');
   // A Host that does not serve Chat (a stale link, a notification) is told so, with the terminal as the way on.
-  const chatUnavailable = instanceBootstrap.data !== undefined && instanceBootstrap.data.capabilities.chat !== true && !offlineId && !pending;
+  const chatUnavailable = instanceBootstrap.data !== undefined && instanceBootstrap.data.capabilities.chat !== true && !assistantId && !pending;
   const choose = (action: () => void) => () => {
     setMenuOpen(false);
     action();
@@ -604,19 +608,19 @@ export default function ChatScreen() {
         onAction={openTerminal}
       />
     );
-  } else if (phase === 'gone') {
+  } else if (phase === 'gone' && !assistantId) {
     body = <EmptyState icon={IconAlertTriangle} title="This pane is gone" text="It was closed on the computer." action="Back" onAction={() => router.back()} />;
   } else {
     body = (
       <View style={{ flex: 1 }}>
-        {offlineId && manageServed ? (
+        {assistantId && (manageServed || canDecide) ? (
           <AssistantDock
             detail={windowDetail.data}
             instance={instance ?? ''}
             workspaces={tree.data?.workspaces ?? []}
             canDecide={canDecide}
             onOpenPane={(target) => router.push(paneRoute(target, instance ?? '', instanceBootstrap.data?.capabilities.chat === true))}
-            onDetails={() => router.push({ pathname: '/assistants/[id]', params: { id: offlineId, manage: '1' } })}
+            onDetails={() => router.push({ pathname: '/assistants/[id]', params: { id: assistantId, manage: '1' } })}
           />
         ) : null}
         <View style={{ flex: 1 }}>
@@ -656,7 +660,7 @@ export default function ChatScreen() {
   }
 
   // An empty state is centred on the whole card, as in the design; only the chat body clears the navigation bar.
-  const bodyEdges = chatUnavailable || phase === 'gone' ? [] : (['bottom'] as const);
+  const bodyEdges = chatUnavailable || (phase === 'gone' && !assistantId) ? [] : (['bottom'] as const);
 
   return (
     <Screen
