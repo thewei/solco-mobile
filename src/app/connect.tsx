@@ -102,7 +102,19 @@ export default function HostsScreen() {
   const chosenActive = chosenId !== null && chosenId === activeId;
 
   return (
-    <Screen back={hosts.length > 0} title="Hosts" subtitle={hosts.length === 0 ? 'None paired' : `${hosts.length} paired`}>
+    <Screen
+      back={hosts.length > 0}
+      title="Hosts"
+      subtitle={hosts.length === 0 ? 'None paired' : `${hosts.length} paired`}
+      overlay={
+        <OptionSheet visible={pasting} overlay title="Paste a pairing link" subtitle="Solco → Settings → Remote Access → Pair a phone → Copy Link" onClose={() => setPasting(false)}>
+          <View style={{ paddingHorizontal: 16, paddingBottom: 12, gap: 10 }}>
+            <Field value={link} onChange={setLink} placeholder="solco://pair?h=…" />
+            {error ? <Text color={colors.danger} fontSize={typeScale.label.fontSize} lineHeight={typeScale.label.lineHeight}>{error}</Text> : null}
+            <PillButton size="lg" fill label={submitting ? 'Pairing…' : hosts.length > 0 ? 'Pair another computer' : 'Pair'} accessibilityLabel="Pair" disabled={submitting || !link.trim()} onPress={() => void submit()} />
+          </View>
+        </OptionSheet>
+      }>
       {hosts.length === 0 ? (
         <View style={{ flex: 1 }}>
           <EmptyState
@@ -166,14 +178,6 @@ export default function HostsScreen() {
             {`Paired ${agoLabel(chosen.pairedAt, now)}`}
           </Text>
         ) : null}
-      </OptionSheet>
-
-      <OptionSheet visible={pasting} title="Paste a pairing link" subtitle="Solco → Settings → Remote Access → Pair a phone → Copy Link" onClose={() => setPasting(false)}>
-        <View style={{ paddingHorizontal: 16, paddingBottom: 12, gap: 10 }}>
-          <Field value={link} onChange={setLink} placeholder="solco://pair?h=…" />
-          {error ? <Text color={colors.danger} fontSize={typeScale.label.fontSize} lineHeight={typeScale.label.lineHeight}>{error}</Text> : null}
-          <PillButton size="lg" fill label={submitting ? 'Pairing…' : hosts.length > 0 ? 'Pair another computer' : 'Pair'} accessibilityLabel="Pair" disabled={submitting || !link.trim()} onPress={() => void submit()} />
-        </View>
       </OptionSheet>
     </Screen>
   );
