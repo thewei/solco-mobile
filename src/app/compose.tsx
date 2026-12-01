@@ -78,7 +78,10 @@ export default function ComposeScreen() {
   const { client, connection } = useHostV3();
   const params = useLocalSearchParams<{ instance?: string; kind?: string; workspaceId?: string; path?: string; draft?: string }>();
   const { instance: defaultInstance } = useHostInstance();
-  const instance = first(params.instance) || defaultInstance;
+  const hostId = connection?.fingerprint ?? '';
+  const prevHostId = useRef(hostId);
+  const [hostSwitched, setHostSwitched] = useState(false);
+  const instance = hostSwitched ? defaultInstance : (first(params.instance) || defaultInstance);
   // One conversation id per open: the page keeps its draft under it, so switching agent or folder keeps the text.
   const conversationId = useRef(`draft-${Date.now().toString(36)}`).current;
   const seedDraft = useRef(first(params.draft)).current;
@@ -97,12 +100,21 @@ export default function ComposeScreen() {
   );
 
   const [pickedTarget, setPickedTarget] = useState<LaunchTarget | null>(null);
+  useEffect(() => {
+    if (!hostId) return;
+    if (prevHostId.current && prevHostId.current !== hostId) {
+      setHostSwitched(true);
+      setPickedTarget(null);
+    }
+    prevHostId.current = hostId;
+  }, [hostId]);
   const handedTarget = useMemo<LaunchTarget | null>(() => {
+    if (hostSwitched) return null;
     const path = first(params.path);
     if (path) return { type: 'path', path };
     const id = first(params.workspaceId);
     return workspaceTargets(workspaces).find((t) => t.type === 'workspace' && t.id === id) ?? null;
-  }, [params.path, params.workspaceId, workspaces]);
+  }, [hostSwitched, params.path, params.workspaceId, workspaces]);
   const target = pickedTarget ?? handedTarget ?? defaultTarget(workspaces);
   const [pickedKind, setPickedKind] = useState(first(params.kind));
   const kind = agentKinds.some((k) => k.id === pickedKind) ? pickedKind : (agentKinds[0]?.id ?? '');
@@ -206,8 +218,8 @@ export default function ComposeScreen() {
     },
     outline: () => useChatPrefsStore.getState().chatOutline,
   };
-  // A new agent or folder is a new catalog: the controller asks the Host once per (kind, folder).
-  const draftKey = `${kind}|${target ? JSON.stringify(draftFolder(target)) : ''}`;
+  // A new agent, host, or folder is a new catalog: the controller asks the Host once per (host, instance, kind, folder).
+  const draftKey = `${hostId}|${instance}|${kind}|${target ? JSON.stringify(draftFolder(target)) : ''}`;
   const controller = useMemo(
     () => {
       void draftKey;
