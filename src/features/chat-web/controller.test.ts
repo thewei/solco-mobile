@@ -444,7 +444,7 @@ describe('follow-up queue', () => {
     expect(c.state().queuedItems?.[0]?.text).toBe('first');
   });
 
-  it('cancels one stacked row through the Host, hiding the rows until the frame agrees', async () => {
+  it('cancels one stacked row through the Host while keeping surviving rows visible', async () => {
     const { c, ops } = setup({ canQueue: vi.fn().mockReturnValue(true) });
     c.feed({
       phase: 'live',
@@ -460,9 +460,12 @@ describe('follow-up queue', () => {
     await c.call('chat.CancelQueuedItem', ['q1']);
     expect(ops.cancelQueuedItem).toHaveBeenCalledWith('q1');
     expect(ops.cancelQueued).not.toHaveBeenCalled();
-    expect(c.state().queuedItems).toBeUndefined();
-    // a frame that still carries the survivor stays hidden until the Host's next word.
+    expect(c.state().queuedItems).toEqual([{ id: 'q2', text: 'second', state: 'queued' }]);
+    // When the Host frame confirms the remaining item, it stays visible.
     c.feed({ phase: 'live', frame: working({ queued: { items: [{ id: 'q2', text: 'second', state: 'queued' }] } }) });
+    expect(c.state().queuedItems).toEqual([{ id: 'q2', text: 'second', state: 'queued' }]);
+    // Cancelling the last remaining item hides the queue immediately.
+    await c.call('chat.CancelQueuedItem', ['q2']);
     expect(c.state().queuedItems).toBeUndefined();
   });
 

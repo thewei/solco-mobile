@@ -213,13 +213,15 @@ export function createChatController(paneId: string, ops: ChatOps, onChange: (st
             queueCancelled = true;
           }
           return build();
-        case 'chat.CancelQueuedItem':
+        case 'chat.CancelQueuedItem': {
           if (ops.canQueue()) {
-            await ops.cancelQueuedItem(str(args[0]));
+            const id = str(args[0]);
+            await ops.cancelQueuedItem(id);
             queuedLocal = '';
-            queueCancelled = true;
+            return bridgeQueue((items) => items.filter((item) => item.id !== id));
           }
           return build();
+        }
         case 'chat.EditQueuedItem': {
           if (!ops.canQueue() || !ops.canEdit()) return build();
           const id = str(args[0]);

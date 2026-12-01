@@ -201,22 +201,23 @@ export interface PageInput {
 /** What the page shows for the Host's stacked follow-ups: the rows while they wait, a line when one did not go through. */
 function queueView(input: PageInput): Pick<PageState, 'queuedItems' | 'outcome'> {
   const queued = input.queueCancelled ? undefined : input.frame?.queued;
-  const uncertain = queued?.items.find((item) => item.state === 'delivery-uncertain');
+  const bridged = queued && input.queuedOverride?.base === JSON.stringify(queued.items) ? input.queuedOverride.items : undefined;
+  const effective = bridged ?? queued?.items;
+  const uncertain = effective?.find((item) => item.state === 'delivery-uncertain');
   if (uncertain) {
     return { outcome: 'The queued follow-up may or may not have been delivered. Check the agent before sending again.' };
   }
-  const failed = queued?.items.find((item) => item.state === 'failed-recoverable');
+  const failed = effective?.find((item) => item.state === 'failed-recoverable');
   if (failed) {
     return { outcome: `The queued follow-up could not be delivered${failed.detail ? `: ${failed.detail}` : '.'}` };
   }
-  const bridged = queued && input.queuedOverride?.base === JSON.stringify(queued.items) ? input.queuedOverride.items : undefined;
   const items =
-    queued && queued.items.length > 0
-      ? (bridged ?? queued.items)
-      : !input.queueCancelled && input.queuedLocal
+    effective && effective.length > 0
+      ? effective
+      : !input.queueCancelled && input.queuedLocal && !bridged
         ? [{ id: '', text: input.queuedLocal, state: 'queued' }]
         : undefined;
-  return items ? { queuedItems: items } : {};
+  return items && items.length > 0 ? { queuedItems: items } : {};
 }
 
 /** The pill's count rides only with a Git view to open: without one the page would show a button that goes nowhere. */
