@@ -95,7 +95,7 @@ export default function ReviewScreen() {
   const tab: Tab = picked ?? (focusPath && !lists.unstaged.some((f) => f.path === focusPath) && lists.staged.some((f) => f.path === focusPath) ? 's' : 'u');
   const shown = tab === 'u' ? lists.unstaged : lists.staged;
   const empty = data !== undefined && data.repo && data.files.length === 0;
-  const inFlight = write.variables && 'paths' in write.variables && write.isPending ? write.variables.paths : [];
+  const writing = write.isPending;
 
   const toggle = (key: string) =>
     setOpen((current) => {
@@ -105,6 +105,7 @@ export default function ReviewScreen() {
     });
 
   const stage = async (file: GitFile, staged: boolean) => {
+    if (write.isPending) return;
     setFailure(null);
     try {
       await write.mutateAsync({ kind: staged ? 'unstage' : 'stage', paths: [file.path] });
@@ -162,7 +163,7 @@ export default function ReviewScreen() {
         <FlatList
           style={{ flex: 1 }}
           data={shown}
-          extraData={[open, inFlight, canWrite]}
+          extraData={[open, writing, canWrite]}
           keyExtractor={(file) => `${tab}:${file.path}`}
           initialNumToRender={12}
           windowSize={7}
@@ -185,7 +186,7 @@ export default function ReviewScreen() {
                   open={open.has(key)}
                   staged={tab === 's'}
                   canStage={canWrite}
-                  busy={inFlight.includes(item.path)}
+                  busy={writing}
                   onToggle={() => toggle(key)}
                   onStage={() => void stage(item, tab === 's')}
                 />
