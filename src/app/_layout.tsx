@@ -12,11 +12,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { Fragment, useEffect } from 'react';
+import { useEffect } from 'react';
 import { Appearance, Platform, useColorScheme, View, type ViewStyle } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { TamaguiProvider } from 'tamagui';
+import { TamaguiProvider, Theme } from 'tamagui';
 
 import { ErrorBoundary } from '@/components/error-boundary';
 import { RouteNotice } from '@/components/route-notice';
@@ -31,6 +31,7 @@ import { hydrateChatPrefs } from '@/state/chat-prefs-store';
 import { hydrateResultsSeen } from '@/state/results-store';
 import { hydrateLaunchPick } from '@/state/session-store';
 import { useAppFonts } from '@/theme/fonts';
+import { SchemeContext } from '@/theme/scheme-context';
 import { colors, setActiveScheme, type Scheme } from '@/theme/tokens';
 import { tamaguiConfig } from '../../tamagui.config';
 
@@ -74,19 +75,19 @@ const appTree = (scheme: Scheme) => (
       <QueryClientProvider client={queryClient}>
         <HostV3Provider>
           <BackgroundBridge>
-            {/* The scheme is the key: a change remounts the screens (the Host connection above survives) so every
-                color is read again; navigation state lives in the router's container and is kept. */}
-            <Fragment key={scheme}>
+            <SchemeContext.Provider value={scheme}>
               <TamaguiProvider config={tamaguiConfig} defaultTheme={scheme === 'dark' ? 'solcoDark' : 'solcoLight'}>
-                <BottomSheetModalProvider>
-                  <AppNavigator scheme={scheme} />
-                  <ShareBridge />
-                  <FeedbackOutboxBridge />
-                  <FeedbackPrefetchBridge />
-                  <RouteNotice />
-                </BottomSheetModalProvider>
+                <Theme name={scheme === 'dark' ? 'solcoDark' : 'solcoLight'}>
+                  <BottomSheetModalProvider>
+                    <AppNavigator scheme={scheme} />
+                    <ShareBridge />
+                    <FeedbackOutboxBridge />
+                    <FeedbackPrefetchBridge />
+                    <RouteNotice />
+                  </BottomSheetModalProvider>
+                </Theme>
               </TamaguiProvider>
-            </Fragment>
+            </SchemeContext.Provider>
           </BackgroundBridge>
         </HostV3Provider>
       </QueryClientProvider>
@@ -109,7 +110,9 @@ export default function RootLayout() {
   }, []);
   useEffect(() => {
     // Native chrome (dialogs, keyboard, pickers) follows the person's choice, not only the system's.
-    Appearance.setColorScheme(appearance === 'system' ? null : appearance);
+    if (Platform.OS !== 'web' && typeof Appearance.setColorScheme === 'function') {
+      Appearance.setColorScheme(appearance === 'system' ? null : appearance);
+    }
   }, [appearance]);
   const ready = fontsReady && hydrated;
   useEffect(() => {

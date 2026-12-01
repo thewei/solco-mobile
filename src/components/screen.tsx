@@ -15,6 +15,7 @@ import { Text, YStack } from 'tamagui';
 
 import { Icon, type Glyph, type IconTone } from '@/components/icon';
 import { IconArrowLeft } from '@/theme/glyphs';
+import { useScheme } from '@/theme/scheme-context';
 import { colors, metrics, radii, type as typeScale } from '@/theme/tokens';
 
 export interface BarAction {
@@ -94,6 +95,8 @@ export function Screen({
   overlay?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  // Subscribe to scheme changes so chrome/canvas/AppBar repaint without remounting the navigation tree.
+  useScheme();
   return (
     <View style={{ flex: 1, backgroundColor: colors.chrome }}>
       <AppBar title={title} subtitle={subtitle} back={back} actions={actions}>
