@@ -31,6 +31,7 @@ import {
   deliveryMark,
   factLine,
   mentionChoices,
+  pruneMentionPicks,
   resolveMentions,
   splitMentions,
   taskStateLabel,
@@ -186,6 +187,12 @@ export default function GroupScreen() {
     nearBottom.current = contentSize.height - (contentOffset.y + layoutMeasurement.height) < NEAR_BOTTOM;
   };
 
+  const onChangeDraft = (next: string) => {
+    setDraft(next);
+    setPicks((all) => pruneMentionPicks(next, members, all));
+    if (pickError !== '') setPickError('');
+  };
+
   const send = () => {
     const body = draft.trim();
     if (body === '' || post.isPending) return;
@@ -292,8 +299,10 @@ export default function GroupScreen() {
                 <YStack backgroundColor={colors.surface} borderTopWidth={1} borderTopColor={colors.border} paddingVertical={4}>
                   {choices.map((m) => (
                     <Tap key={m.assistantId} role="button" accessibilityLabel={`Mention ${m.name}`} onPress={() => {
-                      setDraft((text) => applyMention(text, m));
-                      setPicks((all) => [...all, m]);
+                      const next = applyMention(draft, m);
+                      setDraft(next);
+                      setPicks((all) => pruneMentionPicks(next, members, [...all, m]));
+                      if (pickError !== '') setPickError('');
                     }}>
                       <XStack alignItems="center" gap={10} paddingHorizontal={spacing.screen} paddingVertical={8}>
                         <Avatar id={m.assistantId} name={m.name} size={26} />
@@ -328,7 +337,7 @@ export default function GroupScreen() {
                     unstyled
                     flex={1}
                     value={draft}
-                    onChangeText={setDraft}
+                    onChangeText={onChangeDraft}
                     placeholder={group ? `Message ${group.title} — @ to ask someone` : 'Message'}
                     placeholderTextColor="$placeholderColor"
                     multiline

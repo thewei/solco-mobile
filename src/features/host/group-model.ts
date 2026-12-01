@@ -95,6 +95,28 @@ export function resolveMentions(text: string, members: readonly GroupMember[], p
   return { ids, ambiguous };
 }
 
+/** Keeps only picks whose `@Name` token still appears in `text`, up to the remaining count per name. */
+export function pruneMentionPicks(
+  text: string,
+  members: readonly GroupMember[],
+  picks: readonly GroupMember[],
+): GroupMember[] {
+  if (picks.length === 0) return [];
+  const counts = new Map<string, number>();
+  for (const name of mentionNames(text, members)) {
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const kept: GroupMember[] = [];
+  for (const pick of picks) {
+    const left = counts.get(pick.name) ?? 0;
+    if (left > 0) {
+      counts.set(pick.name, left - 1);
+      kept.push(pick);
+    }
+  }
+  return kept;
+}
+
 /** The member ids of the names that point at exactly one member (what the picker hides as already mentioned). */
 export function mentionsIn(text: string, members: readonly GroupMember[]): string[] {
   return resolveMentions(text, members).ids;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { GroupFeed, GroupMember, GroupMessage } from '@/contracts/host-v3';
-import { agentNotes, applyMention, avatarInitial, avatarTone, chatRows, factLine, mentionChoices, mentionQuery, mentionsIn, resolveMentions, splitMentions } from '@/features/host/group-model';
+import { agentNotes, applyMention, avatarInitial, avatarTone, chatRows, factLine, mentionChoices, mentionQuery, mentionsIn, pruneMentionPicks, resolveMentions, splitMentions } from '@/features/host/group-model';
 
 const ada: GroupMember = { assistantId: 'a_1', name: 'Ada', status: 'active' };
 const bo: GroupMember = { assistantId: 'a_2', name: 'Bo', status: 'active' };
@@ -59,6 +59,16 @@ describe('equal names are told apart by the picker only (audit P0-01)', () => {
   });
   it('a pick whose token was edited away wakes nobody', () => {
     expect(resolveMentions('hello', twins, [ada])).toEqual({ ids: [], ambiguous: [] });
+  });
+  it('prunes picks when their @Name token is deleted so a later pick of a namesake wins', () => {
+    // Picked ada1, then deleted "@Ada" back to "@Ad", then picked ada2.
+    const afterDelete = pruneMentionPicks('@Ad', twins, [ada]);
+    expect(afterDelete).toEqual([]);
+    const afterSecondPick = pruneMentionPicks('@Ada ', twins, [...afterDelete, ada2]);
+    expect(afterSecondPick).toEqual([ada2]);
+    expect(resolveMentions('@Ada hi', twins, afterSecondPick)).toEqual({ ids: ['a_9'], ambiguous: [] });
+    // Keeping 1 of 2 identical tokens keeps at most 1 pick.
+    expect(pruneMentionPicks('@Ada ', twins, [ada, ada2])).toEqual([ada]);
   });
   it('a CJK name needs no space around it', () => {
     const cjk: GroupMember = { assistantId: 'a_c', name: '张三', status: 'active' };
