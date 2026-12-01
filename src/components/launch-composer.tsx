@@ -78,12 +78,13 @@ export function LaunchComposer({ instance, kinds, workspaces, chatServed, initia
   const canSend = !busy && target !== null && (kind === LAUNCH_TERMINAL ? canTerminal : agent !== null);
 
   const send = async () => {
-    if (!target || !canSend) return;
+    if (!target || !canSend || !client) return;
     const body = buildLaunchBody({ target, kind, prompt });
     if (kind !== LAUNCH_TERMINAL && chatServed) {
       // The pending Chat screen owns the launch from here: it opens now — the prompt already standing in as its
       // first row over a working shimmer — and runs the POST /launch itself (the seeded requestId replays it).
       const requestId = attempts.begin(body);
+      attempts.settle(null);
       const where = target.type === 'workspace' ? { workspaceId: target.id } : { path: target.path };
       setPrompt('');
       const route = {
@@ -94,7 +95,6 @@ export function LaunchComposer({ instance, kinds, workspaces, chatServed, initia
       else router.push(route);
       return;
     }
-    if (!client) return;
     setBusy(true);
     setError(null);
     try {
