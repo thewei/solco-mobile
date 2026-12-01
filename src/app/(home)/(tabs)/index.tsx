@@ -52,22 +52,46 @@ function shortRouteName(route: RouteLabel | null): string {
   if (route.route === 'relay') return 'Relay';
   if (route.route === 'tailcat') return 'Tunnel';
   if (route.route === 'p2p') return 'P2P';
-  if (route.via === 'Tailscale') return 'TS';
   return route.via ?? 'Direct';
 }
 
-function ConnectionPill({
-  connecting,
+function ConnectingChip() {
+  return (
+    <View
+      accessibilityLabel="Connecting"
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        height: 18,
+        paddingHorizontal: 6,
+        borderRadius: 9,
+        backgroundColor: colors.surface,
+        borderWidth: 1,
+        borderColor: colors.border,
+        marginLeft: 8,
+        flexShrink: 0,
+      }}>
+      <View style={{ width: 10, height: 10, alignItems: 'center', justifyContent: 'center' }}>
+        <ActivityIndicator size="small" color={colors.accentText} style={{ transform: [{ scale: 0.5 }] }} />
+      </View>
+      <Text color={colors.textMuted} fontSize={10} lineHeight={12} fontWeight="500" numberOfLines={1}>
+        Connecting
+      </Text>
+    </View>
+  );
+}
+
+function NetworkMeta({
   blocked,
   route,
   telemetry,
 }: {
-  connecting: boolean;
   blocked: boolean;
   route: RouteLabel | null;
   telemetry: ManagerState;
 }) {
-  if (!connecting && !route && !blocked) return null;
+  if (!route && !blocked) return null;
 
   const dotColor = blocked
     ? colors.danger
@@ -75,49 +99,20 @@ function ConnectionPill({
       ? colors.attention
       : colors.success;
 
-  let label: string;
-  if (connecting) {
-    const name = shortRouteName(route);
-    label = name ? `Connecting · ${name}` : 'Connecting';
-  } else {
-    const name = shortRouteName(route) || 'Offline';
-    const rtt = telemetry.rttMs !== null ? ` · ${telemetry.rttMs}ms` : '';
-    const jitter = telemetry.rttMs !== null && telemetry.jitterMs !== null ? ` ±${telemetry.jitterMs}` : '';
-    label = `${name}${rtt}${jitter}`;
-  }
+  const name = blocked && !route ? 'Offline' : shortRouteName(route) || 'Offline';
+  const rtt = telemetry.rttMs !== null ? ` · ${telemetry.rttMs}ms` : '';
+  const label = `${name}${rtt}`;
 
   return (
-    <View
-      accessibilityLabel={label}
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 5,
-        height: 22,
-        paddingHorizontal: 8,
-        borderRadius: 11,
-        backgroundColor: colors.surface,
-        borderWidth: 1,
-        borderColor: colors.border,
-        marginLeft: 8,
-        flexShrink: 1,
-        minWidth: 0,
-      }}>
-      {connecting ? (
-        <View style={{ width: 12, height: 12, alignItems: 'center', justifyContent: 'center' }}>
-          <ActivityIndicator size="small" color={colors.accentText} style={{ transform: [{ scale: 0.62 }] }} />
-        </View>
-      ) : (
-        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: dotColor }} />
-      )}
+    <View accessibilityLabel={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 1 }}>
+      <View style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: dotColor }} />
       <Text
         color={colors.textMuted}
         fontSize={11}
-        lineHeight={14}
-        fontWeight="500"
+        lineHeight={13}
+        fontWeight="400"
         numberOfLines={1}
-        ellipsizeMode="tail"
-        style={{ fontVariant: ['tabular-nums'], flexShrink: 1 }}>
+        style={{ fontVariant: ['tabular-nums'] }}>
         {label}
       </Text>
     </View>
@@ -136,12 +131,15 @@ function Wordmark({
   telemetry: ManagerState;
 }) {
   return (
-    <View style={{ flex: 1, minWidth: 0, paddingLeft: 17, paddingRight: 8, flexDirection: 'row', alignItems: 'center' }}>
-      <Text color={colors.text} fontSize={typeScale.appbar.fontSize} lineHeight={typeScale.appbar.lineHeight} fontWeight="700" letterSpacing={-0.2} numberOfLines={1} style={{ flexShrink: 0 }}>
-        Solco
-        <Text color={colors.textMuted} fontSize={typeScale.appbar.fontSize} lineHeight={typeScale.appbar.lineHeight} fontWeight="400" letterSpacing={0}>{' Mobile'}</Text>
-      </Text>
-      <ConnectionPill connecting={connecting} blocked={blocked} route={route} telemetry={telemetry} />
+    <View style={{ flex: 1, minWidth: 0, paddingLeft: 17, paddingRight: 8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <Text color={colors.text} fontSize={typeScale.appbar.fontSize} lineHeight={typeScale.appbar.lineHeight} fontWeight="700" letterSpacing={-0.2} numberOfLines={1} style={{ flexShrink: 0 }}>
+          Solco
+          <Text color={colors.textMuted} fontSize={typeScale.appbar.fontSize} lineHeight={typeScale.appbar.lineHeight} fontWeight="400" letterSpacing={0}>{' Mobile'}</Text>
+        </Text>
+        {connecting ? <ConnectingChip /> : null}
+      </View>
+      <NetworkMeta blocked={blocked} route={route} telemetry={telemetry} />
     </View>
   );
 }

@@ -13,12 +13,14 @@ import { AppState, Platform } from 'react-native';
 
 import { isConnectivityFailure } from '@/features/host/connect-failure';
 import { useHostV3 } from '@/lib/host-v3-provider';
-import { nextP2PDelayMs } from '@/lib/route-optimizer';
+import { nextP2PDelayMs, withTimeout } from '@/lib/route-optimizer';
 
 const P2P_SETTLE_DELAY_MS = 3_500;
+const TELEMETRY_SAMPLE_MS = 4_000;
+const TELEMETRY_TIMEOUT_MS = 3_500;
 
 export function useConnectionHealth(): void {
-  const { activeId, connection, signal, connectP2P, p2pActive, route } = useHostV3();
+  const { activeId, client, connection, signal, connectP2P, p2pActive, route, recordRtt } = useHostV3();
   const queryClient = useQueryClient();
   const onFallback = route ? (route.route === 'relay' || route.route === 'tailcat') : (Boolean(connection?.relay) || Boolean(connection?.tailcat));
   const p2p = useRef(connectP2P);
@@ -55,6 +57,31 @@ export function useConnectionHealth(): void {
       }),
     [queryClient, signal],
   );
+
+  // Periodic lightweight RTT/jitter sampling while in the foreground so latency & fluctuation stay live.
+  useEffect(() => {
+    if (!client) return undefined;
+    let stopped = false;
+    let inflight = false;
+    const sample = async () => {
+      if (stopped || inflight || (Platform.OS !== 'web' && AppState.currentState !== 'active')) return;
+      inflight = true;
+      const startedAt = Date.now();
+      try {
+        await withTimeout(client.bootstrap(), TELEMETRY_TIMEOUT_MS);
+        if (!stopped) recordRtt(Date.now() - startedAt);
+      } catch {
+        // Telemetry-only: connectivity failures are owned by query/socket signals.
+      } finally {
+        inflight = false;
+      }
+    };
+    const timer = setInterval(() => void sample(), TELEMETRY_SAMPLE_MS);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [client, recordRtt]);
 
   const prevP2PActive = useRef(false);
 
