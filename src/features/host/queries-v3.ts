@@ -192,6 +192,7 @@ export function useTreeEvents(instance: string | null, onAutomation?: (frame: Au
   useEffect(() => {
     if (!client || !instance) return undefined;
     let stopped = false;
+    let generation = 0;
     let socket: { close(): void } | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Silence detection arms on the first heartbeat of a socket: an older Host sends none and is never judged by it.
@@ -223,12 +224,19 @@ export function useTreeEvents(instance: string | null, onAutomation?: (frame: Au
     }, EVENTS_WATCHDOG_MS);
 
     const connect = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      const ticket = ++generation;
+      socket?.close();
       lastFrame = Date.now();
       lastTick = Date.now();
       armed = false;
       closedByWatchdog = false;
       socket = client.openEvents(instance, {
         onMessage(message) {
+          if (stopped || ticket !== generation) return;
           lastFrame = Date.now();
           attempt.current = 0;
           setLive(true);
@@ -265,9 +273,9 @@ export function useTreeEvents(instance: string | null, onAutomation?: (frame: Au
           void queryClient.invalidateQueries({ queryKey: ['v3', 'tree', instance] });
         },
         onClose() {
+          if (stopped || ticket !== generation) return;
           setLive(false);
           armed = false;
-          if (stopped) return;
           if (!closedByWatchdog) signal({ t: 'failure' });
           closedByWatchdog = false;
           attempt.current += 1;
@@ -279,6 +287,7 @@ export function useTreeEvents(instance: string | null, onAutomation?: (frame: Au
     connect();
     return () => {
       stopped = true;
+      generation += 1;
       appSub.remove();
       clearInterval(watchdog);
       if (timer) clearTimeout(timer);
