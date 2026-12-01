@@ -86,16 +86,23 @@ export function FeedbackOutboxBridge() {
     const entry = entries.get(activeId)!;
     entry.client = client;
     let soon: ReturnType<typeof setTimeout> | undefined;
+    let running = false;
     const run = () => {
-      if (outbox.size() === 0) return;
+      if (running || outbox.size() === 0) return;
+      running = true;
       const refusedBefore = outbox.unsentCount();
-      void outbox.flush().then((delivered) => {
-        if (delivered.length > 0) void queryClient.invalidateQueries({ queryKey: ['v3', 'feedback'] });
-        if (Platform.OS === 'web' || (AppState.currentState === 'active' && pathnameRef.current === '/feedback')) return;
-        for (const { identifier, title, body, data } of outboxNotices(delivered.length, Math.max(0, outbox.unsentCount() - refusedBefore))) {
-          void Notifications.scheduleNotificationAsync({ identifier, content: { title, body, data }, trigger: { channelId: ATTENTION_CHANNEL } }).catch(() => undefined);
-        }
-      });
+      void outbox
+        .flush()
+        .then((delivered) => {
+          if (delivered.length > 0) void queryClient.invalidateQueries({ queryKey: ['v3', 'feedback'] });
+          if (Platform.OS === 'web' || (AppState.currentState === 'active' && pathnameRef.current === '/feedback')) return;
+          for (const { identifier, title, body, data } of outboxNotices(delivered.length, Math.max(0, outbox.unsentCount() - refusedBefore))) {
+            void Notifications.scheduleNotificationAsync({ identifier, content: { title, body, data }, trigger: { channelId: ATTENTION_CHANNEL } }).catch(() => undefined);
+          }
+        })
+        .finally(() => {
+          running = false;
+        });
     };
     void outbox.ready.then(run); // a new client (a network switch) or a fresh launch: whatever waits is tried at once
     const off = outbox.subscribe(() => {

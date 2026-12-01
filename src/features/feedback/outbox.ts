@@ -42,24 +42,37 @@ export function createFeedbackOutbox(io: FeedbackOutboxIO) {
   let items: QueuedAnswer[] = [];
   let unsent: UnsentAnswer[] = [];
   let flushing: Promise<string[]> | null = null;
+  let loaded = false;
+  const cancelledBeforeReady = new Set<string>();
   const listeners = new Set<() => void>();
   const changed = () => {
     io.save(items);
     listeners.forEach((l) => l());
   };
-  const ready = io.load().then((saved) => {
-    const fresh = saved.filter((q) => now() - q.at <= OUTBOX_KEEP_MS);
-    // Whatever was queued before the file was read stays in front of nothing: a Send racing the load wins.
-    const known = new Set(items.map((q) => q.askId));
-    items = [...fresh.filter((q) => !known.has(q.askId)), ...items];
-    if (fresh.length !== saved.length) changed();
-    else listeners.forEach((l) => l());
-  });
+  const ready = io
+    .load()
+    .then((saved) => {
+      loaded = true;
+      const fresh = saved.filter((q) => now() - q.at <= OUTBOX_KEEP_MS);
+      // Whatever was queued or cancelled before the file was read wins over stale disk records.
+      const known = new Set(items.map((q) => q.askId));
+      const kept = fresh.filter((q) => !known.has(q.askId) && !cancelledBeforeReady.has(q.askId));
+      cancelledBeforeReady.clear();
+      items = [...kept, ...items];
+      if (kept.length !== saved.length) changed();
+      else listeners.forEach((l) => l());
+    })
+    .catch(() => {
+      loaded = true;
+      cancelledBeforeReady.clear();
+    });
 
   const flushOnce = async (): Promise<string[]> => {
     await ready;
     const delivered: string[] = [];
-    for (const item of [...items]) {
+    while (items.length > 0) {
+      const item = items[0];
+      if (!item) break;
       try {
         await io.send(item.askId, item.request);
         items = items.filter((q) => q !== item);
@@ -80,11 +93,13 @@ export function createFeedbackOutbox(io: FeedbackOutboxIO) {
     ready,
     /** Queue (or replace) the answer for an Ask. */
     enqueue(askId: string, request: FeedbackAnswerRequest) {
+      cancelledBeforeReady.delete(askId);
       items = [...items.filter((q) => q.askId !== askId), { askId, request, at: now() }];
       changed();
     },
     /** Take an answer back out (the page's "Edit"); false when it was not queued (already sent, or never was). */
     cancel(askId: string): boolean {
+      if (!loaded) cancelledBeforeReady.add(askId);
       if (!items.some((q) => q.askId === askId)) return false;
       items = items.filter((q) => q.askId !== askId);
       changed();

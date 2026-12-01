@@ -84,4 +84,49 @@ describe('feedback outbox', () => {
     expect(parseQueue(null)).toEqual([]);
     expect(parseQueue(JSON.stringify([{ askId: 'a', at: 1, request: { nope: true } }, 7, null]))).toEqual([]);
   });
+
+  it('drains items enqueued while a flush is already in flight', async () => {
+    const { outbox, send } = make();
+    await outbox.ready;
+    let releaseFirst!: () => void;
+    send.mockImplementationOnce(() => new Promise<void>((resolve) => { releaseFirst = resolve; }));
+    outbox.enqueue('a_1', request('one'));
+    const p1 = outbox.flush();
+    await Promise.resolve();
+    outbox.enqueue('a_2', request('two'));
+    const p2 = outbox.flush();
+    releaseFirst();
+    expect(await p1).toEqual(['a_1', 'a_2']);
+    expect(await p2).toEqual(['a_1', 'a_2']);
+    expect(outbox.size()).toBe(0);
+  });
+
+  it('recovers when initial storage load rejects', async () => {
+    const send = vi.fn(async () => {});
+    const outbox = createFeedbackOutbox({
+      load: async () => { throw new Error('disk unreadable'); },
+      save: () => {},
+      send,
+    });
+    await outbox.ready;
+    outbox.enqueue('a_1', request('one'));
+    expect(await outbox.flush()).toEqual(['a_1']);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not revive an item cancelled before initial load completes', async () => {
+    let finishLoad!: (items: QueuedAnswer[]) => void;
+    const saves: QueuedAnswer[][] = [];
+    const outbox = createFeedbackOutbox({
+      load: () => new Promise<QueuedAnswer[]>((resolve) => { finishLoad = resolve; }),
+      save: (items) => saves.push(items),
+      send: async () => {},
+      now: () => 1_000,
+    });
+    outbox.cancel('a_disk');
+    finishLoad([{ askId: 'a_disk', at: 900, request: request('stale') }]);
+    await outbox.ready;
+    expect(outbox.list()).toEqual([]);
+    expect(saves.at(-1)).toEqual([]);
+  });
 });
