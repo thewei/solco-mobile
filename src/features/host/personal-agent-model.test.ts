@@ -52,12 +52,12 @@ describe('personal agent model', () => {
 
   it("turns the core's results into cards: newest first, only those after the dismissal, capped", () => {
     const r = (taskId: string, state: string, at: number): AssistantResult => ({ taskId, title: taskId, state, at });
-    const cards = resultCards([r('a', 'done', 5000), r('b', 'failed', 9000), r('c', 'review_required', 7000)], 0);
+    const cards = resultCards([r('a', 'done', 5000), r('b', 'failed', 9000), r('c', 'review_required', 7000)], undefined);
     expect(cards.map((c) => c.result.taskId)).toEqual(['b', 'c', 'a']);
     expect(cards.map((c) => c.label)).toEqual(['Failed', 'Ready for review', 'Finished']);
     expect(cards[0]?.failed).toBe(true);
-    expect(resultCards([r('a', 'done', 5000)], 5000)).toEqual([]); // dismissed at its own time
-    expect(resultCards([r('a', 'done', 1), r('b', 'done', 2), r('c', 'done', 3), r('d', 'done', 4)], 0).map((c) => c.result.taskId)).toEqual(['d', 'c', 'b']);
+    expect(resultCards([r('a', 'done', 5000)], { tasks: { a: 5000 } })).toEqual([]); // dismissed at its own time
+    expect(resultCards([r('a', 'done', 1), r('b', 'done', 2), r('c', 'done', 3), r('d', 'done', 4)], undefined).map((c) => c.result.taskId)).toEqual(['d', 'c', 'b']);
     // Dismissing the newest card by taskId keeps older unread/failed cards visible.
     const afterDismissNewest = resultCards([r('old_fail', 'failed', 5000), r('newest_done', 'done', 9000), r('mid_review', 'review_required', 7000)], {
       tasks: { newest_done: 9000 },

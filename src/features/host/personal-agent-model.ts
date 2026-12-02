@@ -53,17 +53,14 @@ const RESULT_LABEL: Record<string, string> = { done: 'Finished', failed: 'Failed
  */
 export function resultCards(
   results: readonly AssistantResult[],
-  seen: number | { watermark?: number; tasks?: Record<string, number> } | undefined,
+  seen: { tasks?: Record<string, number> } | undefined,
   limit = 3,
 ): ResultCard[] {
-  const watermark = typeof seen === 'number' ? seen : (seen?.watermark ?? 0);
-  const dismissedTasks = typeof seen === 'number' ? undefined : seen?.tasks;
+  const dismissedTasks = seen?.tasks;
   return results
     .filter((r) => {
-      if (watermark > 0 && r.at <= watermark) return false;
       const dismissedAt = dismissedTasks?.[r.taskId];
-      if (dismissedAt !== undefined && r.at <= dismissedAt) return false;
-      return true;
+      return dismissedAt === undefined || r.at > dismissedAt;
     })
     .sort((a, b) => b.at - a.at)
     .slice(0, limit)
