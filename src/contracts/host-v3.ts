@@ -49,7 +49,7 @@ export const bootstrapV3Schema = z.object({
   hostId: z.string(),
   hostName: z.string(),
   version: z.string(),
-  capabilities: z.object({ terminal: z.boolean(), chat: z.boolean(), launch: z.boolean().optional(), git: z.boolean().optional(), gitWrite: z.boolean().optional(), files: z.boolean().optional(), filesSearch: z.boolean().optional(), terminalControl: z.boolean().optional(), terminalHistory: z.boolean().optional(), quota: z.boolean().optional(), feedback: z.boolean().optional(), feedbackManage: z.boolean().optional(), feedbackContext: z.boolean().optional(), vault: z.boolean().optional(), vaultLaunch: z.boolean().optional(), automations: z.boolean().optional(), automationsManage: z.boolean().optional(), personalAgent: z.boolean().optional(), personalAgentManage: z.boolean().optional(), personalAgentApprove: z.boolean().optional(), personalAgentGroups: z.boolean().optional(), personalAgentGroupArchive: z.boolean().optional(), personalAgentPersona: z.boolean().optional(), personalAgentPlans: z.boolean().optional(), personalAgentRoutines: z.boolean().optional(), personalAgentAutonomy: z.boolean().optional(), personalAgentMemory: z.boolean().optional(), personalAgentProactivity: z.boolean().optional(), personalAgentActivityNotices: z.boolean().optional(), personalAgentCoordinatorChat: z.boolean().optional(), assistantSystemPush: z.boolean().optional(), personalAgentNarrativeReports: z.boolean().optional(), sessions: z.boolean().optional(), sessionContinue: z.boolean().optional(), sessionTrash: z.boolean().optional(), voice: z.boolean().optional(), attachments: z.boolean().optional(), queue: z.boolean().optional(), queueEdit: z.boolean().optional(), devices: z.boolean().optional(), remoteDesktop: z.boolean().optional(), p2p: z.boolean().optional() }),
+  capabilities: z.object({ terminal: z.boolean(), chat: z.boolean(), launch: z.boolean().optional(), git: z.boolean().optional(), gitWrite: z.boolean().optional(), files: z.boolean().optional(), filesSearch: z.boolean().optional(), terminalControl: z.boolean().optional(), terminalHistory: z.boolean().optional(), quota: z.boolean().optional(), feedback: z.boolean().optional(), feedbackManage: z.boolean().optional(), feedbackContext: z.boolean().optional(), vault: z.boolean().optional(), vaultLaunch: z.boolean().optional(), automations: z.boolean().optional(), automationsManage: z.boolean().optional(), personalAgent: z.boolean().optional(), personalAgentManage: z.boolean().optional(), personalAgentApprove: z.boolean().optional(), personalAgentPersona: z.boolean().optional(), personalAgentMemory: z.boolean().optional(), personalAgentProactivity: z.boolean().optional(), personalAgentActivityNotices: z.boolean().optional(), personalAgentCoordinatorChat: z.boolean().optional(), assistantSystemPush: z.boolean().optional(), personalAgentNarrativeReports: z.boolean().optional(), sessions: z.boolean().optional(), sessionContinue: z.boolean().optional(), sessionTrash: z.boolean().optional(), voice: z.boolean().optional(), attachments: z.boolean().optional(), queue: z.boolean().optional(), queueEdit: z.boolean().optional(), devices: z.boolean().optional(), remoteDesktop: z.boolean().optional(), p2p: z.boolean().optional() }),
   /** Herdr sessions of the Mac, plus (`capabilities.devices`) the Mac's saved machines as `kind: 'device'` entries with a status. */
   instances: z.array(z.object({ id: z.string().min(1), kind: z.enum(['device', 'core']).optional(), label: z.string().optional(), status: z.string().optional() })),
   /** What POST /launch accepts, `terminal` first; present only when `capabilities.launch`. */
@@ -1094,28 +1094,12 @@ export const assistantOverviewRowSchema = z.object({
 });
 export type AssistantOverviewRow = z.infer<typeof assistantOverviewRowSchema>;
 
-export const groupMemberSchema = z.object({ assistantId: z.string(), name: z.string(), status: z.string() });
-export type GroupMember = z.infer<typeof groupMemberSchema>;
-
-/** One Group's light row in the overview: members, log length, @-mentions still on their way. */
-export const assistantOverviewGroupSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  members: z.array(groupMemberSchema),
-  lastSeq: z.number().int().nonnegative(),
-  open: z.number().int().nonnegative(),
-  updatedAt: z.number().int().nonnegative(),
-});
-export type AssistantOverviewGroup = z.infer<typeof assistantOverviewGroupSchema>;
-
 export const assistantOverviewSchema = z.object({
   schema: z.literal(1),
   assistants: z.array(assistantOverviewRowSchema),
   needsYou: z.number().int().nonnegative(),
   /** Latest committed Activity fact: hint only, never an ACK or a transcript. Older Hosts omit it. */
   activitySeq: z.number().int().nonnegative().optional(),
-  /** Absent on a Mac that predates Groups. */
-  groups: z.array(assistantOverviewGroupSchema).default([]),
 });
 export type AssistantOverview = z.infer<typeof assistantOverviewSchema>;
 
@@ -1199,105 +1183,6 @@ export type AssistantDecisionRequest = z.infer<typeof assistantDecisionRequestSc
 
 export type AssistantGoalAction = 'approve' | 'pause' | 'resume' | 'cancel';
 export type AssistantTaskAction = 'ack' | 'retry' | 'publish';
-
-// ---- Groups (`capabilities.personalAgentGroups`): a real multi-author conversation owned by the Mac's Go core ----
-// Only the person's exact @-mention wakes an Assistant; an Assistant speaks only through its own live Agent, so the phone has no
-// "say" call. A `fact` row is a receipt the core wrote itself (never a member's words); a `task` row follows a live task.
-
-export const groupSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  /** active | archived */
-  status: z.string(),
-  members: z.array(groupMemberSchema),
-  lastSeq: z.number().int().nonnegative(),
-  revision: z.number().int().positive(),
-  createdAt: z.number().int().nonnegative(),
-  updatedAt: z.number().int().nonnegative(),
-});
-export type Group = z.infer<typeof groupSchema>;
-
-/** The core's own receipt: agent_starting | agent_blocked | agent_failed | delivery_failed | delivery_uncertain | delivery_skipped | assistant_disabled | member_added | member_removed | delivered … */
-export const groupFactSchema = z.object({
-  event: z.string(),
-  assistantId: z.string().optional(),
-  name: z.string().optional(),
-  deliveryId: z.string().optional(),
-  reason: z.string().optional(),
-});
-export type GroupFact = z.infer<typeof groupFactSchema>;
-
-export const groupMessageSchema = z.object({
-  seq: z.number().int().positive(),
-  id: z.string(),
-  groupId: z.string(),
-  /** user | assistant | system */
-  authorKind: z.string(),
-  authorId: z.string().optional(),
-  /** text | fact | task */
-  kind: z.string(),
-  body: z.string(),
-  mentions: z.array(z.string()),
-  replyTo: z.string().optional(),
-  taskId: z.string().optional(),
-  fact: groupFactSchema.optional(),
-  createdAt: z.number().int().nonnegative(),
-});
-export type GroupMessage = z.infer<typeof groupMessageSchema>;
-
-/** queued | delivering | delivered | failed | skipped | uncertain */
-export const groupDeliverySchema = z.object({
-  id: z.string(),
-  messageId: z.string(),
-  assistantId: z.string(),
-  state: z.string(),
-  attempts: z.number().int().nonnegative(),
-});
-export type GroupDelivery = z.infer<typeof groupDeliverySchema>;
-
-export const groupTaskCardSchema = z.object({
-  taskId: z.string(),
-  assistantId: z.string(),
-  title: z.string(),
-  state: z.string(),
-  needsYou: z.boolean(),
-  updatedAt: z.number().int().nonnegative(),
-});
-export type GroupTaskCard = z.infer<typeof groupTaskCardSchema>;
-
-/** none | starting | ready | blocked | failed | stopped — the Agent an Assistant runs for this Group. */
-export const groupAgentStateSchema = z.object({ assistantId: z.string(), state: z.string(), paneId: z.string().optional() });
-export type GroupAgentState = z.infer<typeof groupAgentStateSchema>;
-
-export const groupFeedSchema = z.object({
-  group: groupSchema,
-  messages: z.array(groupMessageSchema),
-  deliveries: z.array(groupDeliverySchema),
-  tasks: z.array(groupTaskCardSchema),
-  agents: z.array(groupAgentStateSchema),
-  seq: z.number().int().nonnegative(),
-});
-export type GroupFeed = z.infer<typeof groupFeedSchema>;
-
-export const groupsListSchema = z.object({ schema: z.literal(1), groups: z.array(groupSchema) });
-export const groupFeedResponseSchema = z.object({ schema: z.literal(1), feed: groupFeedSchema });
-export const groupReceiptSchema = z.object({ schema: z.literal(1), group: groupSchema });
-/** The answer to a permanent delete of an archived Group (`capabilities.personalAgentGroupArchive`). */
-export const groupDeletedSchema = z.object({ schema: z.literal(1), deleted: z.boolean() });
-export const groupPostResponseSchema = z.object({
-  schema: z.literal(1),
-  result: z.object({ message: groupMessageSchema, deliveries: z.array(groupDeliverySchema) }),
-});
-export type GroupPostResult = z.infer<typeof groupPostResponseSchema>['result'];
-
-/** POST /personal-agent/groups/{id}/messages */
-export const groupMessageRequestSchema = z.object({
-  requestId: z.string().min(1).max(128),
-  body: z.string().min(1),
-  mentions: z.array(z.string()).optional(),
-  replyTo: z.string().optional(),
-});
-export type GroupMessageRequest = z.infer<typeof groupMessageRequestSchema>;
 
 /** GET /personal-agent/inbox — what needs a person, ranked by the core (title and a fixed phrase only, never a prompt). */
 export const assistantInboxItemSchema = z.object({
@@ -1420,36 +1305,6 @@ export const mcpResponseSchema = z.object({ schema: z.literal(1), mcp: mcpViewSc
 // (verified only when that task is done — a coding task: merged). Facts are sentences the core wrote about committed state;
 // they are the system's record, never an Agent's reply.
 
-export const milestoneStates = ['pending', 'working', 'verifying', 'verified', 'blocked', 'needs_you'] as const;
-export const milestoneViewSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  dependsOn: z.array(z.string()).optional(),
-  task: z.object({ kind: z.string(), title: z.string(), brief: z.string(), repoPath: z.string().optional(), agent: z.string().optional(), model: z.string().optional() }).optional(),
-  taskId: z.string().optional(),
-  attempt: z.number().int().nonnegative().optional(),
-  state: z.enum(milestoneStates),
-  evidence: z.string().optional(),
-});
-export type MilestoneView = z.infer<typeof milestoneViewSchema>;
-export const goalPlanSchema = z.object({
-  goalId: z.string(),
-  assistantId: z.string(),
-  successCriteria: z.string(),
-  milestones: z.array(milestoneViewSchema),
-  nextAction: z.string(),
-  planRevision: z.number().int().positive(),
-  replans: z.number().int().nonnegative(),
-  maxTasks: z.number().int().positive(),
-  staleAfterMs: z.number().int().nonnegative(),
-  verified: z.number().int().nonnegative(),
-  total: z.number().int().nonnegative(),
-  /** draft | paused | completed | cancelled, or for an active Goal working | verifying | blocked | waiting_user | active */
-  state: z.string(),
-  revisions: z.array(z.object({ revision: z.number().int().positive(), reason: z.string(), milestones: z.number().int().nonnegative(), createdAt: z.number().int().nonnegative() })),
-  updatedAt: z.number().int().nonnegative(),
-});
-export type GoalPlan = z.infer<typeof goalPlanSchema>;
 export const factKinds = ['accepted', 'planned', 'replanned', 'delegated', 'verifying', 'verified', 'blocked', 'ready', 'done', 'stale', 'held', 'task_added', 'run_finished', 'pulse', 'routine', 'routine_done', 'routine_failed'] as const;
 export const factSchema = z.object({
   seq: z.number().int().positive(),
@@ -1463,7 +1318,6 @@ export const factSchema = z.object({
   createdAt: z.number().int().nonnegative(),
 });
 export type Fact = z.infer<typeof factSchema>;
-export const goalPlanResponseSchema = z.object({ schema: z.literal(1), plan: goalPlanSchema, facts: z.array(factSchema) });
 export const factsResponseSchema = z.object({ schema: z.literal(1), facts: z.array(factSchema) });
 
 // Assistant Activity is a durable, oldest-first system fact stream. A GET
@@ -1522,99 +1376,6 @@ export const systemPushStatusSchema = z.object({
   provider: z.literal('expo'),
 });
 export type SystemPushStatus = z.infer<typeof systemPushStatusSchema>;
-
-// ---- Routines (`capabilities.personalAgentRoutines`, read-only): scheduled work an Assistant drafted ----
-// A routine is an automation with an owner. An Assistant only drafts; the enabling is a person's answer to an ordinary
-// approval card (subjectKind "routine"), bound to the exact definition. The phone lists them; it has no write path here.
-
-export const routineSchema = z.object({
-  name: z.string(),
-  assistantId: z.string(),
-  /** assistant | user */
-  requestedBy: z.string(),
-  /** chat | cli */
-  source: z.string(),
-  correlationId: z.string().optional(),
-  /** draft | active | stale | cancelled */
-  state: z.string(),
-  revision: z.number().int().positive(),
-  approved: z.boolean(),
-  createdAt: z.number().int().nonnegative(),
-  updatedAt: z.number().int().nonnegative(),
-  cron: z.string(),
-  repo: z.string(),
-  agent: z.string(),
-  model: z.string().optional(),
-  headless: z.boolean(),
-  paused: z.boolean(),
-  missing: z.boolean().optional(),
-  rationale: z.string().optional(),
-  prompt: z.string().optional(),
-  next: z.number().int().nonnegative().optional(),
-  lastState: z.string().optional(),
-  lastAt: z.number().int().nonnegative().optional(),
-  approvalId: z.string().optional(),
-  approvalState: z.string().optional(),
-  /** Why it is not running right now (a draft awaiting approval, a paused routine, …), in the core's words. */
-  reason: z.string().optional(),
-});
-export type Routine = z.infer<typeof routineSchema>;
-export const routinesResponseSchema = z.object({ schema: z.literal(1), routines: z.array(routineSchema) });
-
-// ---- Autonomy (`capabilities.personalAgentAutonomy`): webhook keys, their receipts and event triggers ----
-// Keys and triggers are the owner's. A key's secret is on the wire exactly once (the create answer); receipts carry the
-// sender's source, the resource it named, a sanitised reason and where the heartbeat routed it — never the sender's body.
-// A trigger is approved only through its ordinary approval card; here it can be paused, resumed or withdrawn.
-
-export const hookKeySchema = z.object({
-  id: z.string(),
-  assistantId: z.string(),
-  sources: z.array(z.string()),
-  /** active | revoked */
-  status: z.string(),
-  createdAt: z.number().int().nonnegative(),
-  revokedAt: z.number().int().nonnegative().optional(),
-  lastUsedAt: z.number().int().nonnegative().optional(),
-});
-export const hookRecordSchema = z.object({
-  id: z.string(),
-  assistantId: z.string(),
-  keyId: z.string(),
-  source: z.string(),
-  resourceKind: z.string().optional(),
-  resourceId: z.string().optional(),
-  reason: z.string().optional(),
-  /** recorded | heartbeat | held */
-  routing: z.string(),
-  receivedAt: z.number().int().nonnegative(),
-});
-export const eventTriggerSchema = z.object({
-  id: z.string(),
-  assistantId: z.string(),
-  name: z.string(),
-  on: z.string(),
-  taskId: z.string().optional(),
-  titleContains: z.string().optional(),
-  title: z.string(),
-  brief: z.string(),
-  kind: z.string(),
-  /** draft | active | paused | withdrawn */
-  state: z.string(),
-  firesTotal: z.number().int().nonnegative(),
-  revision: z.number().int().positive(),
-  createdAt: z.number().int().nonnegative(),
-  updatedAt: z.number().int().nonnegative(),
-});
-export type HookKey = z.infer<typeof hookKeySchema>;
-export type HookRecord = z.infer<typeof hookRecordSchema>;
-export type EventTrigger = z.infer<typeof eventTriggerSchema>;
-export const autonomyResponseSchema = z.object({
-  schema: z.literal(1),
-  autonomy: z.object({ hookPath: z.string(), keys: z.array(hookKeySchema), events: z.array(hookRecordSchema), triggers: z.array(eventTriggerSchema) }),
-});
-export const hookKeyCreatedSchema = z.object({ schema: z.literal(1), key: hookKeySchema, secret: z.string(), path: z.string() });
-export const hookKeyResponseSchema = z.object({ schema: z.literal(1), key: hookKeySchema });
-export const triggerResponseSchema = z.object({ schema: z.literal(1), trigger: eventTriggerSchema });
 
 // ---- Memory + proactivity (`capabilities.personalAgentMemory` / `personalAgentProactivity`) ----
 // Memory is two plain Markdown notes the Assistant reads together: the person's USER.md and the Assistant's own ASSISTANT.md.

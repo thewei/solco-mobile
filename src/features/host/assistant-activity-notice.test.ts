@@ -12,7 +12,6 @@ const overview: AssistantOverview = {
   schema: 1, needsYou: 0,
   assistants: [{ id: 'a_1', name: 'Private profile name', status: 'active', revision: 1,
     goals: 1, tasks: 2, running: 1, queued: 0, done: 0, needsYou: 0, approvals: 0, updatedAt: 1 }],
-  groups: [],
 };
 const page = (ackSeq = 0): AssistantActivityPage => ({
   schema: 1, facts: ackSeq >= 7 ? [] : [fact()], nextSeq: ackSeq >= 7 ? ackSeq : 7, ackSeq, hasMore: false,

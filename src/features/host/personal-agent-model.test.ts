@@ -7,7 +7,6 @@ import {
   coordinatorStartAgent,
   assistantLine,
   createRequestIds,
-  mixedChats,
   openableResult,
   openableRun,
   personalAgentMessage,
@@ -213,26 +212,6 @@ describe('adoptableCoordinatorPane', () => {
     expect(adoptableCoordinatorPane(co({ state: 'stopped' }), tree(true), 'default', true)).toBeNull();
     expect(adoptableCoordinatorPane(co({ herdrSession: 'other' }), tree(true), 'default', true)).toBeNull();
     expect(adoptableCoordinatorPane(co({ paneId: 'w9:p9' }), tree(true), 'default', true)).toBeNull();
-  });
-});
-
-describe('mixedChats', () => {
-  const row = (id: string, name: string, updatedAt: number, asking = 0) => ({ id, name, status: 'active', revision: 1, tasks: 0, queued: 0, running: 0, needsYou: asking, done: 0, goals: 0, approvals: 0, updatedAt });
-  const group = (id: string, title: string, updatedAt: number) => ({ id, title, members: [], lastSeq: 0, open: 0, updatedAt });
-  it('orders Assistants and Groups together by recent activity, not Groups first', () => {
-    const out = mixedChats([row('a_1', 'Ada', 300), row('a_2', 'Bo', 100)], [group('g_1', 'Team', 200)]);
-    expect(out.map((e) => e.id)).toEqual(['a_1', 'g_1', 'a_2']);
-  });
-  it('an Assistant that needs the person comes first whatever its age', () => {
-    const out = mixedChats([row('a_1', 'Ada', 300), row('a_2', 'Bo', 1, 2)], [group('g_1', 'Team', 200)]);
-    expect(out[0]?.id).toBe('a_2');
-  });
-  it('the Primary Assistant stays first even when another one needs the person', () => {
-    const out = mixedChats([{ ...row('a_1', 'Ada', 1), primary: true }, row('a_2', 'Bo', 500, 3)], [group('g_1', 'Team', 900)]);
-    expect(out.map((e) => e.id)).toEqual(['a_1', 'a_2', 'g_1']);
-  });
-  it('an older Host without a time falls back to the name', () => {
-    expect(mixedChats([row('a_2', 'Bo', 0), row('a_1', 'Ada', 0)], []).map((e) => e.id)).toEqual(['a_1', 'a_2']);
   });
 });
 

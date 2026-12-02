@@ -51,34 +51,18 @@ import {
   automationWriteSchema,
   AUTOMATION_REFUSALS,
   assistantOverviewSchema,
-  groupDeletedSchema,
-  groupFeedResponseSchema,
-  groupReceiptSchema,
   instructionsResponseSchema,
-  goalPlanResponseSchema,
-  factsResponseSchema,
   assistantActivityPageSchema,
   assistantActivityAckSchema,
   coordinatorReportResponseSchema,
   coordinatorReportSchema,
   systemPushStatusSchema,
-  factKinds,
-  routinesResponseSchema,
-  autonomyResponseSchema,
-  hookKeyCreatedSchema,
-  hookKeyResponseSchema,
   notesResponseSchema,
   proactivityResponseSchema,
   mcpResponseSchema,
   runtimeResponseSchema,
-  groupMessageRequestSchema,
-  groupPostResponseSchema,
-  groupsListSchema,
-  assistantsListSchema,
   assistantDetailSchema,
   coordinatorChatSchema,
-  assistantGoalsSchema,
-  assistantTaskWithRunsSchema,
   assistantApprovalsSchema,
   assistantCoordinatorReceiptSchema,
   assistantInboxSchema,
@@ -565,30 +549,6 @@ describe('v3 golden files', () => {
     expect(PERSONAL_AGENT_REFUSALS).toContain(gone.error.code);
   });
 
-  it('assistants: a real Group — list, feed with authors/deliveries/agents, the person message', async () => {
-    const list = exact(groupsListSchema, await load('personal-agent-groups.json'));
-    expect(list.groups[0]?.members.map((m) => m.name)).toEqual(['Ada', 'Bo']);
-    const feed = exact(groupFeedResponseSchema, await load('personal-agent-group-feed.json')).feed;
-    expect(feed.messages[0]).toMatchObject({ authorKind: 'user', kind: 'text', mentions: ['a_0000000000000009'] });
-    expect(feed.deliveries[0]).toMatchObject({ assistantId: 'a_0000000000000009', state: 'queued' });
-    expect(feed.agents.map((a) => a.state)).toEqual(['none', 'starting']);
-    const request = exact(groupMessageRequestSchema, await load('personal-agent-group-message-request.json'));
-    expect(request.mentions).toHaveLength(1);
-    const posted = exact(groupPostResponseSchema, await load('personal-agent-group-message.json'));
-    expect(posted.result.message.authorKind).toBe('user');
-    expect(posted.result.deliveries).toHaveLength(1);
-    expect(exact(bootstrapV3Schema, await load('bootstrap-personal-agent.json')).capabilities.personalAgentGroups).toBe(true);
-  });
-
-  it('assistants: Group archive — archived list, the revision-carrying request, archived/deleted receipts, capability', async () => {
-    const archived = exact(groupsListSchema, await load('personal-agent-groups-archived.json')).groups;
-    expect(archived[0]).toMatchObject({ status: 'archived', title: 'Launch crew' });
-    expect(await load('personal-agent-group-archive-request.json')).toEqual({ requestId: expect.any(String), expectedRevision: 3 });
-    expect(exact(groupReceiptSchema, await load('personal-agent-group-archived.json')).group).toMatchObject({ status: 'archived', revision: 4 });
-    expect(exact(groupDeletedSchema, await load('personal-agent-group-deleted.json')).deleted).toBe(true);
-    expect(exact(bootstrapV3Schema, await load('bootstrap-personal-agent.json')).capabilities.personalAgentGroupArchive).toBe(true);
-  });
-
   it('assistants: persona — instructions revisions, runtime profile, MCP four states', async () => {
     const ins = exact(instructionsResponseSchema, await load('personal-agent-instructions.json')).instructions;
     expect(ins.revision).toBe(2);
@@ -610,18 +570,6 @@ describe('v3 golden files', () => {
     for (const f of ['personal-agent-instructions-request.json', 'personal-agent-runtime-request.json', 'personal-agent-mcp-grant-request.json']) {
       expect(await load(f)).toMatchObject({ requestId: expect.any(String) });
     }
-  });
-
-  it('assistants: goal plan + ledger — milestones derived from tasks, facts are the core\'s own sentences', async () => {
-    const res = exact(goalPlanResponseSchema, await load('personal-agent-plan.json'));
-    expect(res.plan).toMatchObject({ planRevision: 1, total: 2, verified: 0, state: 'working' });
-    expect(res.plan.milestones.map((m) => m.state)).toEqual(['working', 'pending']);
-    expect(res.plan.milestones[1]?.task).toBeUndefined();
-    expect(res.facts.map((f) => f.kind)).toEqual(['delegated', 'planned', 'accepted']);
-    const feed = exact(factsResponseSchema, await load('personal-agent-facts.json'));
-    expect(feed.facts).toHaveLength(3);
-    expect(feed.facts.every((f) => factKinds.includes(f.kind as (typeof factKinds)[number]))).toBe(true);
-    expect(exact(bootstrapV3Schema, await load('bootstrap-personal-agent.json')).capabilities.personalAgentPlans).toBe(true);
   });
 
   it('assistants: Activity pages are oldest-first and only an explicit ACK advances a device cursor', async () => {
@@ -673,28 +621,6 @@ describe('v3 golden files', () => {
     }).success).toBe(true);
   });
 
-  it('assistants: routines — drafted in chat, approved by a person, owner on every row', async () => {
-    const res = exact(routinesResponseSchema, await load('personal-agent-routines.json'));
-    expect(res.routines).toHaveLength(1);
-    expect(res.routines[0]).toMatchObject({ name: 'morning-check', state: 'draft', requestedBy: 'assistant', source: 'chat', headless: true, approvalState: 'pending' });
-    expect(JSON.stringify(res)).not.toMatch(/error|token/i);
-    expect(exact(bootstrapV3Schema, await load('bootstrap-personal-agent.json')).capabilities.personalAgentRoutines).toBe(true);
-  });
-
-  it('assistants: autonomy — keys without secrets, receipts without bodies, triggers', async () => {
-    const res = exact(autonomyResponseSchema, await load('personal-agent-autonomy.json'));
-    expect(res.autonomy.hookPath).toMatch(/^\/api\/v3\/hooks\/assistants\/[a-z]_\w+\/wake$/);
-    expect(res.autonomy.keys[0]).toMatchObject({ status: 'active', sources: ['github', 'ci'] });
-    expect(res.autonomy.events[0]).toMatchObject({ source: 'github', resourceKind: 'task', routing: 'recorded' });
-    expect(res.autonomy.triggers[0]).toMatchObject({ state: 'draft', on: 'task.failed' });
-    // A secret is on the wire once — the create answer — and never in a list.
-    expect(JSON.stringify(res)).not.toMatch(/secret|signature/i);
-    const created = exact(hookKeyCreatedSchema, await load('personal-agent-hook-key-created.json'));
-    expect(created.secret).toHaveLength(64);
-    expect(exact(hookKeyResponseSchema, await load('personal-agent-hook-key-revoked.json')).key.id).toBe(created.key.id);
-    expect(exact(bootstrapV3Schema, await load('bootstrap-personal-agent.json')).capabilities.personalAgentAutonomy).toBe(true);
-  });
-
   it('assistants: memory is two notes with revs, a write names its rev, and proactivity rules', async () => {
     const notes = exact(notesResponseSchema, await load('personal-agent-memory.json')).notes;
     expect(notes.user.rev).toBeTruthy();
@@ -722,11 +648,10 @@ describe('v3 golden files', () => {
     expect(exact(errorBodyV3Schema, await load('error-personal-agent-no-conversation.json')).error.code).toBe('no_conversation');
   });
 
-  it('assistants: overview, list, one Assistant page, goals, task with runs, approvals', async () => {
+  it('assistants: overview, one Assistant page, approvals, inbox', async () => {
     const overview = exact(assistantOverviewSchema, await load('personal-agent-overview.json'));
     expect(overview.needsYou).toBe(1);
     expect(overview.assistants[0]).toMatchObject({ name: 'Ada', approvals: 1, status: 'active' });
-    expect(exact(assistantsListSchema, await load('personal-agent-assistants.json')).assistants).toHaveLength(1);
     const page = exact(assistantDetailSchema, await load('personal-agent-assistant.json'));
     expect(page.assistant.id).toBe('a_0000000000000001');
     expect(page.coordinator).toMatchObject({ state: 'ready', herdrSession: 'default', paneId: 'w1:p1' });
@@ -739,8 +664,6 @@ describe('v3 golden files', () => {
     // A Coordinator the core put to sleep by itself says so; a ready one carries no reason.
     expect(page.coordinator.stopReason).toBeUndefined();
     expect(exact(assistantDetailSchema, await load('personal-agent-assistant-asleep.json')).coordinator).toMatchObject({ state: 'stopped', stopReason: 'idle' });
-    expect(exact(assistantGoalsSchema, await load('personal-agent-goals.json')).goals).toHaveLength(1);
-    expect(exact(assistantTaskWithRunsSchema, await load('personal-agent-task.json')).runs).toHaveLength(1);
     expect(exact(assistantApprovalsSchema, await load('personal-agent-approvals.json')).approvals[0]?.state).toBe('pending');
     const inbox = exact(assistantInboxSchema, await load('personal-agent-inbox.json'));
     expect(inbox.items[0]).toMatchObject({ kind: 'stalled', taskId: 't_0000000000000004' });

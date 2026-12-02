@@ -9,7 +9,6 @@
 import type {
   AssistantApproval,
   AssistantCoordinator,
-  AssistantOverviewGroup,
   AssistantOverviewRow,
   AssistantResult,
   AssistantRun,
@@ -26,22 +25,6 @@ import { HostV3Error } from '@/lib/host-client-v3';
 export function sortAssistants(rows: readonly AssistantOverviewRow[]): AssistantOverviewRow[] {
   const weight = (r: AssistantOverviewRow) => r.needsYou + r.approvals;
   return [...rows].sort((a, b) => weight(b) - weight(a) || a.name.localeCompare(b.name));
-}
-
-export type ChatEntry =
-  | { kind: 'assistant'; id: string; at: number; row: AssistantOverviewRow }
-  | { kind: 'group'; id: string; at: number; group: AssistantOverviewGroup };
-
-/** The Chats list is one list: the Primary Assistant always first, then what needs the person, then the most recently active, Assistants and Groups mixed. */
-export function mixedChats(rows: readonly AssistantOverviewRow[], groups: readonly AssistantOverviewGroup[]): ChatEntry[] {
-  const entries: ChatEntry[] = [
-    ...rows.map((row): ChatEntry => ({ kind: 'assistant', id: row.id, at: row.updatedAt, row })),
-    ...groups.map((group): ChatEntry => ({ kind: 'group', id: group.id, at: group.updatedAt, group })),
-  ];
-  const asking = (e: ChatEntry) => (e.kind === 'assistant' ? e.row.needsYou + e.row.approvals : 0);
-  const name = (e: ChatEntry) => (e.kind === 'assistant' ? e.row.name : e.group.title);
-  const primary = (e: ChatEntry) => (e.kind === 'assistant' && e.row.primary === true ? 1 : 0);
-  return entries.sort((a, b) => primary(b) - primary(a) || Number(asking(b) > 0) - Number(asking(a) > 0) || b.at - a.at || name(a).localeCompare(name(b)));
 }
 
 /**
@@ -350,15 +333,6 @@ export function createRequestIds(generate: () => string) {
 /** The id a write's receipt carries (a created Assistant or Goal), or null. */
 export function receiptId(receipt: unknown): string | null {
   return typeof receipt === 'object' && receipt !== null && 'id' in receipt && typeof receipt.id === 'string' ? receipt.id : null;
-}
-
-/**
- * Why a Group could not be archived / deleted. A `bad_state` refusal carries the core's own instruction (an Assistant's terminal
- * for the Group is still open, or one is still starting) — that sentence is the useful one; everything else is the generic wording.
- */
-export function groupLifecycleMessage(error: unknown): string {
-  if (error instanceof HostV3Error && error.code === 'bad_state' && error.message.trim() !== '') return error.message;
-  return personalAgentMessage(error);
 }
 
 /** One sentence for a failed read or write: the core's own words for a bad request, ours for the rest. */
