@@ -14,7 +14,7 @@
 // callers can drop the connection; terminal input is encoded by terminal-protocol-v3, which
 // refuses what the Host would refuse.
 import { z } from 'zod';
-import { applyHostChatDelta } from '@/features/chat-web/host-delta';
+import { applyHostChatDelta } from '@/features/chat/host-delta';
 
 import {
   V3_API_PREFIX,
