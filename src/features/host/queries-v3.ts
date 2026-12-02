@@ -1,5 +1,5 @@
 // [INPUT]: the paired HostClientV3 from useHostV3.
-// [OUTPUT]: useHostInstance (bootstrap as seen from the chosen instance + that instance), useConnectDevice (bring a saved machine up and switch to it), useHostProbes, useTreeV3, usePeekV3, useTerminalHistory, useTreeEvents, useChatStream, useGitStatus, useGitDiff, useGitWrite, useFilesList, useFilesSearch, useFileContent, useHostQuota, useRemoteDesktopInfo, useHostAutomations, useAutomationDetail, useAutomationWrite, usePersonalAgentOverview, useAssistantDetail, useAssistantRuntime, useAssistantInbox, useAssistantApprovals, usePersonalAgentWrite, useHostSessions, useHostSessionTrash, useHealth, useWorkspaces, useSessions, useSession, useChat.
+// [OUTPUT]: useHostInstance (bootstrap as seen from the chosen instance + that instance), useConnectDevice (bring a saved machine up and switch to it), useHostProbes, useTreeV3, usePeekV3, useTerminalHistory, useTreeEvents, useChatStream, useGitStatus, useGitDiff, useGitWrite, useFilesList, useFilesSearch, useFileContent, useHostQuota, useRemoteDesktopInfo, useHostAutomations, useAutomationDetail, useAutomationWrite, usePersonalAgentOverview, useAssistantDetail, useAssistantRuntime, useAssistantInbox, useAssistantApprovals, usePersonalAgentWrite, useHostSessions, useHostSessionTrash.
 // [POS]: TanStack Query adapters over the Go Host v3. Events are a hint to refetch, never a source
 //        of truth: a dropped socket only slows updates, and a 401 forgets that Mac; `useHostProbes` answers "does each paired Mac respond" for the Mac list.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -1111,17 +1111,3 @@ export function useHostSessionTrash(enabled: boolean) {
   useForgetOnUnauthorized(query.error);
   return query;
 }
-
-// ---- Cursor Desktop (read-only; present only when `capabilities.`) ----
-// The Mac's local Cursor GUI: readiness, workspace/session catalog and one session's transcript. Read
-// when a screen opens and on pull; never polled — the catalog changes only while Cursor is used.
-
-
-
-
-
-/**
- * One Cursor session's transcript, paged: the base window (the newest the Host serves) as the query, plus the
- * earlier pages `fetchOlder` prepends (`before=` the merged window's first index). Turn indices are absolute,
- * so a base refetch keeps the loaded pages and `` dedupes; another session starts its own history.
- */
