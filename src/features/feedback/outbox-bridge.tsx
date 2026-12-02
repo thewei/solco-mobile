@@ -15,7 +15,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { usePathname } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
-import { AppState, Platform } from 'react-native';
+import { AppState } from 'react-native';
 
 import { createFeedbackOutbox, type FeedbackOutbox } from '@/features/feedback/outbox';
 import { outboxNotices } from '@/features/feedback/outbox-notice';
@@ -95,7 +95,7 @@ export function FeedbackOutboxBridge() {
         .flush()
         .then((delivered) => {
           if (delivered.length > 0) void queryClient.invalidateQueries({ queryKey: ['v3', 'feedback'] });
-          if (Platform.OS === 'web' || (AppState.currentState === 'active' && pathnameRef.current === '/feedback')) return;
+          if (AppState.currentState === 'active' && pathnameRef.current === '/feedback') return;
           for (const { identifier, title, body, data } of outboxNotices(delivered.length, Math.max(0, outbox.unsentCount() - refusedBefore))) {
             void Notifications.scheduleNotificationAsync({ identifier, content: { title, body, data }, trigger: { channelId: ATTENTION_CHANNEL } }).catch(() => undefined);
           }
@@ -113,13 +113,11 @@ export function FeedbackOutboxBridge() {
     // Coming back on a network is the moment to send, not the next 15 s tick (going offline is not: nothing can answer).
     let stopped = false;
     let network: { remove(): void } | undefined;
-    if (Platform.OS !== 'web') {
-      void import('expo-network')
-        .then((Network) => {
-          if (!stopped) network = Network.addNetworkStateListener((state) => state.isConnected !== false && run());
-        })
-        .catch(() => undefined);
-    }
+    void import('expo-network')
+      .then((Network) => {
+        if (!stopped) network = Network.addNetworkStateListener((state) => state.isConnected !== false && run());
+      })
+      .catch(() => undefined);
     return () => {
       stopped = true;
       network?.remove();

@@ -9,7 +9,7 @@
 //        A reconnect always asks (bounded 1.5 s): the route flag lags a Wi-Fi -> cellular switch.
 // [PROTOCOL]: 变更时更新此头部
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AppState, Platform } from 'react-native';
+import { AppState } from 'react-native';
 
 import type { RdMode, RdTier } from '@/contracts/host-v3';
 import { useHostV3 } from '@/lib/host-v3-provider';
@@ -57,7 +57,6 @@ export function useRemoteDesktop() {
 
   // The phone's network changed or the app came back: a live link is probed, a reconnect skips its wait.
   useEffect(() => {
-    if (Platform.OS === 'web') return undefined;
     const app = AppState.addEventListener('change', (state) => state === 'active' && session.nudge());
     let net: { remove(): void } | undefined;
     let stopped = false;

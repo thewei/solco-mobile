@@ -48,10 +48,6 @@ const config: ExpoConfig = {
       backgroundImage: './assets/icon.png',
     },
   },
-  web: {
-    output: 'static',
-    favicon: './public/favicon.png',
-  },
   plugins: [
     // Expo SDK 54 lacks UIScene bootstrap required by Xcode 27 / iOS 27, so this is opt-in (SOLCO_IOS_SCENES=1):
     // it moves window creation into the scene delegate, which crashes expo-dev-client at launch ("Cannot find the

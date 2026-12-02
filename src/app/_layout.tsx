@@ -13,7 +13,7 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { Appearance, Platform, useColorScheme, View, type ViewStyle } from 'react-native';
+import { Appearance, Platform, useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { TamaguiProvider, Theme } from 'tamagui';
@@ -46,27 +46,6 @@ const queryClient = new QueryClient({
       retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 15000),
     },
   },
-});
-
-// Web 外壳：视口居中。手机（≤430）窄屏紧凑、Pad/桌面放宽至 1024。
-// 四边 0 绝对定位锚定视口，补齐导出 HTML 无高度链的问题。颜色在渲染时读取（浅/深色切换后重算）。
-const webShellOuter = (): ViewStyle => ({
-  position: 'absolute',
-  top: 0,
-  left: 0,
-  right: 0,
-  bottom: 0,
-  flex: 1,
-  alignItems: 'center',
-  backgroundColor: colors.chrome,
-  overflowX: 'hidden',
-});
-const webShellInner = (): ViewStyle => ({
-  flex: 1,
-  width: '100%',
-  maxWidth: 1024,
-  backgroundColor: colors.chrome,
-  overflowX: 'hidden',
 });
 
 const appTree = (scheme: Scheme) => (
@@ -110,7 +89,7 @@ export default function RootLayout() {
   }, []);
   useEffect(() => {
     // Native chrome (dialogs, keyboard, pickers) follows the person's choice, not only the system's.
-    if (Platform.OS !== 'web' && typeof Appearance.setColorScheme === 'function') {
+    if (typeof Appearance.setColorScheme === 'function') {
       Appearance.setColorScheme(appearance === 'system' ? null : appearance);
     }
   }, [appearance]);
@@ -121,13 +100,7 @@ export default function RootLayout() {
   if (!ready) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.chrome }}>
-      {Platform.OS === 'web' ? (
-        <View style={webShellOuter()}>
-          <View style={webShellInner()}>{appTree(scheme)}</View>
-        </View>
-      ) : (
-        appTree(scheme)
-      )}
+      {appTree(scheme)}
     </GestureHandlerRootView>
   );
 }
@@ -138,12 +111,6 @@ function AppNavigator({ scheme }: { scheme: Scheme }) {
   const { status } = useHostV3();
   // Pairing happens on these routes; everything else needs a paired Host.
   const onPairingRoute = segments[0] === 'connect' || segments[0] === 'scan' || segments[0] === 'pair';
-
-  // Web 标签页标题：hydration 会清空静态模板的 <title>，且清空仅发生在挂载瞬间；
-  // 此处在挂载后一次性回设（PWA/标签页可读名称）。缝隙规则见 docs/web-pwa-architecture.md §2。
-  useEffect(() => {
-    if (Platform.OS === 'web') document.title = 'Solco';
-  }, []);
 
   useEffect(() => {
     if (status === 'unpaired' && !onPairingRoute) {

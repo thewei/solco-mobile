@@ -9,7 +9,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
-import { AppState, Platform } from 'react-native';
+import { AppState } from 'react-native';
 
 import { isConnectivityFailure } from '@/features/host/connect-failure';
 import { useHostV3 } from '@/lib/host-v3-provider';
@@ -27,7 +27,6 @@ export function useConnectionHealth(): void {
   p2p.current = connectP2P;
 
   useEffect(() => {
-    if (Platform.OS === 'web') return undefined;
     const sub = AppState.addEventListener('change', (state) => signal({ t: state === 'active' ? 'foreground' : 'background' }));
     let netSub: { remove(): void } | undefined;
     let stopped = false;
@@ -64,7 +63,7 @@ export function useConnectionHealth(): void {
     let stopped = false;
     let inflight = false;
     const sample = async () => {
-      if (stopped || inflight || (Platform.OS !== 'web' && AppState.currentState !== 'active')) return;
+      if (stopped || inflight || AppState.currentState !== 'active') return;
       inflight = true;
       const startedAt = Date.now();
       try {
@@ -90,7 +89,7 @@ export function useConnectionHealth(): void {
   useEffect(() => {
     const justLostP2P = prevP2PActive.current && !p2pActive;
     prevP2PActive.current = p2pActive;
-    if (Platform.OS === 'web' || !activeId || !onFallback || p2pActive) return undefined;
+    if (!activeId || !onFallback || p2pActive) return undefined;
     let stopped = false;
     let misses = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;

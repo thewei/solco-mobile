@@ -8,8 +8,7 @@ Before developing Solco Mobile, read:
 2. `docs/mobile-product-architecture.md` — canonical mobile architecture and Host boundary.
 3. `docs/mobile-ui-ux.md` — Agent-first phone interaction contract and Moshi-derived reference principles.
 4. `docs/implementation-roadmap.md` — implementation order and acceptance gates.
-5. `docs/web-pwa-architecture.md` + `docs/web-pwa-local-domain.md` — Web/PWA track: architecture and the local-domain runbook (prox / serve-web / same-origin API bridge).
-6. `docs/android-development-prep.md` — Android track: toolchain state, dev-build loop, and the A04 native VT decision path.
+5. `docs/android-development-prep.md` — Android track: toolchain state, dev-build loop, and the A04 native VT decision path.
 
 ## Private assets (private Hub)
 
@@ -40,9 +39,7 @@ Baseline:
 
 `react-native-webrtc` is built on libwebrtc M155 and **carries no H.265 codec** (the upstream H.265 request is closed `wontfix`; verified 2026-12-01). Video codec choices must therefore not assume "the phone can decode HEVC": Remote Desktop cannot move to HEVC by changing only the Mac-side encoder — the phone side has to gain a decoder first. Inside WebRTC the usable video codecs are H.264, VP8 and VP9.
 
-## Web / PWA local integration
-
-Before touching `scripts/serve-web.mjs`, `.prox.yaml`, the Host wire fixtures or WebSocket credentials, read `scripts/CLAUDE.md`, `src/contracts/CLAUDE.md` and `src/lib/CLAUDE.md` (the rules were moved there word for word); the runbook is `docs/web-pwa-local-domain.md`. Never reintroduce header-based WS auth, never edit fixtures by hand.
+## Credentials & transport
 
 - Tokens never enter Zustand or logs; the device credential (token + pinned fingerprint) lives only in SecureStore through `src/lib/host-connection-v3.ts`. LAN/Tailscale direct connections never fall back to an unpinned fetch.
 
@@ -55,7 +52,6 @@ pnpm typecheck
 pnpm lint
 pnpm test
 pnpm doctor
-pnpm export:web
 ```
 
 Android is the first implementation/validation platform. For Android-facing slices, verify a local Development Build or Gradle debug assembly whenever the Android SDK/JDK toolchain is available. iOS remains a supported secondary target on Xcode 16.1 and requires its own Development Build gate before iOS-specific work is called complete.

@@ -74,7 +74,6 @@ export function BackgroundBridge({ children }: PropsWithChildren) {
   // A Mac automation's step (draft / started / done / failed) arrives as one events frame and becomes one
   // notification under the desktop's identity; a refused one (permission off) must never break the socket.
   const onAutomation = useCallback((frame: AutomationFrame) => {
-    if (Platform.OS === 'web') return;
     const { identifier, title, body, data } = automationNotice(frame);
     void Notifications.scheduleNotificationAsync({
       identifier,
@@ -90,7 +89,6 @@ export function BackgroundBridge({ children }: PropsWithChildren) {
   const pathnameRef = useRef(pathname);
   pathnameRef.current = pathname;
   const onFeedback = useCallback((frame: FeedbackFrame) => {
-    if (Platform.OS === 'web') return;
     const action = feedbackNotice(frame);
     if (action.kind === 'dismiss') {
       void Notifications.dismissNotificationAsync(action.identifier).catch(() => undefined);
@@ -104,7 +102,6 @@ export function BackgroundBridge({ children }: PropsWithChildren) {
   // already open), cleared when the approval is answered anywhere. The frame does not say which one left, so clear the
   // ones this phone raised (the shade holds a handful at most).
   const onVault = useCallback((frame: VaultFrame) => {
-    if (Platform.OS === 'web') return;
     const action = vaultNotice(frame);
     if (action.kind === 'none') return;
     if (action.kind === 'dismiss') {
@@ -126,7 +123,6 @@ export function BackgroundBridge({ children }: PropsWithChildren) {
   // wipes unread shade notifications and resets user sound settings); bump ATTENTION_CHANNEL to
   // migrate channel config instead. The runtime permission (Android 13+) is asked here, once.
   useEffect(() => {
-    if (Platform.OS === 'web') return;
     void (async () => {
       // Foreground delivery: without a handler the OS shows nothing while the app is open.
       Notifications.setNotificationHandler({
@@ -333,7 +329,7 @@ export function BackgroundBridge({ children }: PropsWithChildren) {
     [],
   );
   useEffect(() => {
-    if (Platform.OS === 'web' || instance === null) return undefined;
+    if (instance === null) return undefined;
     const workspaces = tree.data?.workspaces;
     if (!workspaces) return undefined;
     pushWidgetUpdate(workspaces, instance, chatServed); // the home-screen widget follows the same tree, live
@@ -379,7 +375,6 @@ export function BackgroundBridge({ children }: PropsWithChildren) {
   // not-ready agent refuses) and never opens the app; a refusal is told in a notification of its own.
   const handledPushes = useRef(new Set<string>());
   useEffect(() => {
-    if (Platform.OS === 'web') return undefined;
     const handlePushRoute = (response: Notifications.NotificationResponse): boolean => {
       if (response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return false;
       const data = response.notification.request.content.data;
