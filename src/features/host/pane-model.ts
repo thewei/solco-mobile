@@ -6,6 +6,7 @@
 // [POS]: Pure presentation model shared by Chats, Sessions and the Workspace page; no IO, no state.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import type { TreeBackground, TreePane, TreeWorkspace } from '@/contracts/host-v3';
+import { formatAgoShort } from '@/lib/format-time';
 
 const cwdLeaf = (pane: TreePane): string | undefined => pane.cwd?.split('/').filter(Boolean).pop();
 
@@ -20,15 +21,7 @@ export function paneTitle(pane: TreePane): string {
 }
 
 /** The Mac's compact "last worked" age: `<1m`, `5m`, `3h` (under 48 h), `2d`; empty while unknown. */
-export function agoShort(thenMs: number | undefined, now: number): string {
-  if (!thenMs) return '';
-  const minutes = Math.floor(Math.max(0, now - thenMs) / 60_000);
-  if (minutes < 1) return '<1m';
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
-}
+export const agoShort = formatAgoShort;
 
 /** How long a working agent has been in its current run (`<1m`, `4m`, `2h`); falls back to `lastActiveMs` for older Hosts. */
 export function workingAge(pane: TreePane, now: number): string {

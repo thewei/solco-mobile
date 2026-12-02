@@ -5,6 +5,7 @@
 //        the desktop page does (80% warns, 95% is critical; pace needs 15% of the window gone).
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import type { QuotaProvider, QuotaWindow } from '@/contracts/host-v3';
+import { formatAge, formatDurationShort } from '@/lib/format-time';
 
 /** The providers the page knows, in the desktop page's order; a new Host id still renders by its id. */
 const PROVIDER_NAMES: Record<string, string> = {
@@ -113,23 +114,10 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 /** "2h 14m", "45m", "3d 4h" — a reset countdown; "…" when unknown. */
-export function formatInMs(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return '…';
-  const days = Math.floor(ms / DAY);
-  const hours = Math.floor((ms % DAY) / HOUR);
-  const minutes = Math.floor((ms % HOUR) / MINUTE);
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${minutes}m`;
-  return `${Math.max(minutes, 1)}m`;
-}
+export const formatInMs = formatDurationShort;
 
 /** "12m ago" — how old a reading is; "just now" under a minute. */
-export function ageOf(atMs: number | undefined, now: number): string | null {
-  if (!atMs) return null;
-  const age = now - atMs;
-  if (age < MINUTE) return 'just now';
-  return `${formatInMs(age)} ago`;
-}
+export const ageOf = formatAge;
 
 /** The one line under the provider's name: what the reader should know about the source itself. */
 export function providerHeadline(provider: QuotaProvider, now: number): string | null {

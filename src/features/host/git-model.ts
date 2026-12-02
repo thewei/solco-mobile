@@ -5,6 +5,7 @@
 //        this only words and orders them.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import type { GitDiff, GitFile, GitStatus, GitSyncOp, TreeWorkspace } from '@/contracts/host-v3';
+import { formatAgo } from '@/lib/format-time';
 import { HostV3Error } from '@/lib/host-client-v3';
 
 /** The Workspace a pane lives in (the Changes view is per Workspace folder), or null when the pane is gone. */
@@ -221,11 +222,7 @@ export function syncActions(status: GitStatus): SyncAction[] {
 
 /** The Fetch row's second line once a fetch ran from this screen (the Host keeps no fetch time, so before one it is the default). */
 export function fetchedLine(at: number, now: number): string {
-  const seconds = Math.max(0, Math.floor((now - at) / 1000));
-  if (seconds < 45) return 'Last fetched just now';
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `Last fetched ${minutes} min ago`;
-  return `Last fetched ${Math.round(minutes / 60)} h ago`;
+  return `Last fetched ${formatAgo(at, now, { justNowSeconds: 45, round: true })}`;
 }
 
 /** One sentence per refusal code of the write endpoints; Git's own text never reaches the phone. */

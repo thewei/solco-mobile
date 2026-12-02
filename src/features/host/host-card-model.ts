@@ -4,6 +4,7 @@
 // [POS]: pure presentation model shared by the Hosts page and the Chats filter's Host submenu;
 //        no React, no clock (callers pass `now`), no storage.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+import { formatAgo, formatDateShort } from '@/lib/format-time';
 import { HostV3Error } from '@/lib/host-client-v3';
 import { hostRoute, type HostRecordV3, type HostRoute, type PhoneNetwork } from '@/lib/host-book';
 
@@ -13,26 +14,13 @@ export type CardTone = 'success' | 'attention' | 'danger' | 'muted';
 
 const ROUTES: Record<HostRoute, string> = { lan: 'LAN', tailscale: 'Tailscale', usb: 'USB', relay: 'Relay', tailcat: 'Tunnel', p2p: 'P2P', other: 'Network' };
 const NETWORKS: Record<PhoneNetwork, string> = { wifi: 'Wi-Fi', cellular: 'Cellular', other: 'Other network', unknown: '' };
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export const routeLabel = (route: HostRoute): string => ROUTES[route];
 export const networkLabel = (network: PhoneNetwork): string => NETWORKS[network];
-
-export function dateLabel(ms: number): string {
-  const date = new Date(ms);
-  return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
-}
+export const dateLabel = formatDateShort;
 
 export function agoLabel(then: number, now: number): string {
-  const seconds = Math.max(0, Math.round((now - then) / 1000));
-  if (seconds < 60) return 'just now';
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days} d ago`;
-  return dateLabel(then);
+  return formatAgo(then, now, { dateAfterDays: 7 });
 }
 
 /** First 8 hex digits, upper-case: enough to tell two Macs apart at a glance. */
