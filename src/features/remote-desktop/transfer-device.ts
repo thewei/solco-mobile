@@ -10,7 +10,6 @@
 import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
-import * as LegacyFileSystem from 'expo-file-system/legacy';
 import { Platform, Share } from 'react-native';
 
 import { RD_TRANSFER_LIMITS } from '@/contracts/host-v3';
@@ -132,9 +131,12 @@ function fileSink(offer: DownloadOffer): DownloadSink {
 
 /** Android has no share-a-file in React Native: the person picks a folder (asked each time) and the file is written there. */
 async function saveToChosenFolder(file: File, offer: DownloadOffer): Promise<void> {
-  const saf = LegacyFileSystem.StorageAccessFramework;
-  const granted = await saf.requestDirectoryPermissionsAsync();
-  if (!granted.granted) throw new Error('cancelled');
-  const target = await saf.createFileAsync(granted.directoryUri, safeLocalName(offer.name), offer.mime || 'application/octet-stream');
-  await LegacyFileSystem.writeAsStringAsync(target, await file.base64(), { encoding: LegacyFileSystem.EncodingType.Base64 });
+  let picked: Awaited<ReturnType<typeof Directory.pickDirectoryAsync>>;
+  try {
+    picked = await Directory.pickDirectoryAsync();
+  } catch {
+    throw new Error('cancelled');
+  }
+  const target = picked.createFile(safeLocalName(offer.name), offer.mime || 'application/octet-stream');
+  target.write(await file.bytes());
 }
