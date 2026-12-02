@@ -118,7 +118,6 @@ import {
   eventMessageSchema,
   enrollResponseSchema,
   pairResponseSchema,
-  peekSchema,
   terminalHistorySchema,
   terminalClientMessageSchema,
   terminalServerMessageSchema,
@@ -434,9 +433,6 @@ describe('v3 golden files', () => {
     expect(exact(errorBodyV3Schema, await load('error-terminal-history-busy.json')).error.code).toBe('history_busy');
   });
 
-  it('peek line', async () => {
-    expect(exact(peekSchema, await load('peek.json'))).toEqual({ paneId: 'w1:p1', line: 'foo bar' });
-  });
 
   it('error bodies are machine codes', async () => {
     for (const [file, code] of [

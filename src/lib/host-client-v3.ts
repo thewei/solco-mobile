@@ -131,7 +131,6 @@ import {
   errorBodyV3Schema,
   eventMessageSchema,
   pairResponseSchema,
-  peekSchema,
   terminalHistorySchema,
   treeV3Schema,
   type AttachRequest,
@@ -161,7 +160,6 @@ import {
   type VoiceRequest,
   type VoiceResponse,
   type LaunchResponse,
-  type Peek,
   type TerminalHistory,
   type TreeV3,
 } from '@/contracts/host-v3';
@@ -457,7 +455,6 @@ export interface HostClientV3 {
   /** Explicit generic test notification; queued means Expo accepted, not phone-delivered. */
   testSystemPush(): Promise<boolean>;
   tree(instance: string): Promise<TreeV3>;
-  peek(instance: string, paneId: string): Promise<Peek>;
   /** The terminal's retained text beyond the live screen (`capabilities.terminalHistory`); a 409 `history_busy` is a HostV3Error with that code. */
   terminalHistory(instance: string, terminalId: string): Promise<TerminalHistory>;
   /** One-shot read of the pane's conversation; a 409 `no_conversation` is an HostV3Error with that code. */
@@ -788,7 +785,6 @@ export function createHostClientV3(transport: PinnedTransport | null, connection
       (await slowPostJson('/notifications/push/test', '{}',
         z.object({ schema: z.literal(1), queued: z.boolean() }), 'system push')).queued,
     tree: (instance) => get(`/tree?instance=${q(instance)}`, treeV3Schema, 'tree'),
-    peek: (instance, paneId) => get(`/panes/${q(paneId)}/peek?instance=${q(instance)}`, peekSchema, 'peek'),
     terminalHistory: (instance, terminalId) => get(`/terminals/${q(terminalId)}/history?instance=${q(instance)}`, terminalHistorySchema, 'terminal history'),
 
     chat: (instance, paneId) => get(`/panes/${q(paneId)}/chat?instance=${q(instance)}`, chatResponseSchema, 'chat'),

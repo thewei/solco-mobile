@@ -130,8 +130,6 @@ export const treeV3Schema = z.object({
 });
 export type TreeV3 = z.infer<typeof treeV3Schema>;
 
-export const peekSchema = z.object({ paneId: z.string().min(1), line: z.string() });
-export type Peek = z.infer<typeof peekSchema>;
 
 /**
  * GET /terminals/{terminalId}/history (`capabilities.terminalHistory`): the pane's retained text (scrollback + screen), plain UTF-8

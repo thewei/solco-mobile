@@ -22,7 +22,6 @@ import {
   launchResponseSchema,
   eventMessageSchema,
   pairResponseSchema,
-  peekSchema,
   treeV3Schema,
 } from '@/contracts/host-v3';
 import { pairRequestBody, pairTargetBaseUrl, parsePairUrl } from '@/lib/pairing-v3';
@@ -105,11 +104,6 @@ describe.skipIf(!dir)('Go Host v3, end to end', () => {
     const tree = treeV3Schema.parse(await (await get(`/tree?instance=${encodeURIComponent(instance)}`)).json());
     const pane = tree.workspaces[0]?.tabs[0]?.panes[0];
     expect(pane).toBeDefined();
-
-    // peek
-    const peekRes = await get(`/panes/${encodeURIComponent(pane!.paneId)}/peek?instance=${encodeURIComponent(instance)}`);
-    expect(peekRes.status).toBe(200);
-    peekSchema.parse(await peekRes.json());
 
     // chat: a plain shell pane has no conversation — 409 no_conversation on read/send, 4409 on the stream
     const chatPath = `/panes/${encodeURIComponent(pane!.paneId)}/chat?instance=${encodeURIComponent(instance)}`;

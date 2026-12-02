@@ -21,7 +21,6 @@ import { useHostV3 } from '@/lib/host-v3-provider';
 import { useSessionStore } from '@/state/session-store';
 
 const TREE_FALLBACK_REFETCH_MS = 20_000;
-const PEEK_REFETCH_MS = 4_000;
 const EVENTS_BACKOFF_BASE_MS = 500;
 const EVENTS_BACKOFF_CAP_MS = 15_000;
 /** The Host beats every 5 s; two missed beats plus slack, and the socket is called dead. */
@@ -144,18 +143,6 @@ export function useTreeV3(instance: string | null) {
   });
   useForgetOnUnauthorized(query.error);
   return query;
-}
-
-export function usePeekV3(instance: string | null, paneId: string, enabled: boolean) {
-  const { client } = useHostV3();
-  return useQuery({
-    queryKey: ['v3', 'peek', instance, paneId],
-    queryFn: () => client!.peek(instance!, paneId),
-    enabled: client !== null && instance !== null && enabled,
-    refetchInterval: PEEK_REFETCH_MS,
-    staleTime: 2_000,
-    retry: false,
-  });
 }
 
 /** The terminal's retained text, read once when the history page opens (a snapshot: no polling; refetch() is the Refresh button). */

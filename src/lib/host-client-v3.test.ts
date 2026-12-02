@@ -77,17 +77,14 @@ describe('HTTP calls', () => {
   it('sends bearer + pin and parses the golden bodies', async () => {
     const { transport, requests } = fakeTransport((o) => {
       if (o.url.includes('/bootstrap')) return ok(fixture('bootstrap.json'));
-      if (o.url.includes('/peek')) return ok(fixture('peek.json'));
       return ok(fixture('tree.json'));
     });
     const client = createHostClientV3(transport, connection);
     expect((await client.bootstrap()).hostName).toBe('Test Mac');
     expect((await client.tree('my session')).instance).toBeTruthy();
-    expect((await client.peek('my session', 'p/1')).line).toBeDefined();
     expect(requests.map((r) => r.url)).toEqual([
       'https://192.168.1.20:7788/api/v3/bootstrap',
       'https://192.168.1.20:7788/api/v3/tree?instance=my%20session',
-      'https://192.168.1.20:7788/api/v3/panes/p%2F1/peek?instance=my%20session',
     ]);
     for (const r of requests) {
       expect(r.headers).toEqual({ authorization: 'Bearer tok_x' });
