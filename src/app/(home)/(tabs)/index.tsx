@@ -33,7 +33,6 @@ import { useHostFeedback, useHostInstance, usePersonalAgentOverview, useTreeV3 }
 import { threadMatch, threadSections } from '@/features/host/thread-model';
 import { HostV3Error } from '@/lib/host-client-v3';
 import { useHostV3 } from '@/lib/host-v3-provider';
-import type { ManagerState } from '@/lib/connection-manager';
 import type { RouteLabel } from '@/lib/route-optimizer';
 import { useBackHandler } from '@/lib/use-back-handler';
 import { usePhoneNetwork } from '@/lib/use-phone-network';
@@ -85,34 +84,20 @@ function ConnectingChip() {
 function NetworkMeta({
   blocked,
   route,
-  telemetry,
 }: {
   blocked: boolean;
   route: RouteLabel | null;
-  telemetry: ManagerState;
 }) {
-  if (!route && !blocked) return null;
+  const relayed = route?.route === 'relay' || route?.route === 'tailcat';
+  if (!blocked && !relayed) return null;
 
-  const dotColor = blocked
-    ? colors.danger
-    : route?.route === 'relay' || route?.route === 'tailcat'
-      ? colors.attention
-      : colors.success;
-
-  const name = blocked && !route ? 'Offline' : shortRouteName(route) || 'Offline';
-  const rtt = telemetry.rttMs !== null ? ` · ${telemetry.rttMs}ms` : '';
-  const label = `${name}${rtt}`;
+  const dotColor = blocked ? colors.danger : colors.attention;
+  const label = blocked ? 'Offline' : shortRouteName(route) || 'Relay';
 
   return (
     <View accessibilityLabel={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 1 }}>
       <View style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: dotColor }} />
-      <Text
-        color={colors.textMuted}
-        fontSize={11}
-        lineHeight={13}
-        fontWeight="400"
-        numberOfLines={1}
-        style={{ fontVariant: ['tabular-nums'] }}>
+      <Text color={colors.textMuted} fontSize={11} lineHeight={13} fontWeight="400" numberOfLines={1}>
         {label}
       </Text>
     </View>
@@ -123,12 +108,10 @@ function Wordmark({
   connecting,
   blocked,
   route,
-  telemetry,
 }: {
   connecting: boolean;
   blocked: boolean;
   route: RouteLabel | null;
-  telemetry: ManagerState;
 }) {
   return (
     <View style={{ flex: 1, minWidth: 0, paddingLeft: 17, paddingRight: 8 }}>
@@ -139,7 +122,7 @@ function Wordmark({
         </Text>
         {connecting ? <ConnectingChip /> : null}
       </View>
-      <NetworkMeta blocked={blocked} route={route} telemetry={telemetry} />
+      <NetworkMeta blocked={blocked} route={route} />
     </View>
   );
 }
@@ -329,7 +312,6 @@ export default function ChatsScreen() {
             connecting={status === 'loading' || connectionState.connecting}
             blocked={blocked}
             route={route}
-            telemetry={connectionState}
           />
         )
       }
