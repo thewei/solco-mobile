@@ -7,19 +7,17 @@
 import { useRouter } from 'expo-router';
 import { Platform, ScrollView } from 'react-native';
 
-import { ListRow, Section, SwitchRow } from '@/components/list-group';
+import { ListRow, Section } from '@/components/list-group';
 import { Screen } from '@/components/screen';
 import { useHostAutomations, useHostFeedback, useHostInstance, useHostVault, usePersonalAgentOverview, useTreeV3 } from '@/features/host/queries-v3';
 import { APPEARANCE_LABEL } from '@/lib/appearance';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { useAppearanceStore } from '@/state/appearance-store';
-import { useChatPrefsStore } from '@/state/chat-prefs-store';
-import { IconBell, IconBookmark, IconClock, IconDeviceDesktop, IconDeviceLaptop, IconFolders, IconInbox, IconKey, IconPalette, IconSparkles } from '@/theme/glyphs';
+import { IconBell, IconClock, IconDeviceDesktop, IconDeviceLaptop, IconFolders, IconInbox, IconKey, IconPalette, IconSparkles } from '@/theme/glyphs';
 
 export default function SettingsScreen() {
   const router = useRouter();
   const appearance = useAppearanceStore((state) => state.appearance);
-  const { chatOutline, setChatOutline } = useChatPrefsStore();
   const { hosts } = useHostV3();
   const { bootstrap, instance } = useHostInstance();
   const caps = bootstrap.data?.capabilities;
@@ -62,14 +60,7 @@ export default function SettingsScreen() {
           </Section>
         ) : null}
         <Section title="App">
-          <ListRow icon={IconPalette} label="Appearance" detail={APPEARANCE_LABEL[appearance]} onPress={() => router.push('/appearance')} />
-          <SwitchRow
-            icon={IconBookmark}
-            label="Conversation outline (TOC)"
-            description="TOC tick rail beside messages"
-            value={chatOutline}
-            onValueChange={setChatOutline}
-          />
+          <ListRow icon={IconPalette} label="Appearance & Reading" detail={APPEARANCE_LABEL[appearance]} onPress={() => router.push('/appearance')} />
         </Section>
       </ScrollView>
     </Screen>
