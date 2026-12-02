@@ -28,7 +28,8 @@ import { useFeedbackQueued } from '@/features/feedback/outbox-bridge';
 import { describeConnectFailure } from '@/features/host/connect-failure';
 import { blocksScreen, useFailureGrace } from '@/features/host/failure-grace';
 import { agoLabel } from '@/features/host/host-card-model';
-import { agentAge, agoShort, flattenPanes, paneRoute, paneTitle, reportsAges, workingAge, type FlatPane } from '@/features/host/pane-model';
+import { agentAge, flattenPanes, paneRoute, paneTitle, reportsAges, workingAge, type FlatPane } from '@/features/host/pane-model';
+import { formatAgoShort } from '@/lib/format-time';
 import { useHostFeedback, useHostInstance, usePersonalAgentOverview, useTreeV3 } from '@/features/host/queries-v3';
 import { threadMatch, threadSections } from '@/features/host/thread-model';
 import { HostV3Error } from '@/lib/host-client-v3';
@@ -262,7 +263,7 @@ export default function ChatsScreen() {
                     badge={<GlyphBadge glyph={IconSparkles} />}
                     title={primary.name}
                     status={asking > 0 ? 'needs' : undefined}
-                    time={asking > 0 ? undefined : agoShort(primary.updatedAt, now)}
+                    time={asking > 0 ? undefined : formatAgoShort(primary.updatedAt, now)}
                     pinned
                     host={hostName}
                     query={query}

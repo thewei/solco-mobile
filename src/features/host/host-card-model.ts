@@ -4,7 +4,7 @@
 // [POS]: pure presentation model shared by the Hosts page and the Chats filter's Host submenu;
 //        no React, no clock (callers pass `now`), no storage.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { formatAgo, formatDateShort } from '@/lib/format-time';
+import { formatAgo } from '@/lib/format-time';
 import { HostV3Error } from '@/lib/host-client-v3';
 import { hostRoute, type HostRecordV3, type HostRoute, type PhoneNetwork } from '@/lib/host-book';
 
@@ -17,7 +17,6 @@ const NETWORKS: Record<PhoneNetwork, string> = { wifi: 'Wi-Fi', cellular: 'Cellu
 
 export const routeLabel = (route: HostRoute): string => ROUTES[route];
 export const networkLabel = (network: PhoneNetwork): string => NETWORKS[network];
-export const dateLabel = formatDateShort;
 
 export function agoLabel(then: number, now: number): string {
   return formatAgo(then, now, { dateAfterDays: 7 });

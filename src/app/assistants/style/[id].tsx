@@ -20,7 +20,7 @@ import { Card, SectionLabel } from '@/components/section';
 import { ListSkeleton } from '@/components/skeletons';
 import { Field } from '@/components/text-field';
 import type { Instructions, McpView, Runtime } from '@/contracts/host-v3';
-import { agoShort } from '@/features/host/pane-model';
+import { formatAgoShort } from '@/lib/format-time';
 import { behindSurfaces, personaMessage, serverChips, surfaceLabel, takesEffort, type Chip } from '@/features/host/persona-model';
 import { useAssistantDetail, useAssistantPersona, useBootstrapV3, usePersonaWrite } from '@/features/host/queries-v3';
 import { useNow } from '@/lib/use-now';
@@ -111,7 +111,7 @@ function InstructionsCard({ ins, editable, busy, write }: { ins: Instructions; e
         {history
           ? ins.history.map((h) => (
               <XStack key={h.revision} alignItems="center" justifyContent="space-between" gap={8}>
-                <Text flex={1} color={colors.textMuted} fontSize={12.5} numberOfLines={1}>{`rev ${h.revision} · ${h.source} · ${agoShort(h.createdAt, now)}`}</Text>
+                <Text flex={1} color={colors.textMuted} fontSize={12.5} numberOfLines={1}>{`rev ${h.revision} · ${h.source} · ${formatAgoShort(h.createdAt, now)}`}</Text>
                 {h.revision === ins.revision ? (
                   <Text color={colors.success} fontSize={12}>current</Text>
                 ) : editable ? (

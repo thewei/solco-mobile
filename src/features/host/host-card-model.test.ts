@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { HostV3Error } from '@/lib/host-client-v3';
-import { agoLabel, cardStatus, dateLabel, lastConnectedLine, networkLabel, probeStateOf, routeChips, routeLabel, shortFingerprint } from '@/features/host/host-card-model';
+import { agoLabel, cardStatus, lastConnectedLine, networkLabel, probeStateOf, routeChips, routeLabel, shortFingerprint } from '@/features/host/host-card-model';
+import { formatDateShort } from '@/lib/format-time';
 
 describe('host card model', () => {
   const now = new Date(2026, 9, 31, 12, 0, 0).getTime();
@@ -16,7 +17,7 @@ describe('host card model', () => {
   });
 
   it('formats dates, routes, networks and the fingerprint tag', () => {
-    expect(dateLabel(new Date(2026, 9, 31).getTime())).toBe('31 Oct 2026');
+    expect(formatDateShort(new Date(2026, 9, 31).getTime())).toBe('31 Oct 2026');
     expect(routeLabel('tailscale')).toBe('Tailscale');
     expect(networkLabel('cellular')).toBe('Cellular');
     expect(shortFingerprint('abcdef0123456789'.padEnd(64, '0'))).toBe('ABCDEF01');

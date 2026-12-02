@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { TreePane, TreeWorkspace } from '@/contracts/host-v3';
 
-import { agentAge, agoShort, backgroundBusy, backgroundStatus, backgroundSummary, comparePanes, flattenPanes, paneRoute, paneTitle, reportsAges, summarize, workingAge } from './pane-model';
+import { formatAgoShort } from '@/lib/format-time';
+import { agentAge, backgroundBusy, backgroundStatus, backgroundSummary, comparePanes, flattenPanes, paneRoute, paneTitle, reportsAges, summarize, workingAge } from './pane-model';
 
 const shell: TreePane = { paneId: 'p1', terminalId: 't1', cwd: '/Users/me/proj' };
 const agent = (status: string): TreePane => ({ paneId: 'p2', terminalId: 't2', agent: { provider: 'claude', status } });
@@ -30,15 +31,15 @@ describe('paneTitle', () => {
   });
 });
 
-describe('agoShort', () => {
+describe('formatAgoShort', () => {
   const now = 10_000_000_000;
   it('reads like the Mac: <1m, minutes, hours under 48, then days; empty when unknown', () => {
-    expect(agoShort(undefined, now)).toBe('');
-    expect(agoShort(now - 30_000, now)).toBe('<1m');
-    expect(agoShort(now - 5 * 60_000, now)).toBe('5m');
-    expect(agoShort(now - 47 * 3_600_000, now)).toBe('47h');
-    expect(agoShort(now - 50 * 3_600_000, now)).toBe('2d');
-    expect(agoShort(now + 60_000, now)).toBe('<1m');
+    expect(formatAgoShort(undefined, now)).toBe('');
+    expect(formatAgoShort(now - 30_000, now)).toBe('<1m');
+    expect(formatAgoShort(now - 5 * 60_000, now)).toBe('5m');
+    expect(formatAgoShort(now - 47 * 3_600_000, now)).toBe('47h');
+    expect(formatAgoShort(now - 50 * 3_600_000, now)).toBe('2d');
+    expect(formatAgoShort(now + 60_000, now)).toBe('<1m');
   });
 });
 

@@ -21,7 +21,8 @@ import { ListSkeleton } from '@/components/skeletons';
 import { Field } from '@/components/text-field';
 import type { AssistantDetail, AssistantTask, AssistantTaskAction, TreePane } from '@/contracts/host-v3';
 import { coordinatorChatId } from '@/features/chat-web/coordinator-history';
-import { agoShort, paneRoute } from '@/features/host/pane-model';
+import { paneRoute } from '@/features/host/pane-model';
+import { formatAgoShort } from '@/lib/format-time';
 import { confirmAction } from '@/lib/confirm-action';
 import {
   adoptableCoordinatorPane,
@@ -64,7 +65,7 @@ function TaskCard({
     <Card padded gap={6}>
       <Text color={colors.text} fontSize={14.5} fontWeight="700" numberOfLines={2}>{task.title}</Text>
       <Text color={failed ? colors.danger : colors.textMuted} fontSize={12.5}>
-        {taskStateLabel(task.state)} · {agoShort(task.updatedAt, now)} ago
+        {taskStateLabel(task.state)} · {formatAgoShort(task.updatedAt, now)} ago
       </Text>
       {reason ? <Text color={colors.textMuted} fontSize={12.5} lineHeight={18}>{reason}</Text> : null}
       {actions.length > 0 || onOpen ? (

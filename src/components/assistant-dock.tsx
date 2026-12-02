@@ -14,7 +14,7 @@ import { PillButton } from '@/components/pill-button';
 import { Card } from '@/components/section';
 import { Tap } from '@/components/tap';
 import type { AssistantDetail, TreePane, TreeWorkspace } from '@/contracts/host-v3';
-import { agoShort } from '@/features/host/pane-model';
+import { formatAgoShort } from '@/lib/format-time';
 import { openableResult, personalAgentMessage, resultCards } from '@/features/host/personal-agent-model';
 import { usePersonalAgentWrite } from '@/features/host/queries-v3';
 import { useNow } from '@/lib/use-now';
@@ -75,7 +75,7 @@ export function AssistantDock({
               </Tap>
             </XStack>
             <Text color={card.failed ? colors.danger : colors.textMuted} fontSize={12.5}>
-              {card.label} · {agoShort(card.result.at, now)} ago
+              {card.label} · {formatAgoShort(card.result.at, now)} ago
             </Text>
             <XStack gap={8}>
               {pane ? <PillButton label="Open pane" tone="soft" compact onPress={() => onOpenPane(pane)} /> : null}

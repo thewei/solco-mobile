@@ -10,7 +10,8 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import type { AutomationDetail, AutomationFields, AutomationItem, AutomationRunInfo, TreePane, TreeWorkspace } from '@/contracts/host-v3';
 import { formatInMs } from '@/features/host/quota-model';
-import { agoShort, flattenPanes } from '@/features/host/pane-model';
+import { flattenPanes } from '@/features/host/pane-model';
+import { formatAgoShort } from '@/lib/format-time';
 import { HostV3Error } from '@/lib/host-client-v3';
 
 const AGENT_NAMES: Record<string, string> = {
@@ -53,7 +54,7 @@ export function runLine(item: AutomationItem, now: number): string {
   const word =
     run.status === 'done' ? 'Finished' : run.status === 'failed' ? 'Failed' : run.status === 'running' ? 'Running' : run.status.charAt(0).toUpperCase() + run.status.slice(1);
   if (run.status === 'running') return word;
-  const ago = run.atMs ? `${agoShort(run.atMs, now)} ago` : '';
+  const ago = run.atMs ? `${formatAgoShort(run.atMs, now)} ago` : '';
   const took = run.durationSec ? `${run.durationSec < 90 ? `${run.durationSec}s` : formatInMs(run.durationSec * 1000)}` : '';
   return [`${word}${ago ? ` ${ago}` : ''}`, took].filter(Boolean).join(' · ');
 }
@@ -201,7 +202,7 @@ const TRIGGERS: Record<string, string> = { schedule: 'Scheduled', manual: 'Run n
 export function runRowLine(run: AutomationRunInfo, now: number): string {
   const status = RUN_STATUS[run.status] ?? run.status.charAt(0).toUpperCase() + run.status.slice(1);
   const trigger = run.trigger ? (TRIGGERS[run.trigger] ?? run.trigger) : '';
-  const ago = run.atMs ? `${agoShort(run.atMs, now)} ago` : '';
+  const ago = run.atMs ? `${formatAgoShort(run.atMs, now)} ago` : '';
   const took = run.status !== 'running' && run.durationSec ? (run.durationSec < 90 ? `${run.durationSec}s` : formatInMs(run.durationSec * 1000)) : '';
   return [status, trigger, ago, took].filter(Boolean).join(' · ');
 }

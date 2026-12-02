@@ -20,12 +20,9 @@ export function paneTitle(pane: TreePane): string {
   return pane.label?.trim() || cwdLeaf(pane) || 'Terminal';
 }
 
-/** The Mac's compact "last worked" age: `<1m`, `5m`, `3h` (under 48 h), `2d`; empty while unknown. */
-export const agoShort = formatAgoShort;
-
 /** How long a working agent has been in its current run (`<1m`, `4m`, `2h`); falls back to `lastActiveMs` for older Hosts. */
 export function workingAge(pane: TreePane, now: number): string {
-  return agoShort(pane.agent?.workingSinceMs ?? pane.agent?.lastActiveMs, now);
+  return formatAgoShort(pane.agent?.workingSinceMs ?? pane.agent?.lastActiveMs, now);
 }
 
 /**
@@ -46,11 +43,11 @@ const NEW_WINDOW_MS = 10 * 60_000;
  * A Host that reports no times at all says nothing about any single agent, and a plain pane shows nothing.
  */
 export function agentAge(pane: TreePane, now: number, agesKnown: boolean): string {
-  const worked = agoShort(pane.agent?.lastActiveMs, now);
+  const worked = formatAgoShort(pane.agent?.lastActiveMs, now);
   if (worked || !agesKnown || !pane.agent) return worked;
   const seen = pane.agent.firstSeenMs;
   if (seen === undefined) return 'New';
-  return now - seen < NEW_WINDOW_MS ? 'New' : agoShort(seen, now);
+  return now - seen < NEW_WINDOW_MS ? 'New' : formatAgoShort(seen, now);
 }
 
 /**

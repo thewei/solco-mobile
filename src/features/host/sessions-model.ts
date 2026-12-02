@@ -6,7 +6,7 @@
 //        desktop's exact-identity rule); this only words and groups them (Today / Yesterday / Earlier, as the draft's shelves).
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import type { SessionRow, TrashEntry } from '@/contracts/host-v3';
-import { agoShort } from '@/features/host/pane-model';
+import { formatAgoShort } from '@/lib/format-time';
 import { HostV3Error } from '@/lib/host-client-v3';
 
 const AGENT_NAMES: Record<string, string> = {
@@ -107,7 +107,7 @@ export function continueFailureMessage(error: unknown): string {
 
 /** "Claude Code · solco · moved 3h ago". */
 export function trashCaption(entry: TrashEntry, now: number): string {
-  const ago = entry.deletedMs ? `moved ${agoShort(entry.deletedMs, now)} ago` : '';
+  const ago = entry.deletedMs ? `moved ${formatAgoShort(entry.deletedMs, now)} ago` : '';
   return [sessionAgentName(entry.agent), entry.project, ago].filter((part): part is string => Boolean(part)).join(' · ');
 }
 

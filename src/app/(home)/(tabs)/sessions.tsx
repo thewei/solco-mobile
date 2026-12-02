@@ -33,7 +33,8 @@ import { useToast } from '@/components/toast';
 import type { SessionRow, TrashEntry } from '@/contracts/host-v3';
 import { agoLabel } from '@/features/host/host-card-model';
 import { launchRoute } from '@/features/host/launch-model';
-import { agoShort, flattenPanes, paneRoute } from '@/features/host/pane-model';
+import { flattenPanes, paneRoute } from '@/features/host/pane-model';
+import { formatAgoShort } from '@/lib/format-time';
 import { useHostInstance, useHostSessions, useHostSessionTrash, useTreeV3 } from '@/features/host/queries-v3';
 import {
   continueFailureMessage,
@@ -255,7 +256,7 @@ export default function SessionsScreen() {
                 title={row.title.trim() || 'Untitled session'}
                 caption={sessionCaption(row)}
                 status={status}
-                time={!status && row.updatedMs ? agoShort(row.updatedMs, now) : undefined}
+                time={!status && row.updatedMs ? formatAgoShort(row.updatedMs, now) : undefined}
                 quiet={!row.running}
                 query={searchWords}
                 onPress={() => {
