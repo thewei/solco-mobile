@@ -3,16 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { parseResultsSeen, serializeResultsSeen } from './results-seen';
 
 describe('results-seen codec', () => {
-  it('round-trips per-task dismissals and migrates legacy numeric watermarks', () => {
-    expect(parseResultsSeen(serializeResultsSeen({ a_1: { tasks: { t_1: 1800000000000 } }, a_2: { watermark: 5 } }))).toEqual({
+  it('round-trips per-task dismissals', () => {
+    expect(parseResultsSeen(serializeResultsSeen({ a_1: { tasks: { t_1: 1800000000000 } } }))).toEqual({
       a_1: { tasks: { t_1: 1800000000000 } },
-      a_2: { watermark: 5 },
     });
-    expect(parseResultsSeen(JSON.stringify({ a_1: 500 }))).toEqual({ a_1: { watermark: 500 } });
   });
 
-  it('reads nothing, garbage and the wrong shape as "nothing seen"', () => {
-    for (const raw of [undefined, null, '', 'not json', '[]', '{"a":"x"}', '{"a":-1}', '{"a":1.5}', '{"a":{"unknown":1}}']) {
+  it('reads nothing, garbage, legacy numbers and the wrong shape as "nothing seen"', () => {
+    for (const raw of [undefined, null, '', 'not json', '[]', '{"a":500}', '{"a":"x"}', '{"a":-1}', '{"a":1.5}', '{"a":{"unknown":1}}']) {
       expect(parseResultsSeen(raw)).toEqual({});
     }
   });
