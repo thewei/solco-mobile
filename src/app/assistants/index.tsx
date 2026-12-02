@@ -27,9 +27,9 @@ import { Screen } from '@/components/screen';
 import { ListSkeleton } from '@/components/skeletons';
 import { Field } from '@/components/text-field';
 import { assistantLine, personalAgentMessage, receiptId, sortAssistants } from '@/features/host/personal-agent-model';
-import { useArchivedGroups, useBootstrapV3, usePersonalAgentOverview, usePersonalAgentWrite } from '@/features/host/queries-v3';
+import { useBootstrapV3, usePersonalAgentOverview, usePersonalAgentWrite } from '@/features/host/queries-v3';
 import { useHostV3 } from '@/lib/host-v3-provider';
-import { IconAlertTriangle, IconInbox, IconPlus, IconSettings, IconSparkles, IconStack2, IconTool, IconVersions } from '@/theme/glyphs';
+import { IconAlertTriangle, IconInbox, IconPlus, IconSettings, IconSparkles, IconTool, IconVersions } from '@/theme/glyphs';
 import { colors, spacing } from '@/theme/tokens';
 
 export default function AssistantsScreen() {
@@ -39,10 +39,7 @@ export default function AssistantsScreen() {
   const caps = bootstrap.data?.capabilities;
   const served = caps?.personalAgent === true;
   const manage = caps?.personalAgentManage === true;
-  const groupsServed = caps?.personalAgentGroups === true;
-  const archiveServed = caps?.personalAgentGroupArchive === true;
   const overview = usePersonalAgentOverview(served);
-  const archived = useArchivedGroups(served && archiveServed);
   const write = usePersonalAgentWrite();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
@@ -54,7 +51,6 @@ export default function AssistantsScreen() {
   const others = rows.filter((row) => row !== primary);
   const approvals = rows.reduce((sum, row) => sum + row.approvals, 0);
   const asking = primary ? primary.needsYou + primary.approvals : 0;
-  const groups = overview.data?.groups ?? [];
   const settingsServed = caps?.personalAgentPersona === true || caps?.personalAgentMemory === true || caps?.personalAgentProactivity === true;
   const open = (id: string) => router.push({ pathname: '/assistants/[id]', params: { id } });
   const page = (pathname: '/assistants/memory/[id]' | '/assistants/behavior/[id]' | '/assistants/settings/[id]') => () => {
@@ -111,12 +107,6 @@ export default function AssistantsScreen() {
               {approvals > 0 ? <ListRow icon={IconInbox} label="Needs you" detail={String(approvals)} onPress={() => router.push('/assistants/approvals')} /> : null}
               {manage ? <ListRow icon={IconPlus} label="New Assistant" onPress={() => setCreating(true)} /> : null}
             </Section>
-            {groupsServed || archiveServed ? (
-              <Section title="Groups">
-                {groupsServed ? <ListRow icon={IconStack2} label="Groups" detail={String(groups.length)} onPress={() => router.push('/assistants/groups')} /> : null}
-                {archiveServed ? <ListRow icon={IconInbox} label="Archived groups" detail={archived.data ? String(archived.data.length) : undefined} onPress={() => router.push('/assistants/archived-groups')} /> : null}
-              </Section>
-            ) : null}
             {primary && (caps?.personalAgentMemory === true || caps?.personalAgentProactivity === true || settingsServed) ? (
               <Section title="Primary Assistant">
                 {caps?.personalAgentMemory === true ? <ListRow icon={IconVersions} label="Memory" onPress={page('/assistants/memory/[id]')} /> : null}

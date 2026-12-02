@@ -16,9 +16,6 @@ import { useAppearanceStore } from '@/state/appearance-store';
 import { useChatPrefsStore } from '@/state/chat-prefs-store';
 import { IconBell, IconBookmark, IconClock, IconDeviceDesktop, IconDeviceLaptop, IconFolders, IconInbox, IconKey, IconPalette, IconSparkles } from '@/theme/glyphs';
 
-
-const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
-
 export default function SettingsScreen() {
   const router = useRouter();
   const appearance = useAppearanceStore((state) => state.appearance);
@@ -32,7 +29,6 @@ export default function SettingsScreen() {
   const vault = useHostVault(caps?.vault === true);
   const tree = useTreeV3(instance);
   const assistants = overview.data?.assistants.length;
-  const groups = overview.data?.groups.length ?? 0;
   const workspaces = tree.data?.workspaces.length;
   // Workspaces open Files, Changes and Terminal even with no chat running: any of the three reads makes the page useful.
   const workspacesServed = caps?.chat === true || caps?.files === true || caps?.git === true;
@@ -51,7 +47,7 @@ export default function SettingsScreen() {
               <ListRow
                 icon={IconSparkles}
                 label="Assistants"
-                detail={assistants === undefined ? undefined : groups > 0 ? `${assistants} + ${plural(groups, 'group')}` : String(assistants)}
+                detail={assistants === undefined ? undefined : String(assistants)}
                 onPress={() => router.push('/assistants')}
               />
             ) : null}

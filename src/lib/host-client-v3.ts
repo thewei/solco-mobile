@@ -77,8 +77,6 @@ import {
   type CoordinatorChat,
   assistantApprovalsSchema,
   assistantInboxSchema,
-  groupsListSchema,
-  groupFeedResponseSchema,
   instructionsResponseSchema,
   assistantActivityPageSchema,
   assistantActivityAckSchema,
@@ -92,12 +90,6 @@ import {
   proactivityResponseSchema,
   mcpResponseSchema,
   runtimeResponseSchema,
-  groupDeletedSchema,
-  groupReceiptSchema,
-  groupPostResponseSchema,
-  groupMessageRequestSchema,
-  type Group,
-  type GroupFeed,
   type Instructions,
   type Notes,
   type NotesFileName,
@@ -105,8 +97,6 @@ import {
   type ProactivityInput,
   type McpView,
   type Runtime,
-  type GroupMessageRequest,
-  type GroupPostResult,
   assistantReceiptSchema,
   assistantGoalReceiptSchema,
   assistantTaskReceiptSchema,
@@ -615,25 +605,6 @@ export interface HostClientV3 {
    */
   stopCoordinator(requestId: string, id: string): Promise<AssistantCoordinator>;
   /**
-   * Groups (needs `capabilities.personalAgentGroups`): real multi-author conversations the Mac's core owns. `groupFeed` reads the
-   * newest page, or only what came after message `since`; `postGroupMessage` is the person's own message — only the
-   * Assistants in `mentions` (ids whose `@Name` is in the text) are woken. There is no call that speaks for an Assistant.
-   */
-  groups(): Promise<Group[]>;
-  groupFeed(id: string, since?: number): Promise<GroupFeed>;
-  createGroup(requestId: string, title: string, members: string[]): Promise<Group>;
-  postGroupMessage(groupId: string, request: GroupMessageRequest): Promise<GroupPostResult>;
-  renameGroup(requestId: string, id: string, title: string, expectedRevision: number): Promise<Group>;
-  /**
-   * Archive / restore / delete (needs `capabilities.personalAgentGroupArchive`). Archiving hides a Group and keeps its log; the
-   * core refuses (bad_state, with its own sentence) while an Assistant's terminal for the Group is still open. Deleting is
-   * for an archived Group only and is permanent. Each carries the revision last read.
-   */
-  archivedGroups(): Promise<Group[]>;
-  archiveGroup(requestId: string, id: string, expectedRevision: number): Promise<Group>;
-  restoreGroup(requestId: string, id: string, expectedRevision: number): Promise<Group>;
-  deleteGroup(requestId: string, id: string, expectedRevision: number): Promise<void>;
-  /**
    * Persona (needs `capabilities.personalAgentPersona`): how one Assistant works. Saving instructions / the Agent profile only
    * reaches Agents started afterwards; `verifyMcp` starts a headless Agent on the Mac to read which granted servers it connects
    * to (no model request) and can take up to a minute.
@@ -1048,31 +1019,6 @@ export function createHostClientV3(transport: PinnedTransport | null, connection
       (await slowPostJson(`/personal-agent/assistants/${q(id)}/coordinator/start`, JSON.stringify({ requestId, agent }), assistantCoordinatorReceiptSchema, 'assistants', AUTOMATION_TIMEOUT_MS)).coordinator,
     stopCoordinator: async (requestId, id) =>
       (await slowPostJson(`/personal-agent/assistants/${q(id)}/coordinator/stop`, JSON.stringify({ requestId }), assistantCoordinatorReceiptSchema, 'assistants', AUTOMATION_TIMEOUT_MS)).coordinator,
-    groups: async () => (await get('/personal-agent/groups', groupsListSchema, 'assistants')).groups,
-    groupFeed: async (id, since) =>
-      (await get(`/personal-agent/groups/${q(id)}${since && since > 0 ? `?since=${since}` : ''}`, groupFeedResponseSchema, 'assistants')).feed,
-    createGroup: async (requestId, title, members) =>
-      (await slowPostJson('/personal-agent/groups', JSON.stringify({ requestId, title, members }), groupReceiptSchema, 'assistants', AUTOMATION_TIMEOUT_MS)).group,
-    postGroupMessage: async (groupId, request) =>
-      (
-        await slowPostJson(
-          `/personal-agent/groups/${q(groupId)}/messages`,
-          JSON.stringify(groupMessageRequestSchema.parse(request)),
-          groupPostResponseSchema,
-          'assistants',
-          AUTOMATION_TIMEOUT_MS,
-        )
-      ).result,
-    renameGroup: async (requestId, id, title, expectedRevision) =>
-      (await slowPostJson(`/personal-agent/groups/${q(id)}/rename`, JSON.stringify({ requestId, title, expectedRevision }), groupReceiptSchema, 'assistants', AUTOMATION_TIMEOUT_MS)).group,
-    archivedGroups: async () => (await get('/personal-agent/groups/archived', groupsListSchema, 'assistants')).groups,
-    archiveGroup: async (requestId, id, expectedRevision) =>
-      (await slowPostJson(`/personal-agent/groups/${q(id)}/archive`, JSON.stringify({ requestId, expectedRevision }), groupReceiptSchema, 'assistants', AUTOMATION_TIMEOUT_MS)).group,
-    restoreGroup: async (requestId, id, expectedRevision) =>
-      (await slowPostJson(`/personal-agent/groups/${q(id)}/restore`, JSON.stringify({ requestId, expectedRevision }), groupReceiptSchema, 'assistants', AUTOMATION_TIMEOUT_MS)).group,
-    deleteGroup: async (requestId, id, expectedRevision) => {
-      await slowPostJson(`/personal-agent/groups/${q(id)}/delete`, JSON.stringify({ requestId, expectedRevision }), groupDeletedSchema, 'assistants', AUTOMATION_TIMEOUT_MS);
-    },
     assistantInstructions: async (id) => (await get(`/personal-agent/assistants/${q(id)}/instructions`, instructionsResponseSchema, 'assistants')).instructions,
     saveInstructions: async (requestId, id, body, expectedRevision) =>
       (await slowPostJson(`/personal-agent/assistants/${q(id)}/instructions`, JSON.stringify({ requestId, body, expectedRevision }), instructionsResponseSchema, 'assistants', AUTOMATION_TIMEOUT_MS)).instructions,

@@ -237,9 +237,6 @@ export default function AssistantScreen() {
                   {settingsServed ? (
                     <PillButton label="Settings" tone="soft" compact onPress={() => router.push({ pathname: '/assistants/settings/[id]', params: { id: data.assistant.id } })} />
                   ) : null}
-                  {data.assistant.primary === true && bootstrap.data?.capabilities.personalAgentGroups === true ? (
-                    <PillButton label="Groups" tone="soft" compact onPress={() => router.push('/assistants/groups')} />
-                  ) : null}
                 </XStack>
               ) : null}
               {data.assistant.status !== 'active' ? <Text color={colors.attention} fontSize={12.5} lineHeight={18}>Paused — it will not start new work until you resume it.</Text> : null}
