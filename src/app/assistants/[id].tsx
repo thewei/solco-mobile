@@ -12,12 +12,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ScrollView, Text, XStack, YStack } from 'tamagui';
 
 import { ApprovalCard } from '@/components/approval-card';
+import { Icon } from '@/components/icon';
 import { KeyboardInset } from '@/components/keyboard-inset';
 import { PillButton } from '@/components/pill-button';
 import { pullRefresh } from '@/components/pull-refresh';
 import { Screen } from '@/components/screen';
 import { Card, SectionLabel } from '@/components/section';
 import { ListSkeleton } from '@/components/skeletons';
+import { Tap } from '@/components/tap';
 import { Field } from '@/components/text-field';
 import type { AssistantDetail, AssistantTask, AssistantTaskAction, TreePane } from '@/contracts/host-v3';
 import { coordinatorChatId } from '@/features/chat-web/coordinator-history';
@@ -37,6 +39,7 @@ import {
 import { useAssistantDetail, useAssistantInbox, useAssistantRuntime, useHostInstance, usePersonalAgentWrite, useTreeV3 } from '@/features/host/queries-v3';
 import { saveLastAssistant } from '@/lib/local-stores';
 import { useNow } from '@/lib/use-now';
+import { IconChevronRight } from '@/theme/glyphs';
 import { colors, spacing } from '@/theme/tokens';
 
 const TASK_LABEL = { ack: 'Got it', retry: 'Retry', publish: 'Publish' } as const;
@@ -87,9 +90,18 @@ export default function AssistantScreen() {
   const served = bootstrap.data?.capabilities.personalAgent === true;
   const manage = bootstrap.data?.capabilities.personalAgentManage === true;
   const canDecide = bootstrap.data?.capabilities.personalAgentApprove === true;
-  // One Settings entry for Work style, Memory and Behavior (whichever the Host serves).
   const caps = bootstrap.data?.capabilities;
-  const settingsServed = caps?.personalAgentPersona === true || caps?.personalAgentMemory === true || caps?.personalAgentProactivity === true;
+  const settingsRows = [
+    ...(caps?.personalAgentPersona === true
+      ? [{ key: 'style', title: 'Work style', hint: 'Instructions, and the Agent and model it starts with', open: (a: string) => router.push({ pathname: '/assistants/style/[id]', params: { id: a } }) }]
+      : []),
+    ...(caps?.personalAgentMemory === true
+      ? [{ key: 'memory', title: 'Memory', hint: 'The notes you write and the notes it keeps', open: (a: string) => router.push({ pathname: '/assistants/memory/[id]', params: { id: a } }) }]
+      : []),
+    ...(caps?.personalAgentProactivity === true
+      ? [{ key: 'behavior', title: 'Behavior', hint: 'Work on its own, and quiet hours', open: (a: string) => router.push({ pathname: '/assistants/behavior/[id]', params: { id: a } }) }]
+      : []),
+  ];
   const detail = useAssistantDetail(id ?? '', served);
   const inbox = useAssistantInbox(id ?? '', served);
   const reasons = new Map((inbox.data ?? []).flatMap((item) => (item.taskId ? [[item.taskId, item.detail] as const] : [])));
@@ -234,9 +246,6 @@ export default function AssistantScreen() {
                     onPress={() => write.mutate({ kind: 'pause', id: data.assistant.id, paused: data.assistant.status === 'active', revision: data.assistant.revision })}
                   />
                   <PillButton label="Rename" tone="soft" compact onPress={() => { setName(data.assistant.name); setRenaming((open) => !open); }} />
-                  {settingsServed ? (
-                    <PillButton label="Settings" tone="soft" compact onPress={() => router.push({ pathname: '/assistants/settings/[id]', params: { id: data.assistant.id } })} />
-                  ) : null}
                 </XStack>
               ) : null}
               {data.assistant.status !== 'active' ? <Text color={colors.attention} fontSize={12.5} lineHeight={18}>Paused — it will not start new work until you resume it.</Text> : null}
@@ -301,6 +310,25 @@ export default function AssistantScreen() {
                     Ask it in the chat, or hand it a task on your computer.
                   </Text>
                 </YStack>
+              ) : null}
+
+              {settingsRows.length > 0 ? (
+                <>
+                  <SectionLabel inset={false}>Settings</SectionLabel>
+                  <Card>
+                    {settingsRows.map((row) => (
+                      <Tap key={row.key} role="button" accessibilityLabel={row.title} onPress={() => row.open(data.assistant.id)}>
+                        <XStack alignItems="center" gap={12} padding={spacing.card}>
+                          <YStack flex={1} gap={2}>
+                            <Text color={colors.text} fontSize={15} fontWeight="700">{row.title}</Text>
+                            <Text color={colors.textMuted} fontSize={12.5}>{row.hint}</Text>
+                          </YStack>
+                          <Icon as={IconChevronRight} size="sm" tone="subtle" />
+                        </XStack>
+                      </Tap>
+                    ))}
+                  </Card>
+                </>
               ) : null}
 
               {manage ? (

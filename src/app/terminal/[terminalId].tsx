@@ -43,7 +43,7 @@ import { composeTyped, ignoresMods, keyInput } from '@/lib/terminal-keys';
 import { clampFontSize, DEFAULT_PREFS, snapshotTheme, TERMINAL_THEMES, type TerminalThemeName } from '@/lib/terminal-prefs';
 import { loadPrefs, readBlob, savePrefs, writeBlob } from '@/lib/local-stores';
 import { addSnippet, getRecent, parseSnippets, removeSnippet, rememberLine, serializeSnippets, type Snippet } from '@/lib/terminal-snippets';
-import { IconArrowDown, IconBookmark, IconChevronLeft, IconChevronRight, IconDotsVertical, IconLoader2, IconSend, IconTerminal2 } from '@/theme/glyphs';
+import { IconArrowDown, IconBookmark, IconDotsVertical, IconLoader2, IconSend, IconTerminal2 } from '@/theme/glyphs';
 import { colors, metrics, type as typeScale } from '@/theme/tokens';
 
 // The renderer is native-only (expo-libghostty) — never in web bundles.
@@ -116,7 +116,6 @@ export default function TerminalScreen() {
   const themeRef = useRef<TerminalThemeName>(DEFAULT_PREFS.theme);
   const fontSaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [menuView, setMenuView] = useState<'main' | 'more'>('main');
   const [switchOpen, setSwitchOpen] = useState(false);
   const [styleOpen, setStyleOpen] = useState(false);
   const [snippetsOpen, setSnippetsOpen] = useState(false);
@@ -517,39 +516,25 @@ export default function TerminalScreen() {
         </View>
       ) : null}
       {toast}
-      <Menu
-        visible={menuOpen}
-        onClose={() => {
-          setMenuOpen(false);
-          setMenuView('main');
-        }}>
-        {menuView === 'main' ? (
-          <>
-            <MenuItem label="Terminals" detail={panes.length > 0 ? String(panes.length) : undefined} onPress={later(() => setSwitchOpen(true))} />
-            {reviewWorkspace ? (
-              <MenuItem
-                label="Open changes"
-                detail={changedCount ? `${changedCount} ${changedCount === 1 ? 'file' : 'files'}` : undefined}
-                onPress={later(() => router.push({ pathname: '/changes/[workspaceId]', params: { workspaceId: reviewWorkspace.id, instance, title: reviewWorkspace.label } }))}
-              />
-            ) : null}
-            {canControl && phase === 'live' ? (
-              controlling ? <MenuItem label="Give back to the Mac" onPress={later(giveBack)} /> : <MenuItem label="Take over on this phone" onPress={later(takeOver)} />
-            ) : null}
-            <MenuRule />
-            <MenuItem label="More" trailing={IconChevronRight} onPress={() => setMenuView('more')} />
-          </>
-        ) : (
-          <>
-            <MenuItem muted leading={IconChevronLeft} label="More" onPress={() => setMenuView('main')} />
-            <MenuItem label="Font & theme" onPress={later(() => setStyleOpen(true))} />
-            {bootstrap.data?.capabilities.terminalHistory === true ? (
-              <MenuItem label="History" onPress={later(() => router.push({ pathname: '/terminal/history', params: { terminalId: terminalId ?? '', instance, title: workspaceLabel } }))} />
-            ) : null}
-            {bootstrap.data?.capabilities.terminalHistory === true ? <MenuItem label="Copy output" onPress={() => void copyOutput()} /> : null}
-            <MenuItem label="Reconnect" onPress={reconnect} />
-          </>
-        )}
+      <Menu visible={menuOpen} onClose={() => setMenuOpen(false)}>
+        <MenuItem label="Terminals" detail={panes.length > 0 ? String(panes.length) : undefined} onPress={later(() => setSwitchOpen(true))} />
+        {reviewWorkspace ? (
+          <MenuItem
+            label="Open changes"
+            detail={changedCount ? `${changedCount} ${changedCount === 1 ? 'file' : 'files'}` : undefined}
+            onPress={later(() => router.push({ pathname: '/changes/[workspaceId]', params: { workspaceId: reviewWorkspace.id, instance, title: reviewWorkspace.label } }))}
+          />
+        ) : null}
+        {canControl && phase === 'live' ? (
+          controlling ? <MenuItem label="Give back to the Mac" onPress={later(giveBack)} /> : <MenuItem label="Take over on this phone" onPress={later(takeOver)} />
+        ) : null}
+        <MenuRule />
+        <MenuItem label="Font & theme" onPress={later(() => setStyleOpen(true))} />
+        {bootstrap.data?.capabilities.terminalHistory === true ? (
+          <MenuItem label="History" onPress={later(() => router.push({ pathname: '/terminal/history', params: { terminalId: terminalId ?? '', instance, title: workspaceLabel } }))} />
+        ) : null}
+        {bootstrap.data?.capabilities.terminalHistory === true ? <MenuItem label="Copy output" onPress={() => void copyOutput()} /> : null}
+        <MenuItem label="Reconnect" onPress={reconnect} />
       </Menu>
       <TerminalSwitchSheet visible={switchOpen} onClose={() => setSwitchOpen(false)} panes={panes} currentTerminalId={terminalId ?? ''} onSwitch={switchTo} />
       <TerminalStyleSheet
