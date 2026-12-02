@@ -9,7 +9,7 @@ import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } f
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 
-import type { AssistantCommitmentInput, AssistantGoalAction, AssistantTaskAction, AutomationFields, AutomationOp, Automations, ChatFrame, DeviceConnectResponse, EventMessage, GitCommitRequest, GitSyncOp, GitWriteResult, Notes, NotesFileName, ProactivityInput, TreeV3 } from '@/contracts/host-v3';
+import type { AssistantTaskAction, AutomationFields, AutomationOp, Automations, ChatFrame, DeviceConnectResponse, EventMessage, GitCommitRequest, GitSyncOp, GitWriteResult, Notes, NotesFileName, ProactivityInput, TreeV3 } from '@/contracts/host-v3';
 import { type AutomationFrame } from '@/features/host/automation-notice';
 import { newRequestId } from '@/features/host/launch-model';
 import { createRequestIds } from '@/features/host/personal-agent-model';
@@ -676,8 +676,6 @@ export type PersonalAgentJob =
   | { kind: 'create'; name: string; description?: string }
   | { kind: 'rename'; id: string; name: string; revision: number }
   | { kind: 'pause'; id: string; paused: boolean; revision: number }
-  | { kind: 'draft'; assistantId: string; title: string; objective?: string; commitments?: AssistantCommitmentInput[] }
-  | { kind: 'goal'; id: string; action: AssistantGoalAction; revision: number }
   | { kind: 'task'; id: string; action: AssistantTaskAction; revision: number }
   | { kind: 'coordinator'; id: string; agent: string }
   | { kind: 'coordinatorStop'; id: string }
@@ -707,10 +705,6 @@ export function usePersonalAgentWrite() {
           return client.renameAssistant(requestId, job.id, job.name, job.revision);
         case 'pause':
           return client.setAssistantPaused(requestId, job.id, job.paused, job.revision);
-        case 'draft':
-          return client.draftGoal(requestId, { assistantId: job.assistantId, title: job.title, objective: job.objective, commitments: job.commitments });
-        case 'goal':
-          return client.goalAction(requestId, job.id, job.action, job.revision);
         case 'task':
           return client.taskAction(requestId, job.id, job.action, job.revision);
         case 'coordinator':

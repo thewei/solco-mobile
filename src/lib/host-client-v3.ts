@@ -98,18 +98,13 @@ import {
   type McpView,
   type Runtime,
   assistantReceiptSchema,
-  assistantGoalReceiptSchema,
   assistantTaskReceiptSchema,
   assistantCoordinatorReceiptSchema,
   assistantApprovalReceiptSchema,
   assistantDecisionRequestSchema,
-  assistantCommitmentInputSchema,
   type Assistant,
   type AssistantApproval,
-  type AssistantCommitmentInput,
   type AssistantDetail,
-  type AssistantGoal,
-  type AssistantGoalAction,
   type AssistantOverview,
   type AssistantInboxItem,
   type AssistantTaskAction,
@@ -590,9 +585,6 @@ export interface HostClientV3 {
   createAssistant(requestId: string, name: string, description?: string): Promise<Assistant>;
   renameAssistant(requestId: string, id: string, name: string, expectedRevision: number): Promise<Assistant>;
   setAssistantPaused(requestId: string, id: string, paused: boolean, expectedRevision: number): Promise<Assistant>;
-  /** Persists a Goal draft only (nothing runs until it is approved, here or on the Mac). */
-  draftGoal(requestId: string, input: { assistantId: string; title: string; objective?: string; commitments?: AssistantCommitmentInput[] }): Promise<AssistantGoal>;
-  goalAction(requestId: string, id: string, action: AssistantGoalAction, expectedRevision: number): Promise<AssistantGoal>;
   taskAction(requestId: string, id: string, action: AssistantTaskAction, expectedRevision: number): Promise<AssistantTaskReceipt['task']>;
   /** Bring the Assistant's Coordinator (its conversation) up on `agent` (empty = the plugin's default); one start per requestId. */
   startCoordinator(requestId: string, id: string, agent: string): Promise<AssistantCoordinator>;
@@ -997,18 +989,6 @@ export function createHostClientV3(transport: PinnedTransport | null, connection
       (await slowPostJson(`/personal-agent/assistants/${q(id)}/rename`, JSON.stringify({ requestId, name, expectedRevision }), assistantReceiptSchema, 'assistants', AUTOMATION_TIMEOUT_MS)).assistant,
     setAssistantPaused: async (requestId, id, paused, expectedRevision) =>
       (await slowPostJson(`/personal-agent/assistants/${q(id)}/${paused ? 'pause' : 'resume'}`, JSON.stringify({ requestId, expectedRevision }), assistantReceiptSchema, 'assistants', AUTOMATION_TIMEOUT_MS)).assistant,
-    draftGoal: async (requestId, input) =>
-      (
-        await slowPostJson(
-          '/personal-agent/goals/draft',
-          JSON.stringify({ requestId, ...input, commitments: (input.commitments ?? []).map((c) => assistantCommitmentInputSchema.parse(c)) }),
-          assistantGoalReceiptSchema,
-          'assistants',
-          AUTOMATION_TIMEOUT_MS,
-        )
-      ).goal,
-    goalAction: async (requestId, id, action, expectedRevision) =>
-      (await slowPostJson(`/personal-agent/goals/${q(id)}/${action}`, JSON.stringify({ requestId, expectedRevision }), assistantGoalReceiptSchema, 'assistants', AUTOMATION_TIMEOUT_MS)).goal,
     taskAction: async (requestId, id, action, expectedRevision) =>
       (await slowPostJson(`/personal-agent/tasks/${q(id)}/${action}`, JSON.stringify({ requestId, expectedRevision }), assistantTaskReceiptSchema, 'assistants', AUTOMATION_TIMEOUT_MS)).task,
     startCoordinator: async (requestId, id, agent) =>
