@@ -12,6 +12,7 @@ import { Pressable, Switch, View } from 'react-native';
 import { Text } from 'tamagui';
 
 import { Icon, type Glyph, type IconTone } from '@/components/icon';
+import { Card, SectionLabel } from '@/components/section';
 import { IconCheck, IconChevronRight } from '@/theme/glyphs';
 import { colors, radii, spacing, type as typeScale } from '@/theme/tokens';
 
@@ -21,12 +22,8 @@ export function Section({ title, footer, first = false, children }: { title?: st
   const marginTop = title ? (first ? 14 : 6) : first ? spacing.firstSection : 0;
   return (
     <View style={{ marginHorizontal: spacing.screen, marginTop, marginBottom: 8 }}>
-      {title ? (
-        <Text accessibilityRole="header" color={colors.textMuted} fontSize={typeScale.label.fontSize} lineHeight={typeScale.label.lineHeight} fontWeight="500" paddingHorizontal={14} marginBottom={7}>
-          {title}
-        </Text>
-      ) : null}
-      <View style={{ backgroundColor: colors.surfaceRaised, borderRadius: radii.lg, overflow: 'hidden' }}>{children}</View>
+      {title ? <SectionLabel topGap={0}>{title}</SectionLabel> : null}
+      <Card>{children}</Card>
       {footer ? (
         <Text color={colors.textMuted} fontSize={typeScale.label.fontSize} lineHeight={typeScale.label.lineHeight} paddingTop={8} paddingHorizontal={14}>
           {footer}

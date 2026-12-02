@@ -9,7 +9,7 @@ import { Text, YStack, type YStackProps } from 'tamagui';
 
 import { colors, radii, row, type as typeScale } from '@/theme/tokens';
 
-export function SectionLabel({ children, inset = true }: { children: string; inset?: boolean }) {
+export function SectionLabel({ children, inset = true, topGap = 14 }: { children: string; inset?: boolean; topGap?: number }) {
   return (
     <Text
       accessibilityRole="header"
@@ -18,7 +18,7 @@ export function SectionLabel({ children, inset = true }: { children: string; ins
       lineHeight={typeScale.label.lineHeight}
       fontWeight="500"
       paddingHorizontal={inset ? 14 : 0}
-      paddingTop={14}
+      paddingTop={topGap}
       paddingBottom={7}>
       {children}
     </Text>
