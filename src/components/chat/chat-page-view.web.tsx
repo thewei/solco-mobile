@@ -5,7 +5,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 // Invariants: only messages from this frame's own window are honoured; `allow-same-origin` is needed for the page's
 //             draft `sessionStorage` and is safe because the page is this app's own embedded bundle.
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 import { CHAT_PAGE_HTML } from '@/generated/chat-page';
 import { draftSeed, errorMessage, eventMessage, isPageReady, MYGO_SHIM, parsePageCall, resultMessage, routeSeed, themeSeed, withShim, type ToPage } from '@/features/chat-web/protocol';
@@ -27,12 +27,12 @@ export function ChatPageView({ state, conversationId, route, seedDraft = '', ope
   const asked = useRef(false);
   const readyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const tryOpenSubagent = () => {
+  const tryOpenSubagent = useCallback(() => {
     const { state: current, openSubagent: target } = latest.current;
     if (!pageReady.current || asked.current || !target || !current?.subagents?.some((sub) => sub.id === target)) return;
     asked.current = true;
     post(eventMessage('chat:subagent-open', target));
-  };
+  }, []);
 
   useEffect(() => {
     pageReady.current = false;
@@ -68,7 +68,7 @@ export function ChatPageView({ state, conversationId, route, seedDraft = '', ope
         readyTimer.current = null;
       }
     };
-  }, []);
+  }, [tryOpenSubagent]);
 
   // The bar's Back for the Feedback page: one event per press (a mount with 0 sends nothing).
   const sentBack = useRef(backSignal);
@@ -82,7 +82,7 @@ export function ChatPageView({ state, conversationId, route, seedDraft = '', ope
     if (!state || !pageReady.current) return;
     post(eventMessage('chat:updated', state));
     tryOpenSubagent();
-  }, [state, openSubagent]);
+  }, [state, openSubagent, tryOpenSubagent]);
 
   return (
     <iframe

@@ -4,7 +4,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { create } from 'zustand';
 
-import { DEFAULT_CHAT_PREFS, type ChatPrefs } from '@/lib/chat-prefs';
+import { DEFAULT_CHAT_PREFS } from '@/lib/chat-prefs';
 import { loadChatPrefs, saveChatPrefs } from '@/lib/local-stores';
 
 interface ChatPrefsState {

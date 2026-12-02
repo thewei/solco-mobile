@@ -109,10 +109,6 @@ export function windowFace(window: QuotaWindow, now: number): WindowFace {
   };
 }
 
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-
 /** "2h 14m", "45m", "3d 4h" — a reset countdown; "…" when unknown. */
 export const formatInMs = formatDurationShort;
 
