@@ -29,7 +29,7 @@ import { Field } from '@/components/text-field';
 import { assistantLine, personalAgentMessage, receiptId, sortAssistants } from '@/features/host/personal-agent-model';
 import { useBootstrapV3, usePersonalAgentOverview, usePersonalAgentWrite } from '@/features/host/queries-v3';
 import { useHostV3 } from '@/lib/host-v3-provider';
-import { IconAlertTriangle, IconInbox, IconPlus, IconSettings, IconSparkles, IconTool, IconVersions } from '@/theme/glyphs';
+import { IconAlertTriangle, IconInbox, IconPlus, IconSparkles } from '@/theme/glyphs';
 import { colors, spacing } from '@/theme/tokens';
 
 export default function AssistantsScreen() {
@@ -51,11 +51,7 @@ export default function AssistantsScreen() {
   const others = rows.filter((row) => row !== primary);
   const approvals = rows.reduce((sum, row) => sum + row.approvals, 0);
   const asking = primary ? primary.needsYou + primary.approvals : 0;
-  const settingsServed = caps?.personalAgentPersona === true || caps?.personalAgentMemory === true || caps?.personalAgentProactivity === true;
   const open = (id: string) => router.push({ pathname: '/assistants/[id]', params: { id } });
-  const page = (pathname: '/assistants/memory/[id]' | '/assistants/behavior/[id]' | '/assistants/settings/[id]') => () => {
-    if (primary) router.push({ pathname, params: { id: primary.id } });
-  };
 
   const create = () =>
     write.mutate(
@@ -91,30 +87,21 @@ export default function AssistantsScreen() {
         {rows.length === 0 && !manage ? (
           <EmptyState icon={IconSparkles} title="No Assistants yet" text="Create one on your computer." />
         ) : (
-          <>
-            <Section first>
-              {primary ? (
-                <ListRow
-                  leading={<Icon as={IconSparkles} size="sm" tone="text" />}
-                  label="Primary Assistant"
-                  detail={asking > 0 ? `${asking} need${asking === 1 ? 's' : ''} you` : undefined}
-                  onPress={() => open(primary.id)}
-                />
-              ) : null}
-              {others.map((row) => (
-                <ListRow key={row.id} leading={<Avatar id={row.id} name={row.name} size={24} />} label={row.name} description={assistantLine(row)} onPress={() => open(row.id)} />
-              ))}
-              {approvals > 0 ? <ListRow icon={IconInbox} label="Needs you" detail={String(approvals)} onPress={() => router.push('/assistants/approvals')} /> : null}
-              {manage ? <ListRow icon={IconPlus} label="New Assistant" onPress={() => setCreating(true)} /> : null}
-            </Section>
-            {primary && (caps?.personalAgentMemory === true || caps?.personalAgentProactivity === true || settingsServed) ? (
-              <Section title="Primary Assistant">
-                {caps?.personalAgentMemory === true ? <ListRow icon={IconVersions} label="Memory" onPress={page('/assistants/memory/[id]')} /> : null}
-                {caps?.personalAgentProactivity === true ? <ListRow icon={IconTool} label="Behavior" onPress={page('/assistants/behavior/[id]')} /> : null}
-                {settingsServed ? <ListRow icon={IconSettings} label="Settings" onPress={page('/assistants/settings/[id]')} /> : null}
-              </Section>
+          <Section first>
+            {primary ? (
+              <ListRow
+                leading={<Icon as={IconSparkles} size="sm" tone="text" />}
+                label={primary.name}
+                detail={asking > 0 ? `${asking} need${asking === 1 ? 's' : ''} you` : undefined}
+                onPress={() => open(primary.id)}
+              />
             ) : null}
-          </>
+            {others.map((row) => (
+              <ListRow key={row.id} leading={<Avatar id={row.id} name={row.name} size={24} />} label={row.name} description={assistantLine(row)} onPress={() => open(row.id)} />
+            ))}
+            {approvals > 0 ? <ListRow icon={IconInbox} label="Needs you" detail={String(approvals)} onPress={() => router.push('/assistants/approvals')} /> : null}
+            {manage ? <ListRow icon={IconPlus} label="New Assistant" onPress={() => setCreating(true)} /> : null}
+          </Section>
         )}
       </ScrollView>
     );
