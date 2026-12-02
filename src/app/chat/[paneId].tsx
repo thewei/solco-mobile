@@ -58,7 +58,7 @@ import {
 } from '@/features/host/launch-model';
 import { flattenPanes, paneRoute, paneTitle } from '@/features/host/pane-model';
 import { adoptableCoordinatorPane, CancelledError, COORDINATOR_AGENT_UNAVAILABLE, conversationWord, coordinatorStartAgent, sendWhenReady, waitForCoordinatorPane } from '@/features/host/personal-agent-model';
-import { useAssistantDetail, useBootstrapV3, useChatStream, useCoordinatorChat, useGitStatus, useHostInstance, useTreeV3 } from '@/features/host/queries-v3';
+import { useAssistantDetail, useChatStream, useCoordinatorChat, useGitStatus, useHostInstance, useTreeV3 } from '@/features/host/queries-v3';
 import { HostV3Error } from '@/lib/host-client-v3';
 import { pickAttachment } from '@/lib/pick-attachment';
 import { useAfterTransition } from '@/lib/use-after-transition';
@@ -128,7 +128,7 @@ export default function ChatScreen() {
   // Opened from an Assistant's contact: its page stays one tap away.
   const assistantId = first(params.assistant) || offlineId;
   const title = first(params.title) || 'Agent';
-  const { instance: defaultInstance, bootstrap: instanceBootstrap } = useHostInstance();
+  const { instance: defaultInstance, bootstrap } = useHostInstance();
   const instance = first(params.instance) || defaultInstance;
   // Read once: a launch whose agent was blocked on a trust prompt hands its undelivered prompt over as the draft.
   const seedDraft = useRef(first(params.draft)).current;
@@ -154,7 +154,6 @@ export default function ChatScreen() {
   const pane = adopted?.paneId ?? (pending || assistantId ? null : paneIdParam);
   const terminalId = adopted?.terminalId ?? first(params.terminalId);
 
-  const bootstrap = useBootstrapV3();
   const attachServed = bootstrap.data?.capabilities.attachments === true;
   // Dictation records in the WebView (getUserMedia) and the Mac transcribes: native hosts only, never the Web/PWA twin.
   const voiceServed = bootstrap.data?.capabilities.voice === true && Platform.OS !== 'web';
@@ -619,7 +618,7 @@ export default function ChatScreen() {
   const hostName = connection?.name || bootstrap.data?.hostName || '';
   const subtitle = assistantId ? assistantWord : [headerWorkspace, hostName].filter(Boolean).join(' · ');
   // A Host that does not serve Chat (a stale link, a notification) is told so, with the terminal as the way on.
-  const chatUnavailable = instanceBootstrap.data !== undefined && instanceBootstrap.data.capabilities.chat !== true && !assistantId && !pending;
+  const chatUnavailable = bootstrap.data !== undefined && bootstrap.data.capabilities.chat !== true && !assistantId && !pending;
   const choose = (action: () => void) => () => {
     setMenuOpen(false);
     action();
@@ -647,7 +646,7 @@ export default function ChatScreen() {
             instance={instance ?? ''}
             workspaces={tree.data?.workspaces ?? []}
             canDecide={canDecide}
-            onOpenPane={(target) => router.push(paneRoute(target, instance ?? '', instanceBootstrap.data?.capabilities.chat === true))}
+            onOpenPane={(target) => router.push(paneRoute(target, instance ?? '', bootstrap.data?.capabilities.chat === true))}
             onDetails={() => router.push({ pathname: '/assistants/[id]', params: { id: assistantId, manage: '1' } })}
           />
         ) : null}

@@ -21,7 +21,7 @@ import { confirmAction } from '@/lib/confirm-action';
 import type { AutomationDetail, AutomationOp } from '@/contracts/host-v3';
 import { automationActionMessage, automationAgentName, openablePane, runRowLine } from '@/features/host/automations-model';
 import { paneRoute } from '@/features/host/pane-model';
-import { useAutomationDetail, useAutomationWrite, useBootstrapV3, useHostAutomations, useHostInstance, useTreeV3 } from '@/features/host/queries-v3';
+import { useAutomationDetail, useAutomationWrite, useHostAutomations, useHostInstance, useTreeV3 } from '@/features/host/queries-v3';
 import { formatInMs } from '@/features/host/quota-model';
 import { useNow } from '@/lib/use-now';
 import { IconCheck, IconPencil, IconPlayerPause, IconPlayerPlay, IconTrash } from '@/theme/glyphs';
@@ -59,14 +59,13 @@ export default function AutomationDetailScreen() {
   const router = useRouter();
   const { name = '' } = useLocalSearchParams<{ name: string }>();
   const now = useNow();
-  const bootstrap = useBootstrapV3();
+  const { bootstrap, instance } = useHostInstance();
   const manage = bootstrap.data?.capabilities.automationsManage === true;
   const detail = useAutomationDetail(name, manage);
   const list = useHostAutomations(manage); // the scheduler line; shares the cache the writes refresh
   const write = useAutomationWrite();
-  const { bootstrap: instanceBootstrap, instance } = useHostInstance();
   const tree = useTreeV3(instance);
-  const chatServed = instanceBootstrap.data?.capabilities.chat === true;
+  const chatServed = bootstrap.data?.capabilities.chat === true;
 
   // Looking at the automation is what "seen" means; only the newest run, once per opening.
   const seenFor = useRef<string | null>(null);

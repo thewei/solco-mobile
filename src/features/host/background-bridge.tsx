@@ -51,7 +51,7 @@ import { assistantPushHostId, notificationColdStartRoute } from '@/features/host
 import { newRequestId } from '@/features/host/launch-model';
 import { keepAliveStatus } from '@/features/host/keep-alive-status';
 import { paneRoute, summarize } from '@/features/host/pane-model';
-import { useBootstrapV3, useHostInstance, useTreeEvents, useTreeV3 } from '@/features/host/queries-v3';
+import { useHostInstance, useTreeEvents, useTreeV3 } from '@/features/host/queries-v3';
 import { getForegroundService } from '@/lib/foreground-service-native';
 import { expoProjectId } from '@/lib/expo-push-config';
 import { useHostV3 } from '@/lib/host-v3-provider';
@@ -68,7 +68,6 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 export function BackgroundBridge({ children }: PropsWithChildren) {
   const router = useRouter();
   const { client, connection, hosts, activeId, status: hostStatus, switchTo } = useHostV3();
-  const hostBootstrap = useBootstrapV3();
   useConnectionHealth(); // network/app/request signals → the ConnectionManager (fastest route, dead sockets rebuilt)
   const { instance, bootstrap } = useHostInstance();
   const tree = useTreeV3(instance);
@@ -167,10 +166,10 @@ export function BackgroundBridge({ children }: PropsWithChildren) {
   // facts to the OS, even when the Activity screen is not open. No push
   // provider and no second Agent runtime. Notice ACKs are device-scoped and
   // independent of the person's Activity History "Mark seen" cursor.
-  const canNotifyAssistant = hostBootstrap.data?.capabilities.personalAgent === true
-    && hostBootstrap.data?.capabilities.personalAgentManage === true
-    && hostBootstrap.data?.capabilities.personalAgentActivityNotices === true;
-  const canApproveAssistant = canNotifyAssistant && hostBootstrap.data?.capabilities.personalAgentApprove === true;
+  const canNotifyAssistant = bootstrap.data?.capabilities.personalAgent === true
+    && bootstrap.data?.capabilities.personalAgentManage === true
+    && bootstrap.data?.capabilities.personalAgentActivityNotices === true;
+  const canApproveAssistant = canNotifyAssistant && bootstrap.data?.capabilities.personalAgentApprove === true;
   useEffect(() => {
     if (Platform.OS !== 'android' || !client || !canNotifyAssistant) return undefined;
     let current = true;
@@ -228,7 +227,7 @@ export function BackgroundBridge({ children }: PropsWithChildren) {
   // rotation. This is NOT registration: the Host's /refresh endpoint refuses
   // when the owner disabled remote push, even across a concurrent race.
   // The phone keeps its local notice pump independently for GMS-less ROMs.
-  const canSystemPush = hostBootstrap.data?.capabilities.assistantSystemPush === true;
+  const canSystemPush = bootstrap.data?.capabilities.assistantSystemPush === true;
   useEffect(() => {
     const projectId = expoProjectId();
     if (Platform.OS !== 'android' || !client || !canSystemPush || !projectId) return undefined;

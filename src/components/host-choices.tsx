@@ -16,15 +16,14 @@ import { Text } from 'tamagui';
 import { MenuHeading, MenuItem } from '@/components/menu';
 import { deviceAction, deviceCaption, deviceFailureMessage } from '@/features/host/device-model';
 import { cardStatus } from '@/features/host/host-card-model';
-import { useBootstrapV3, useConnectDevice, useHostInstance, useHostProbes } from '@/features/host/queries-v3';
+import { useConnectDevice, useHostInstance, useHostProbes } from '@/features/host/queries-v3';
 import { hostId } from '@/lib/host-book';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { useSessionStore } from '@/state/session-store';
 import { colors, type as typeScale } from '@/theme/tokens';
 
 export function HostChoices({ onDone }: { onDone: () => void }) {
-  const bootstrap = useBootstrapV3();
-  const { instance: current } = useHostInstance();
+  const { bootstrap, instance: current } = useHostInstance();
   const connect = useConnectDevice();
   const { hosts, activeId, switchTo } = useHostV3();
   const probes = useHostProbes(true);

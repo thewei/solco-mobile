@@ -46,7 +46,7 @@ import {
   workspaceTargets,
   type LaunchTarget,
 } from '@/features/host/launch-model';
-import { useBootstrapV3, useHostInstance, useTreeV3 } from '@/features/host/queries-v3';
+import { useHostInstance, useTreeV3 } from '@/features/host/queries-v3';
 import { HostV3Error } from '@/lib/host-client-v3';
 import { pickAttachment } from '@/lib/pick-attachment';
 import { useAfterTransition } from '@/lib/use-after-transition';
@@ -77,7 +77,7 @@ export default function ComposeScreen() {
   const settled = useAfterTransition();
   const { client, connection } = useHostV3();
   const params = useLocalSearchParams<{ instance?: string; kind?: string; workspaceId?: string; path?: string; draft?: string }>();
-  const { instance: defaultInstance } = useHostInstance();
+  const { instance: defaultInstance, bootstrap } = useHostInstance();
   const hostId = connection?.fingerprint ?? '';
   const prevHostId = useRef(hostId);
   const [hostSwitched, setHostSwitched] = useState(false);
@@ -87,7 +87,6 @@ export default function ComposeScreen() {
   const seedDraft = useRef(first(params.draft)).current;
   const attempts = useRef(createLaunchAttempts()).current;
 
-  const bootstrap = useBootstrapV3();
   const tree = useTreeV3(instance || null);
   const workspaces = useMemo(() => tree.data?.workspaces ?? [], [tree.data]);
   const caps = bootstrap.data?.capabilities;

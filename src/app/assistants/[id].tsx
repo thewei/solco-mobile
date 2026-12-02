@@ -33,7 +33,7 @@ import {
   taskBuckets,
   taskStateLabel,
 } from '@/features/host/personal-agent-model';
-import { useAssistantDetail, useAssistantInbox, useAssistantRuntime, useBootstrapV3, useHostInstance, usePersonalAgentWrite, useTreeV3 } from '@/features/host/queries-v3';
+import { useAssistantDetail, useAssistantInbox, useAssistantRuntime, useHostInstance, usePersonalAgentWrite, useTreeV3 } from '@/features/host/queries-v3';
 import { saveLastAssistant } from '@/lib/local-stores';
 import { useNow } from '@/lib/use-now';
 import { colors, spacing } from '@/theme/tokens';
@@ -82,7 +82,7 @@ function TaskCard({
 export default function AssistantScreen() {
   const router = useRouter();
   const { id, manage: manageParam } = useLocalSearchParams<{ id: string; manage?: string }>();
-  const bootstrap = useBootstrapV3();
+  const { bootstrap, instance } = useHostInstance();
   const served = bootstrap.data?.capabilities.personalAgent === true;
   const manage = bootstrap.data?.capabilities.personalAgentManage === true;
   const canDecide = bootstrap.data?.capabilities.personalAgentApprove === true;
@@ -93,9 +93,8 @@ export default function AssistantScreen() {
   const inbox = useAssistantInbox(id ?? '', served);
   const reasons = new Map((inbox.data ?? []).flatMap((item) => (item.taskId ? [[item.taskId, item.detail] as const] : [])));
   const write = usePersonalAgentWrite();
-  const { bootstrap: instanceBootstrap, instance } = useHostInstance();
   const tree = useTreeV3(instance);
-  const chatServed = instanceBootstrap.data?.capabilities.chat === true;
+  const chatServed = bootstrap.data?.capabilities.chat === true;
   const now = useNow();
   const [advanced, setAdvanced] = useState(false);
   const [renaming, setRenaming] = useState(false);

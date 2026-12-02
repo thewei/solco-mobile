@@ -28,7 +28,7 @@ import {
   type AutomationForm,
 } from '@/features/host/automations-model';
 import { folderName, knownFolders } from '@/features/host/launch-model';
-import { useAutomationDetail, useAutomationWrite, useBootstrapV3, useHostAutomations, useHostInstance, useTreeV3 } from '@/features/host/queries-v3';
+import { useAutomationDetail, useAutomationWrite, useHostAutomations, useHostInstance, useTreeV3 } from '@/features/host/queries-v3';
 import { colors, spacing } from '@/theme/tokens';
 
 function Label({ children }: { children: string }) {
@@ -39,12 +39,11 @@ export default function AutomationEditScreen() {
   const router = useRouter();
   const { name: editing } = useLocalSearchParams<{ name?: string }>();
   const isNew = !editing;
-  const bootstrap = useBootstrapV3();
+  const { bootstrap, instance } = useHostInstance();
   const manage = bootstrap.data?.capabilities.automationsManage === true;
   const detail = useAutomationDetail(editing ?? '', manage && !isNew);
   const list = useHostAutomations(manage);
   const write = useAutomationWrite();
-  const { instance } = useHostInstance();
   const tree = useTreeV3(instance);
 
   const agents = useMemo(() => list.data?.agents ?? [], [list.data]);
