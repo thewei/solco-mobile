@@ -54,14 +54,3 @@ export function hasTailcat(record: Pick<HostConnectionV3, 'tailcat'>): boolean {
 export function hostConnectionBaseUrl(connection: Pick<HostConnectionV3, 'host' | 'port'>): string {
   return pairTargetBaseUrl(connection);
 }
-
-/** A stored legacy value that no longer parses is treated as "not paired", never as a crash. */
-export function parseStoredConnection(raw: string | null): HostConnectionV3 | null {
-  if (!raw) return null;
-  try {
-    const parsed = hostConnectionV3Schema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
-}

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { HostV3Error, createHostClientV3, pairWithHost, routeAnswered } from '@/lib/host-client-v3';
-import { hostConnectionV3Schema, parseStoredConnection, relayBaseUrl, type HostConnectionV3 } from '@/lib/host-connection-v3';
+import { hostConnectionV3Schema, relayBaseUrl, type HostConnectionV3 } from '@/lib/host-connection-v3';
 import { parsePairUrl } from '@/lib/pairing-v3';
 import {
   PinMismatchError,
@@ -497,16 +497,6 @@ describe('terminal session', () => {
     const { transport, sockets } = fakeTransport(() => ok('{}'));
     createHostClientV3(transport, connection).openTerminal('default', 't', { cols: 9999, rows: 1 }, { onEvent: () => {}, onClose: () => {} });
     expect(sockets[0]!.url).toContain('cols=400&rows=3');
-  });
-});
-
-describe('stored connection', () => {
-  it('round-trips and treats corrupt storage as "not paired"', () => {
-    expect(parseStoredConnection(JSON.stringify(connection))).toEqual(connection);
-    expect(parseStoredConnection(null)).toBeNull();
-    expect(parseStoredConnection('not json')).toBeNull();
-    expect(parseStoredConnection(JSON.stringify({ ...connection, fingerprint: 'zz' }))).toBeNull();
-    expect(parseStoredConnection(JSON.stringify({ ...connection, token: '' }))).toBeNull();
   });
 });
 

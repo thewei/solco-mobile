@@ -14,11 +14,10 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { z } from 'zod';
 
-import { hostConnectionV3Schema, parseStoredConnection, type HostConnectionV3 } from '@/lib/host-connection-v3';
+import { hostConnectionV3Schema, type HostConnectionV3 } from '@/lib/host-connection-v3';
 import { classifyDirectHost } from '@/lib/route-optimizer';
 
 const KEY = 'solco.host-book.v3';
-const LEGACY_KEY = 'solco.host-connection.v3';
 
 export const MAX_HOSTS = 8;
 export const MAX_ADDRESSES = 5;
@@ -102,18 +101,6 @@ export function parseBook(raw: string | null): HostBookV3 {
   } catch {
     return emptyBook();
   }
-}
-
-/** The single connection older builds stored becomes the first (active) card. */
-export function bookFromLegacy(connection: HostConnectionV3, now: number): HostBookV3 {
-  const record = hostRecordSchema.parse({
-    ...connection,
-    pairedAt: now,
-    lastConnectedAt: now,
-    network: 'unknown',
-    addresses: [{ host: connection.host, port: connection.port, lastUsedAt: now }],
-  });
-  return { activeId: hostId(record), hosts: [record] };
 }
 
 function withAddress(addresses: HostAddress[], host: string, port: number, now: number): HostAddress[] {
@@ -277,17 +264,10 @@ export function hostRoute(host: string): HostRoute {
 
 // Storage twins. SecureStore is imported lazily so everything above stays importable from Node tests.
 
-/** The stored book; a single connection left by an older build is carried over once. */
-export async function readHostBookV3(now: number = Date.now()): Promise<HostBookV3> {
+/** The stored book. */
+export async function readHostBookV3(): Promise<HostBookV3> {
   const SecureStore = await import('expo-secure-store');
-  const book = parseBook(await SecureStore.getItemAsync(KEY));
-  if (book.hosts.length > 0) return book;
-  const legacy = parseStoredConnection(await SecureStore.getItemAsync(LEGACY_KEY));
-  if (!legacy) return book;
-  const migrated = bookFromLegacy(legacy, now);
-  await writeHostBookV3(migrated);
-  await SecureStore.deleteItemAsync(LEGACY_KEY);
-  return migrated;
+  return parseBook(await SecureStore.getItemAsync(KEY));
 }
 
 export async function writeHostBookV3(book: HostBookV3): Promise<void> {

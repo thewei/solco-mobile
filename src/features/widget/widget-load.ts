@@ -18,7 +18,7 @@ const READ_TIMEOUT_MS = 10_000;
 export async function loadWidgetState(now: number = Date.now()): Promise<WidgetState> {
   let record;
   try {
-    record = activeRecord(await readHostBookV3(now));
+    record = activeRecord(await readHostBookV3());
   } catch {
     return { kind: 'unpaired' };
   }

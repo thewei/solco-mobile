@@ -5,7 +5,6 @@ import {
   activateHost,
   activeRecord,
   adoptAddress,
-  bookFromLegacy,
   emptyBook,
   fallbackAddresses,
   hostId,
@@ -114,12 +113,6 @@ describe('host book', () => {
     expect(parsed.hosts).toHaveLength(1);
     expect(parsed.activeId).toBeNull(); // the active one was the damaged record
     expect(parseBook(JSON.stringify({ ...book, activeId: 'ghost' })).activeId).toBeNull();
-  });
-
-  it('carries an older single connection over as the one active card', () => {
-    const book = bookFromLegacy(conn(1), 777);
-    expect(book.activeId).toBe(fp(1));
-    expect(book.hosts[0]).toMatchObject({ pairedAt: 777, lastConnectedAt: 777, network: 'unknown' });
   });
 
   it('hands the client only the connection fields', () => {
