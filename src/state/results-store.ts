@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 
 import type { AssistantResultsSeen, ResultsSeen } from '@/lib/results-seen';
-import { loadResultsSeen, saveResultsSeen } from '@/lib/results-seen-storage';
+import { loadResultsSeen, saveResultsSeen } from '@/lib/local-stores';
 
 interface ResultsState {
   /** Assistant id → dismissed task ids (plus any legacy watermark migrated from older storage). */

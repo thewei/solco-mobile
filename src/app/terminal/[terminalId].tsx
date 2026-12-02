@@ -41,7 +41,7 @@ import { useHostV3 } from '@/lib/host-v3-provider';
 import { adoptPaneGrid } from '@/lib/pane-grid';
 import { composeTyped, ignoresMods, keyInput } from '@/lib/terminal-keys';
 import { clampFontSize, DEFAULT_PREFS, snapshotTheme, TERMINAL_THEMES, type TerminalThemeName } from '@/lib/terminal-prefs';
-import { loadPrefs, readBlob, savePrefs, writeBlob } from '@/lib/terminal-prefs-storage';
+import { loadPrefs, readBlob, savePrefs, writeBlob } from '@/lib/local-stores';
 import { addSnippet, getRecent, parseSnippets, removeSnippet, rememberLine, serializeSnippets, type Snippet } from '@/lib/terminal-snippets';
 import { IconArrowDown, IconBookmark, IconDotsVertical, IconLoader2, IconSend, IconTerminal2 } from '@/theme/glyphs';
 import { colors, metrics, type as typeScale } from '@/theme/tokens';

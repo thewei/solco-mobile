@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { hydrateLaunchPick, resetLaunchPickHydration, useSessionStore } from './session-store';
 
 const storage = vi.hoisted(() => ({ load: vi.fn(), save: vi.fn() }));
-vi.mock('@/lib/launch-pick-storage', () => ({ loadLaunchPick: storage.load, saveLaunchPick: storage.save }));
+vi.mock('@/lib/local-stores', () => ({ loadLaunchPick: storage.load, saveLaunchPick: storage.save }));
 
 beforeEach(() => {
   storage.load.mockReset();

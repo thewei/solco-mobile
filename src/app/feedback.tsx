@@ -25,7 +25,7 @@ import type { FeedbackCache } from '@/features/feedback/cache';
 import { createFeedbackController } from '@/features/feedback/controller';
 import { feedbackOutbox } from '@/features/feedback/outbox-bridge';
 import { useBootstrapV3 } from '@/features/host/queries-v3';
-import { loadFeedbackCache, saveFeedbackCache } from '@/lib/feedback-cache-storage';
+import { loadFeedbackCache, saveFeedbackCache } from '@/lib/local-stores';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { useBackHandler } from '@/lib/use-back-handler';
 import { IconExternalLink, IconInbox } from '@/theme/glyphs';

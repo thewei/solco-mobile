@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 
 import { DEFAULT_APPEARANCE, type Appearance } from '@/lib/appearance';
-import { loadAppearance, saveAppearance } from '@/lib/appearance-storage';
+import { loadAppearance, saveAppearance } from '@/lib/local-stores';
 
 interface AppearanceState {
   appearance: Appearance;

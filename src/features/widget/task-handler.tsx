@@ -7,7 +7,7 @@
 import { Appearance } from 'react-native';
 import type { WidgetTaskHandlerProps } from 'react-native-android-widget';
 
-import { loadAppearance } from '@/lib/appearance-storage';
+import { loadAppearance } from '@/lib/local-stores';
 import { resolveScheme } from '@/lib/appearance';
 import { loadWidgetState } from '@/features/widget/widget-load';
 import { REFRESH_ACTION, SolcoWidget } from '@/features/widget/solco-widget';

@@ -34,7 +34,7 @@ import {
   taskStateLabel,
 } from '@/features/host/personal-agent-model';
 import { useAssistantDetail, useAssistantInbox, useAssistantRuntime, useBootstrapV3, useHostInstance, usePersonalAgentWrite, useTreeV3 } from '@/features/host/queries-v3';
-import { saveLastAssistant } from '@/lib/last-assistant-storage';
+import { saveLastAssistant } from '@/lib/local-stores';
 import { useNow } from '@/lib/use-now';
 import { colors, spacing } from '@/theme/tokens';
 

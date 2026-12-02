@@ -5,7 +5,7 @@
 import { create } from 'zustand';
 
 import { DEFAULT_CHAT_PREFS, type ChatPrefs } from '@/lib/chat-prefs';
-import { loadChatPrefs, saveChatPrefs } from '@/lib/chat-prefs-storage';
+import { loadChatPrefs, saveChatPrefs } from '@/lib/local-stores';
 
 interface ChatPrefsState {
   chatOutline: boolean;

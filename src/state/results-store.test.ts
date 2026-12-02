@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { hydrateResultsSeen, useResultsStore } from './results-store';
 
 const storage = vi.hoisted(() => ({ load: vi.fn(), save: vi.fn() }));
-vi.mock('@/lib/results-seen-storage', () => ({ loadResultsSeen: storage.load, saveResultsSeen: storage.save }));
+vi.mock('@/lib/local-stores', () => ({ loadResultsSeen: storage.load, saveResultsSeen: storage.save }));
 
 beforeEach(() => {
   storage.load.mockReset();

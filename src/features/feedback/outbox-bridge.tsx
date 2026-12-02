@@ -22,7 +22,7 @@ import { outboxNotices } from '@/features/feedback/outbox-notice';
 import { ATTENTION_CHANNEL } from '@/features/host/attention';
 import { HostV3Error, type HostClientV3 } from '@/lib/host-client-v3';
 import { hostId } from '@/lib/host-book';
-import { forgetFeedbackOutbox, loadFeedbackOutbox, saveFeedbackOutbox } from '@/lib/feedback-outbox-storage';
+import { forgetFeedbackOutbox, loadFeedbackOutbox, saveFeedbackOutbox } from '@/lib/local-stores';
 import { useHostV3 } from '@/lib/host-v3-provider';
 
 interface Entry {

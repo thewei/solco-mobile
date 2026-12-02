@@ -56,7 +56,7 @@ import { describeRouteChange, p2pAfterTrouble, p2pBeatsRelay, P2P_SLOWER_HOLD_MS
 import { getCreatePeer } from '@/lib/p2p-native';
 import { openP2PRoute, type OpenP2PRoute } from '@/lib/p2p-session';
 import { useRouteNotice } from '@/state/route-notice-store';
-import { forgetFeedbackCache } from '@/lib/feedback-cache-storage';
+import { forgetFeedbackCache } from '@/lib/local-stores';
 import { readPhoneNetwork } from '@/lib/phone-network';
 import { getPinnedTransport } from '@/lib/pinned-transport-native';
 import { useSessionStore } from '@/state/session-store';

@@ -2,7 +2,7 @@
 // Position: 不移动 Mac 导航；凭据/连接配置不入 Zustand（那是 SecureStore / host-connection-v3 边界）。选择偏好只落 launch-pick-storage（App 私有文件 / localStorage），不含任何凭据。
 import { create } from 'zustand';
 
-import { loadLaunchPick, saveLaunchPick } from '@/lib/launch-pick-storage';
+import { loadLaunchPick, saveLaunchPick } from '@/lib/local-stores';
 
 interface SessionState {
   /** 当前 Herdr session（instance id）；null = Host 列出的第一个。 */

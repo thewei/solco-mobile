@@ -14,7 +14,7 @@ import { useEffect, useRef } from 'react';
 import { AppState, Platform } from 'react-native';
 
 import { createFeedbackPrefetch } from '@/features/feedback/prefetch';
-import { loadFeedbackCache, saveFeedbackCache } from '@/lib/feedback-cache-storage';
+import { loadFeedbackCache, saveFeedbackCache } from '@/lib/local-stores';
 import { useHostV3 } from '@/lib/host-v3-provider';
 
 interface BootstrapCaps {
