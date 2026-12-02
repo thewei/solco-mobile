@@ -255,4 +255,16 @@ describe('shared design language', () => {
       .filter((name) => !readdirSync(dir).some((f) => f.startsWith(pascal(name) + '.')));
     expect(missing).toEqual([]);
   });
+
+  it('has no unreferenced glyph exports in theme/glyphs.ts', () => {
+    const glyphsFile = files.find((f) => f.rel === 'theme/glyphs.ts');
+    expect(glyphsFile).toBeDefined();
+    const exported = [...glyphsFile!.text.matchAll(/export\s*\{\s*default\s+as\s+(Icon\w+)\s*\}/g)].map((m) => m[1]!);
+    const otherText = files
+      .filter((f) => f.rel !== 'theme/glyphs.ts')
+      .map((f) => f.text)
+      .join('\n');
+    const unused = exported.filter((name) => !new RegExp(`\\b${name}\\b`).test(otherText));
+    expect(unused).toEqual([]);
+  });
 });
