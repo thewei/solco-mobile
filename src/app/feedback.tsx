@@ -15,8 +15,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { ChatPageView } from '@/components/chat/chat-page-view';
 import { EmptyState } from '@/components/empty-state';
+import { NativeFeedbackView } from '@/components/feedback/native-feedback-view';
 import { KeyboardInset } from '@/components/keyboard-inset';
 import { Fade } from '@/components/motion';
 import { Screen } from '@/components/screen';
@@ -143,27 +143,22 @@ export default function FeedbackScreen() {
     body = (
       <View key={landingKey} style={{ flex: 1 }}>
         <Fade style={StyleSheet.absoluteFill}>
-          <ChatPageView
-            route="feedback"
-            state={null}
-            conversationId="feedback"
-            backSignal={backSignal}
-            onCall={(method, args) => {
-              if (method === 'feedback.Nav') {
-                const [id, title] = args;
-                setOpenThread(typeof id === 'string' && id ? { id, title: typeof title === 'string' ? title : '' } : null);
-                return Promise.resolve(null);
-              }
-              return pageController.call(method, args).then((value) => {
-                if (method === 'feedback.Snapshot') {
-                  viewShown.current = true;
-                  const read = value as { focus?: unknown; webUrl?: unknown } | null;
-                  if (read?.focus) landingDelivered.current = landingKey;
-                  if (typeof read?.webUrl === 'string') setWebUrl((prev) => (prev === read.webUrl ? prev : (read.webUrl as string)));
-                }
-                return value;
-              });
+          <NativeFeedbackView
+            controller={{
+              call: (method, args) =>
+                pageController.call(method, args).then((value) => {
+                  if (method === 'feedback.Snapshot') {
+                    viewShown.current = true;
+                    const read = value as { focus?: unknown; webUrl?: unknown } | null;
+                    if (read?.focus) landingDelivered.current = landingKey;
+                    if (typeof read?.webUrl === 'string') setWebUrl((prev) => (prev === read.webUrl ? prev : (read.webUrl as string)));
+                  }
+                  return value;
+                }),
             }}
+            backSignal={backSignal}
+            onOpenThread={setOpenThread}
+            onWebUrl={(url) => setWebUrl((prev) => (prev === url ? prev : url))}
             onReady={() => setReadyFor(landingKey)}
           />
         </Fade>

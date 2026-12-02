@@ -14,9 +14,7 @@
     "doctor": "pnpm dlx expo-doctor@latest",
     "test": "vitest run",
     "sync:fixtures": "node scripts/sync-v3-fixtures.mjs",
-    "sync:chat-page": "node scripts/sync-chat-page.mjs",
     "check:fixtures": "node scripts/sync-v3-fixtures.mjs --check",
-    "check:chat-page": "node scripts/sync-chat-page.mjs --check",
     "check:tokens": "node scripts/check-design-tokens.mjs",
     "e2e:v3": "bash scripts/e2e-v3.sh"
   },
@@ -59,7 +57,6 @@
     "react-native-screens": "~4.16.0",
     "react-native-svg": "15.12.1",
     "react-native-webrtc": "124.0.8",
-    "react-native-webview": "^14.0.1",
     "react-native-worklets": "0.5.1",
     "tamagui": "2.7.7",
     "zod": "4.4.3",

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CoordinatorChat } from '@/contracts/host-v3';
-import { coordinatorChatId, coordinatorHistoryFrame, isCoordinatorChatId } from '@/features/chat-web/coordinator-history';
-import { toPageState } from '@/features/chat-web/page-state';
+import { toChatViewModel } from '@/features/chat/chat-view-model';
+import { coordinatorChatId, coordinatorHistoryFrame, isCoordinatorChatId } from '@/features/chat/coordinator-history';
 
 const chat: CoordinatorChat = {
   assistantId: 'a_1',
@@ -27,17 +27,17 @@ describe('an Assistant’s chat window while its Coordinator is stopped', () => 
     expect(frame).toMatchObject({ t: 'chat', paneId: 'assistant-a_1', agentStatus: 'idle' });
     expect(frame.state).not.toHaveProperty('working');
     expect(frame.state.hasOlder).toBe(true);
-    const page = toPageState({ paneId: frame.paneId, seq: 1, frame });
+    const page = toChatViewModel({ paneId: frame.paneId, seq: 1, frame });
     expect(page.disposition).toBe('ready');
     expect(page.readOnly).toBeUndefined();
     expect(page.hasOlder).toBe(true);
-    expect(toPageState({ paneId: frame.paneId, seq: 1, frame: coordinatorHistoryFrame({ ...chat, hasOlder: false }) }).hasOlder).toBeUndefined();
+    expect(toChatViewModel({ paneId: frame.paneId, seq: 1, frame: coordinatorHistoryFrame({ ...chat, hasOlder: false }) }).hasOlder).toBeUndefined();
     expect(page.turns.map((turn) => turn.user)).toEqual([true, false]);
   });
 
   it('shows the sent text under the history until the live stream carries it', () => {
     const frame = coordinatorHistoryFrame(chat);
-    const page = toPageState({ paneId: frame.paneId, seq: 2, frame, echo: 'and ship Friday' });
+    const page = toChatViewModel({ paneId: frame.paneId, seq: 2, frame, echo: 'and ship Friday' });
     expect(page.turns.at(-1)).toMatchObject({ user: true, text: 'and ship Friday' });
     expect(page.echoPending).toBe(true);
   });
