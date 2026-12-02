@@ -177,9 +177,15 @@ export async function getTailcatTransport(
     ): PinnedSocket {
       const id = `tc-s${(socketSeq += 1)}`;
       let closed = false;
+      let subscription: { remove: () => void } | null = null;
+      const cleanup = () => {
+        subscription?.remove();
+        subscription = null;
+      };
       const finish = () => {
         if (closed) return;
         closed = true;
+        cleanup();
         handlers.onClose?.({ code: 1006, reason: '' });
       };
       const listener = (event: TailcatSocketEvent): void => {
@@ -196,6 +202,7 @@ export async function getTailcatTransport(
             return;
           case 'close':
             closed = true;
+            cleanup();
             handlers.onClose?.({ code: event.code, reason: event.reason });
             return;
           case 'error':
@@ -208,7 +215,7 @@ export async function getTailcatTransport(
             finish();
         }
       };
-      const subscription = m.addListener('onSocketEvent', listener);
+      subscription = m.addListener('onSocketEvent', listener);
       m.openSocket(handle, id, pathOf(options.url), (options.protocols ?? []).join(','));
       return {
         sendText: (text: string) => m.socketSendText(id, text),
