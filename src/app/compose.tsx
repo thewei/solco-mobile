@@ -22,7 +22,7 @@ import { Linking, Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Banner } from '@/components/banner';
-import { ChatPageView } from '@/components/chat/chat-page-view';
+import { NativeChatView } from '@/components/chat/native-chat-view';
 import { EmptyState } from '@/components/empty-state';
 import { HostChoices } from '@/components/host-choices';
 import { KeyboardInset } from '@/components/keyboard-inset';
@@ -32,8 +32,8 @@ import { NewChatHero } from '@/components/new-chat-hero';
 import { OptionSheet } from '@/components/option-sheet';
 import { Screen } from '@/components/screen';
 import { LAUNCH_TERMINAL } from '@/contracts/host-v3';
-import { createChatController, type ChatOps } from '@/features/chat-web/controller';
-import type { PageState } from '@/features/chat-web/page-state';
+import { createNativeChatController, type ChatOps } from '@/features/chat/chat-controller';
+import type { ChatViewModel } from '@/features/chat/chat-view-model';
 import { capabilitiesFor, isDeviceInstance } from '@/features/host/device-model';
 import {
   buildLaunchBody,
@@ -156,7 +156,7 @@ export default function ComposeScreen() {
     }
   };
 
-  const [pageState, setPageState] = useState<PageState | null>(null);
+  const [pageState, setPageState] = useState<ChatViewModel | null>(null);
   const opsRef = useRef<ChatOps | null>(null);
   opsRef.current = {
     send: (text) => start(kind, text),
@@ -222,7 +222,7 @@ export default function ComposeScreen() {
   const controller = useMemo(
     () => {
       void draftKey;
-      return createChatController(
+      return createNativeChatController(
         conversationId,
         {
           send: (text, interrupt) => opsRef.current!.send(text, interrupt),
@@ -318,12 +318,12 @@ export default function ComposeScreen() {
           <>
             {pageState && settled ? (
               <Fade style={StyleSheet.absoluteFill}>
-                <ChatPageView
+                <NativeChatView
                   key={draftKey}
                   state={pageState}
+                  controller={controller}
                   conversationId={conversationId}
                   seedDraft={seedDraft}
-                  onCall={controller.call}
                   onReady={() => setPageReady(true)}
                 />
               </Fade>

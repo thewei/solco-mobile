@@ -34,17 +34,17 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text } from 'tamagui';
 
 import { AssistantDock } from '@/components/assistant-dock';
-import { ChatPageView } from '@/components/chat/chat-page-view';
+import { NativeChatView } from '@/components/chat/native-chat-view';
 import { EmptyState } from '@/components/empty-state';
 import { KeyboardInset } from '@/components/keyboard-inset';
 import { Menu, MenuItem, MenuRule } from '@/components/menu';
 import { Fade, Skeleton } from '@/components/motion';
 import { Screen } from '@/components/screen';
+import { createNativeChatController, type ChatOps } from '@/features/chat/chat-controller';
+import type { ChatViewModel } from '@/features/chat/chat-view-model';
+import { COORDINATOR_CHAT_PREFIX, coordinatorHistoryFrame, isCoordinatorChatId } from '@/features/chat/coordinator-history';
 import { chatOpMode } from '@/features/chat/op-mode';
 import { refusalText } from '@/features/chat/refusals';
-import { createChatController, type ChatOps } from '@/features/chat-web/controller';
-import { COORDINATOR_CHAT_PREFIX, coordinatorHistoryFrame, isCoordinatorChatId } from '@/features/chat-web/coordinator-history';
-import type { PageState } from '@/features/chat-web/page-state';
 import {
   buildLaunchBody,
   createLaunchAttempts,
@@ -388,7 +388,7 @@ export default function ChatScreen() {
     [client, instance, assistantId, queryClient],
   );
 
-  const [pageState, setPageState] = useState<PageState | null>(null);
+  const [pageState, setPageState] = useState<ChatViewModel | null>(null);
   const opMode = chatOpMode({ pending: pending !== null, pane, offlineId: assistantId });
   const opsRef = useRef<ChatOps | null>(null);
   opsRef.current = {
@@ -511,7 +511,7 @@ export default function ChatScreen() {
   };
   const controller = useMemo(
     () =>
-      createChatController(
+      createNativeChatController(
         conversationId,
         {
           send: (text, interrupt) => opsRef.current!.send(text, interrupt),
@@ -653,12 +653,12 @@ export default function ChatScreen() {
         <View style={{ flex: 1 }}>
           {pageState && settled ? (
             <Fade style={StyleSheet.absoluteFill}>
-              <ChatPageView
+              <NativeChatView
                 state={pageState}
+                controller={controller}
                 conversationId={conversationId}
                 seedDraft={promptPending ? seedPrompt : seedDraft}
                 openSubagent={openSubagent}
-                onCall={controller.call}
                 onReady={() => setPageReady(true)}
               />
             </Fade>

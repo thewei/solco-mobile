@@ -22,7 +22,7 @@ import { ListSkeleton } from '@/components/skeletons';
 import { Tap } from '@/components/tap';
 import { Field } from '@/components/text-field';
 import type { AssistantDetail, AssistantTask, AssistantTaskAction, TreePane } from '@/contracts/host-v3';
-import { coordinatorChatId } from '@/features/chat-web/coordinator-history';
+import { coordinatorChatId } from '@/features/chat/coordinator-history';
 import { paneRoute } from '@/features/host/pane-model';
 import { formatAgoShort } from '@/lib/format-time';
 import { confirmAction } from '@/lib/confirm-action';
