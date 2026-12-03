@@ -33,11 +33,11 @@ import { colors, radii } from '@/theme/tokens';
 
 const RECHECK_MS = 10_000;
 
-function DeviceRow({ record, name, active, probe, editing, busy, onOpen, onRename, onForget }: { record: HostRecordV3; name: string; active: boolean; probe: ProbeState; editing: boolean; busy: boolean; onOpen: () => void; onRename: () => void; onForget: () => void }) {
+function DeviceRow({ record, name, active, outlined, probe, editing, busy, onOpen, onRename, onForget }: { record: HostRecordV3; name: string; active: boolean; /** Draw the active outline: with one computer there is nothing to tell apart. */ outlined: boolean; probe: ProbeState; editing: boolean; busy: boolean; onOpen: () => void; onRename: () => void; onForget: () => void }) {
   const status = cardStatus(active, probe);
   const online = probe === 'ok';
   return (
-    <XStack alignItems="center" gap="$3" padding="$3" borderRadius={radii.lg} backgroundColor={colors.surfaceRaised} borderWidth={1} borderColor={active && online ? colors.accent : 'transparent'} opacity={online || editing ? 1 : 0.72}>
+    <XStack alignItems="center" gap="$3" padding="$3" borderRadius={radii.lg} backgroundColor={colors.surfaceRaised} borderWidth={1} borderColor={outlined && active && online ? colors.accent : 'transparent'} opacity={online || editing ? 1 : 0.72}>
       <Tap flex={1} flexDirection="row" alignItems="center" gap="$3" role="button" accessibilityLabel={`${name}, ${status.label}`} onPress={onOpen} disabled={editing}>
         <YStack width={52} height={52} borderRadius={radii.md} alignItems="center" justifyContent="center" backgroundColor={online ? colors.accentSoft : colors.surface}>
           <Icon as={IconDeviceDesktop} size="lg" tone={online ? 'accent' : 'subtle'} />
@@ -162,7 +162,7 @@ export default function DesktopDevicesScreen() {
             const id = hostId(record);
             return (
               <Reveal key={id}>
-                <DeviceRow record={record} name={displayName(prefs, id, record.name || 'Paired computer')} active={id === activeId} probe={probes[id] ?? 'checking'} editing={editing} busy={opening === id} onOpen={() => void open(record)} onRename={() => setRenaming({ id, fallback: record.name || '', draft: prefs.aliases[id] ?? '' })} onForget={() => forget(record)} />
+                <DeviceRow record={record} name={displayName(prefs, id, record.name || 'Paired computer')} active={id === activeId} outlined={rows.length > 1} probe={probes[id] ?? 'checking'} editing={editing} busy={opening === id} onOpen={() => void open(record)} onRename={() => setRenaming({ id, fallback: record.name || '', draft: prefs.aliases[id] ?? '' })} onForget={() => forget(record)} />
               </Reveal>
             );
           })}

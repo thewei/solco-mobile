@@ -27,7 +27,7 @@ export function EmptyState({ icon, title, text, action, onAction, top = false, f
           <Icon as={icon} size="hero" tone="muted" />
         )}
       </View>
-      <Text accessibilityRole="header" color={colors.text} fontSize={typeScale.title.fontSize} lineHeight={typeScale.title.lineHeight} fontWeight="500" textAlign="center">{title}</Text>
+      <Text accessibilityRole="header" alignSelf="stretch" color={colors.text} fontSize={typeScale.title.fontSize} lineHeight={typeScale.title.lineHeight} fontWeight="500" textAlign="center">{title}</Text>
       <Text color={colors.textMuted} fontSize={typeScale.label.fontSize} lineHeight={typeScale.label.lineHeight} textAlign="center" maxWidth={280}>{text}</Text>
       {action && onAction ? (
         <View style={{ marginTop: 12 }}>
