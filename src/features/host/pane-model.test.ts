@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { TreePane, TreeWorkspace } from '@/contracts/host-v3';
 
 import { formatAgoShort } from '@/lib/format-time';
-import { agentAge, backgroundBusy, backgroundStatus, backgroundSummary, comparePanes, flattenPanes, paneRoute, paneTitle, reportsAges, summarize, workingAge } from './pane-model';
+import { agentAge, agentPaneOfTerminal, backgroundBusy, backgroundStatus, backgroundSummary, comparePanes, flattenPanes, paneRoute, paneTitle, reportsAges, summarize, workingAge } from './pane-model';
 
 const shell: TreePane = { paneId: 'p1', terminalId: 't1', cwd: '/Users/me/proj' };
 const agent = (status: string): TreePane => ({ paneId: 'p2', terminalId: 't2', agent: { provider: 'claude', status } });
@@ -183,5 +183,20 @@ describe('background', () => {
     expect(backgroundBusy([sub('done'), svc])).toBe(false);
     expect(backgroundStatus(sub('working'))).toBe('working');
     expect(backgroundStatus(sub('stopped'))).toBe('idle');
+  });
+});
+
+describe('agentPaneOfTerminal', () => {
+  const panes = flattenPanes([ws([shell, agent('idle')])]);
+
+  it('finds the agent pane behind its terminal when Chat is served', () => {
+    expect(agentPaneOfTerminal(panes, 't2', true)?.paneId).toBe('p2');
+  });
+
+  it('is null for a plain shell, an unlisted terminal, no id, or a Host without Chat', () => {
+    expect(agentPaneOfTerminal(panes, 't1', true)).toBeNull();
+    expect(agentPaneOfTerminal(panes, 'gone', true)).toBeNull();
+    expect(agentPaneOfTerminal(panes, '', true)).toBeNull();
+    expect(agentPaneOfTerminal(panes, 't2', false)).toBeNull();
   });
 });

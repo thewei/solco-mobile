@@ -16,3 +16,4 @@ Members:
 Rule: feature modules coordinate Host DTOs and UI state without becoming a second runtime authority.
 
 [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+- `chat/pane-chat-ops.ts` + `chat/use-pane-chat.ts` — `paneChatOps` is the whole `ChatOps` of a live pane (send/stop/answer/catalog/files/queue/attach/voice, Host refusals mapped to sentences; pure, tested with a fake client), `opsThrough` forwards a controller to the latest ops in a ref, `usePaneChat` builds the controller of one pane from them and feeds it the pane's chat stream. The Chat screen and the Terminal screen's agent composer share them; `host/pane-model.ts` `agentPaneOfTerminal` says which terminals get it.

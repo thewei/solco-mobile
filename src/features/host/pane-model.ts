@@ -78,6 +78,16 @@ export function paneRoute(pane: TreePane, instance: string, chatServed: boolean)
     : { pathname: '/terminal/[terminalId]', params: { terminalId: pane.terminalId, instance, title } };
 }
 
+/**
+ * The agent pane behind a terminal, when the Host serves Chat for it: the terminal page then offers the same composer the Chat page has.
+ * Null for a plain shell, a pane the tree has not listed yet, or a Host without Chat.
+ */
+export function agentPaneOfTerminal(panes: readonly FlatPane[], terminalId: string, chatServed: boolean): TreePane | null {
+  if (!chatServed || !terminalId) return null;
+  const found = panes.find((item) => item.pane.terminalId === terminalId)?.pane;
+  return found?.agent ? found : null;
+}
+
 export interface FlatPane {
   pane: TreePane;
   workspace: TreeWorkspace;

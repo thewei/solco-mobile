@@ -2,7 +2,7 @@
 // [OUTPUT]: The terminal page (designs/mobile-t3-redesign `terminal`): a `Screen` bar ("Terminal", the Workspace + who holds the grid as
 //           subtitle, a ⋮ menu: Terminals / Font & theme / History / Open changes / Copy output / Reconnect / Give back to the Mac),
 //           the libghostty grid, one key row (Esc Tab Ctrl Alt ^C arrows Home End PgUp PgDn, Fn = F1-F12, symbols), a bookmark
-//           (Snippets) + growing line composer + Send, a Latest pill while scrolled back, a Connecting… face, and Banners for a dropped
+//           (Snippets) + growing line composer + Send (an agent pane gets the Chat composer instead: TerminalAgentComposer), a Latest pill while scrolled back, a Connecting… face, and Banners for a dropped
 //           stream (Reconnect), the Mac taking the terminal back (Take over) and a terminal that is gone (4404).
 //           With capability terminalControl the terminal opens already taken over (mode=control, 2026-11-07 user decision): the PTY
 //           follows the phone's grid and scrolling is the controller's (Android: patched view reports lines; iOS: the rail).
@@ -28,12 +28,13 @@ import { Menu, MenuItem, MenuRule } from '@/components/menu';
 import { Screen } from '@/components/screen';
 import { useToast } from '@/components/toast';
 import type { NativeTerminalHandle } from '@/components/ghostty-terminal';
+import { TerminalAgentComposer } from '@/components/terminal-agent-composer';
 import { TerminalKeyRow } from '@/components/terminal-key-row';
 import { TerminalSnippetsSheet } from '@/components/terminal-snippets-sheet';
 import { TerminalStyleSheet } from '@/components/terminal-style-sheet';
 import { TerminalSwitchSheet } from '@/components/terminal-switch-sheet';
 import { workspaceOfTerminal } from '@/features/host/git-model';
-import { flattenPanes, paneRoute, type FlatPane } from '@/features/host/pane-model';
+import { agentPaneOfTerminal, flattenPanes, paneRoute, type FlatPane } from '@/features/host/pane-model';
 import { useGitStatus, useHostInstance, useTreeV3 } from '@/features/host/queries-v3';
 import { historyFailure, tailLines } from '@/features/host/terminal-history-model';
 import type { TerminalSession } from '@/lib/host-client-v3';
@@ -170,6 +171,8 @@ export default function TerminalScreen() {
   const tree = useTreeV3(instance || null);
   const panes = tree.data ? flattenPanes(tree.data.workspaces) : [];
   const workspace = workspaceOfTerminal(tree.data?.workspaces ?? [], terminalId ?? '');
+  // An agent's TUI gets the Chat page's composer under it (model/effort chips, suggestions, attachments, queue); a plain shell keeps the line field.
+  const agentPane = agentPaneOfTerminal(panes, terminalId ?? '', bootstrap.data?.capabilities.chat === true);
   const workspaceLabel = workspace?.label ?? paramTitle;
   const hostName = connection?.name || bootstrap.data?.hostName || 'the computer';
   const switchTo = (item: FlatPane) => {
@@ -672,7 +675,12 @@ export default function TerminalScreen() {
           {typing ? (
             <>
               <View style={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: inputMode === 'direct' ? 10 : 4, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.chrome }}>{keyRow}</View>
-              {inputMode === 'compose' ? (
+              {inputMode === 'compose' && agentPane ? (
+                <View style={{ paddingTop: 4, backgroundColor: colors.chrome }}>
+                  <TerminalAgentComposer instance={instance} pane={agentPane.paneId} agentStatus={agentPane.agent?.status} onFocusChange={setComposerFocused} />
+                </View>
+              ) : null}
+              {inputMode === 'compose' && !agentPane ? (
                 <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 12, backgroundColor: colors.chrome }}>{composer}</View>
               ) : null}
             </>
