@@ -12,6 +12,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { Icon } from '@/components/icon';
 import { chipRoom, estimateTextWidth, fitChips, type ChipLevel, type ChipWidths } from '@/lib/fit-chips';
 import { OptionSheet } from '@/components/option-sheet';
+import { pressStyle } from '@/components/tap';
 import {
   catalogHasCompact,
   contextLevel,
@@ -418,7 +419,7 @@ export function NativeChatComposer({
               accessibilityRole="button"
               accessibilityLabel="Send"
               onPress={() => void handleSubmit(false)}
-              style={[styles.sendBtn, { backgroundColor: colors.accent }]}>
+              style={pressStyle(styles.sendBtn, { backgroundColor: colors.accent })}>
               <Icon as={IconSend} size="sm" tone="onAccent" />
             </Pressable>
           ) : null}
@@ -432,7 +433,7 @@ export function NativeChatComposer({
                   accessibilityRole="button"
                   accessibilityLabel="Attach file"
                   onPress={() => void handleAttach()}
-                  style={[styles.iconBtn, { backgroundColor: colors.surfaceRaised }]}>
+                  style={pressStyle(styles.iconBtn, { backgroundColor: colors.surfaceRaised })}>
                   <Icon as={IconPlus} size="sm" tone="text" />
                 </Pressable>
               ) : null}
@@ -441,11 +442,11 @@ export function NativeChatComposer({
                   accessibilityRole="button"
                   accessibilityLabel={`Model: ${modelLabel || 'none'}`}
                   onPress={() => setModelSheetOpen(true)}
-                  style={[
+                  style={pressStyle(
                     styles.modelChip,
                     chipLevels.model === 'icon' && styles.chipIconOnly,
                     { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
-                  ]}>
+                  )}>
                   {chipLevels.model === 'icon' ? (
                     <Icon as={IconCpu} size="sm" tone="muted" />
                   ) : (
@@ -463,11 +464,11 @@ export function NativeChatComposer({
                   accessibilityRole="button"
                   accessibilityLabel={`Thinking effort: ${effortLabel}`}
                   onPress={() => setEffortSheetOpen(true)}
-                  style={[
+                  style={pressStyle(
                     styles.modelChip,
                     chipLevels.effort === 'icon' && styles.chipIconOnly,
                     { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
-                  ]}>
+                  )}>
                   <Icon as={IconSparkles} size="sm" tone={effortTone(effortLabel)} />
                   {chipLevels.effort === 'icon' ? null : (
                     <>
@@ -487,7 +488,7 @@ export function NativeChatComposer({
                   accessibilityRole="button"
                   accessibilityLabel="Context window"
                   onPress={() => setContextSheetOpen(true)}
-                  style={[styles.ringBtn, { backgroundColor: contextSheetOpen ? colors.surfaceRaised : 'transparent' }]}>
+                  style={pressStyle(styles.ringBtn, { backgroundColor: contextSheetOpen ? colors.surfaceRaised : 'transparent' })}>
                   <ContextRing fraction={contextFraction} level={ctxLevel} />
                   {ctxLevel && contextPct !== null ? (
                     <Text
@@ -507,7 +508,7 @@ export function NativeChatComposer({
                   accessibilityRole="button"
                   accessibilityLabel="Stop agent"
                   onPress={() => void onStop().catch((e) => setError(e instanceof Error ? e.message : String(e)))}
-                  style={[styles.stopBtn, { backgroundColor: colors.dangerSoft, borderColor: colors.danger }]}>
+                  style={pressStyle(styles.stopBtn, { backgroundColor: colors.dangerSoft, borderColor: colors.danger })}>
                   <Icon as={IconHandStop} size="sm" tone="danger" />
                 </Pressable>
               ) : null}
@@ -517,7 +518,7 @@ export function NativeChatComposer({
                   accessibilityRole="button"
                   accessibilityLabel="Interrupt and send"
                   onPress={() => void handleSubmit(true)}
-                  style={[styles.sendBtn, { backgroundColor: colors.attention }]}>
+                  style={pressStyle(styles.sendBtn, { backgroundColor: colors.attention })}>
                   <Icon as={IconSend} size="sm" tone="onAccent" />
                 </Pressable>
               ) : (
@@ -526,10 +527,10 @@ export function NativeChatComposer({
                   accessibilityLabel={isWorking ? 'Queue message' : 'Send message'}
                   disabled={!canSend}
                   onPress={() => void handleSubmit(false)}
-                  style={[
+                  style={pressStyle(
                     styles.sendBtn,
                     { backgroundColor: canSend ? colors.accent : colors.accentDim },
-                  ]}>
+                  )}>
                   {sending ? (
                     <ActivityIndicator size="small" color={colors.onAccent} />
                   ) : (
