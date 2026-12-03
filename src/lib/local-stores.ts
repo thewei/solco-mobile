@@ -8,6 +8,7 @@ import { DEFAULT_APPEARANCE, parseAppearance, serializeAppearance, type Appearan
 import { DEFAULT_CHAT_PREFS, parseChatPrefs, serializeChatPrefs, type ChatPrefs } from '@/lib/chat-prefs';
 import { NO_LAUNCH_PICK, parseLaunchPick, serializeLaunchPick, type LaunchPick } from '@/lib/launch-pick';
 import { readLocalText, removeLocalText, writeLocalText } from '@/lib/local-store';
+import { parseCapsCache, serializeCapsCache, type CapsCache } from '@/lib/capabilities-cache';
 import { parseResultsSeen, serializeResultsSeen, type ResultsSeen } from '@/lib/results-seen';
 import { parsePrefs, serializePrefs, type TerminalPrefs } from '@/lib/terminal-prefs';
 
@@ -62,6 +63,16 @@ const launchPickStore = createLocalStore<LaunchPick>({
 });
 export const loadLaunchPick = launchPickStore.load;
 export const saveLaunchPick = launchPickStore.save;
+
+const capsCacheStore = createLocalStore<CapsCache>({
+  file: 'capabilities-cache.json',
+  key: 'solco.capsCache',
+  fallback: () => ({}),
+  parse: parseCapsCache,
+  serialize: serializeCapsCache,
+});
+export const loadCapsCache = capsCacheStore.load;
+export const saveCapsCache = capsCacheStore.save;
 
 const resultsSeenStore = createLocalStore<ResultsSeen>({
   file: 'results-seen.json',

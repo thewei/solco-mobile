@@ -9,6 +9,7 @@ import { Platform, ScrollView } from 'react-native';
 
 import { ListRow, Section } from '@/components/list-group';
 import { Screen } from '@/components/screen';
+import { useKnownCapabilities } from '@/features/host/known-capabilities';
 import { useHostAutomations, useHostFeedback, useHostInstance, useHostVault, usePersonalAgentOverview, useTreeV3 } from '@/features/host/queries-v3';
 import { APPEARANCE_LABEL } from '@/lib/appearance';
 import { useHostV3 } from '@/lib/host-v3-provider';
@@ -18,9 +19,10 @@ import { IconBell, IconClock, IconDeviceDesktop, IconDeviceLaptop, IconFolders, 
 export default function SettingsScreen() {
   const router = useRouter();
   const appearance = useAppearanceStore((state) => state.appearance);
-  const { hosts } = useHostV3();
+  const { hosts, activeId } = useHostV3();
   const { bootstrap, instance } = useHostInstance();
-  const caps = bootstrap.data?.capabilities;
+  // The rows a Mac serves are drawn from its last answer until the live one arrives (no pop-in at launch).
+  const caps = useKnownCapabilities(bootstrap.data?.capabilities, activeId ? `${activeId}|${instance ?? ''}` : '');
   const overview = usePersonalAgentOverview(caps?.personalAgent === true);
   const automations = useHostAutomations(caps?.automations === true);
   const feedback = useHostFeedback(caps?.feedback === true);
