@@ -39,6 +39,7 @@ export const iconRegistry = {
   'act.check': { tabler: 'check', filled: false },
   'act.minus': { tabler: 'minus', filled: false },
   'act.play': { tabler: 'player-play', filled: true },
+  'act.pause': { tabler: 'player-pause', filled: true },
   'act.stop': { tabler: 'player-stop', filled: true },
   'act.dictate': { tabler: 'microphone', filled: false },
   'act.sort': { tabler: 'arrows-sort', filled: false },
