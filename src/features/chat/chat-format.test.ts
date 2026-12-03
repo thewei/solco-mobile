@@ -11,6 +11,7 @@ import {
   effortShortLabel,
   effortTone,
   toolGroupSummary,
+  toolTarget,
 } from './chat-format';
 
 describe('matchComposerTrigger', () => {
@@ -84,5 +85,27 @@ describe('narrow chip labels', () => {
   it('colours effort by level with four distinct tones', () => {
     const tones = ['Low', 'Medium', 'High', 'XHigh'].map(effortTone);
     expect(new Set(tones).size).toBe(4);
+  });
+});
+
+describe('toolTarget / single-call summary', () => {
+  it('shows the command a shell call ran', () => {
+    expect(toolGroupSummary([{ name: 'run_command', input: 'git status -s\nsecond line' }])).toBe('Ran git status -s');
+    expect(toolGroupSummary([{ name: 'bash', input: JSON.stringify({ command: 'ls -la', description: 'list' }) }])).toBe('Ran ls -la');
+  });
+  it('shows a file by its name for reads and edits', () => {
+    expect(toolGroupSummary([{ name: 'read_file', input: JSON.stringify({ file_path: '/Users/me/proj/docs/a.md' }) }])).toBe('Read a.md');
+    expect(toolGroupSummary([{ name: 'edit_file', input: 'src/app/x.ts' }])).toBe('Edited x.ts');
+  });
+  it('falls back to the tool name when there is no input', () => {
+    expect(toolGroupSummary([{ name: 'run_command' }])).toBe('1 tool call · run_command');
+  });
+  it('truncates a long command', () => {
+    const t = toolTarget({ name: 'bash', input: 'x'.repeat(120) });
+    expect(t.length).toBe(56);
+    expect(t.endsWith('…')).toBe(true);
+  });
+  it('keeps the grouped wording for several calls', () => {
+    expect(toolGroupSummary([{ name: 'read_file', input: 'a' }, { name: 'read_file', input: 'b' }])).toBe('2 tool calls · Read ×2');
   });
 });

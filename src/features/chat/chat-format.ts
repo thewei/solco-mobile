@@ -242,9 +242,34 @@ const TOOL_VERB: Record<ReturnType<typeof toolCategory>, string> = {
   step: 'Used',
 };
 
+const TARGET_KEYS = ['command', 'cmd', 'file_path', 'filepath', 'target_file', 'path', 'pattern', 'query', 'url', 'description'] as const;
+
+/** What one tool call acted on, short enough for a folded row: the command's first line, a file's name, the pattern searched. */
+export function toolTarget(tool: Pick<TurnToolStep, 'name' | 'input'>): string {
+  const raw = tool.input?.trim();
+  if (!raw) return '';
+  let value = raw;
+  if (raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const key = TARGET_KEYS.find((k) => typeof parsed[k] === 'string' && (parsed[k] as string).trim());
+      if (key) value = parsed[key] as string;
+    } catch {
+      // not JSON after all: the text is the target
+    }
+  }
+  value = (value.trim().split('\n')[0] ?? '').trim();
+  const category = toolCategory(tool.name);
+  if ((category === 'read' || category === 'edit') && value.includes('/')) value = value.replace(/\/+$/, '').split('/').pop() || value;
+  return value.length > 56 ? `${value.slice(0, 55)}…` : value;
+}
+
 export function toolGroupSummary(tools: readonly TurnToolStep[]): string {
   if (tools.length === 0) return '';
-  if (tools.length === 1) return `1 tool call · ${tools[0]!.name}`;
+  if (tools.length === 1) {
+    const target = toolTarget(tools[0]!);
+    return target ? `${TOOL_VERB[toolCategory(tools[0]!.name)]} ${target}` : `1 tool call · ${tools[0]!.name}`;
+  }
   const order: { verb: string; count: number }[] = [];
   const index = new Map<string, number>();
   for (const t of tools) {
