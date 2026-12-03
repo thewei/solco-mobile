@@ -22,7 +22,7 @@ import type { ChatTurn, SubagentView } from '@/contracts/host-v3';
 import type { NativeChatController } from '@/features/chat/chat-controller';
 import type { ChatViewModel } from '@/features/chat/chat-view-model';
 import { IconArrowDown, IconSparkles } from '@/theme/glyphs';
-import { colors, radii, spacing, type as typeScale } from '@/theme/tokens';
+import { colors, spacing, type as typeScale } from '@/theme/tokens';
 
 import { NativeChatComposer } from './native-composer';
 import { NativeChatDock } from './native-dock';
@@ -125,19 +125,17 @@ export function NativeChatView({
         <NativeTurnRow
           turn={item}
           echoPending={isLast && Boolean(state.echoPending)}
-          canReview={state.canReview}
           subagents={state.subagents}
           onEditUser={
             state.readOnly
               ? undefined
               : (text) => setExternalDraft((prev) => ({ seq: (prev?.seq ?? 0) + 1, text }))
           }
-          onReviewChanges={state.canReview ? (path) => controller.reviewChanges(path) : undefined}
           onOpenSubagent={state.features.subagentDrawer ? (id) => void handleOpenSubagent(id) : undefined}
         />
       );
     },
-    [state.turns.length, state.echoPending, state.canReview, state.subagents, state.readOnly, state.features.subagentDrawer, controller, handleOpenSubagent],
+    [state.turns.length, state.echoPending, state.subagents, state.readOnly, state.features.subagentDrawer, handleOpenSubagent],
   );
 
   const isEmpty = state.turns.length === 0;
@@ -191,13 +189,15 @@ export function NativeChatView({
             onPress={scrollToBottom}
             style={[
               styles.jumpBtn,
-              { backgroundColor: colors.surface, borderColor: colors.borderStrong, borderRadius: radii.pill },
+              { backgroundColor: colors.surface, borderColor: colors.borderStrong },
             ]}>
             <Icon as={IconArrowDown} size="sm" tone="text" />
             {unreadCount > 0 ? (
-              <Text style={{ color: colors.text, fontSize: typeScale.micro.fontSize, fontWeight: '600' }}>
-                {unreadCount}
-              </Text>
+              <View style={[styles.jumpBadge, { backgroundColor: colors.accent }]}>
+                <Text style={{ color: colors.onAccent, fontSize: typeScale.micro.fontSize, lineHeight: typeScale.micro.fontSize + 2, fontWeight: '700' }}>
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </Text>
+              </View>
             ) : null}
           </Pressable>
         ) : null}
@@ -234,7 +234,6 @@ export function NativeChatView({
               await controller.interruptAndSend(txt);
             }}
             onOpenTerminal={() => controller.openTerminal()}
-            onReviewChanges={(path) => controller.reviewChanges(path)}
           />
           <NativeChatComposer
             conversationId={conversationId}
@@ -297,12 +296,23 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 16,
     bottom: 14,
-    flexDirection: 'row',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
-    gap: 4,
+    justifyContent: 'center',
     borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+  },
+  jumpBadge: {
+    position: 'absolute',
+    top: -6,
+    right: -4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sheetCenter: { paddingVertical: 28, alignItems: 'center' },
 });

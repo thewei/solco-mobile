@@ -25,14 +25,16 @@ export interface BarAction {
   /** A toggle that is on (the Chats filter): the button keeps the pressed fill. */
   pressed?: boolean;
   tone?: IconTone;
+  /** A count worn on the button's corner (the Chat screen's "More" says how many files changed); 0 or absent draws nothing. */
+  badge?: number;
 }
 
 /** The 48 dp round icon button of the app bar; its pressed fill is the navigation indicator color. */
-export function BarButton({ icon, label, onPress, pressed = false, tone = 'text' }: BarAction) {
+export function BarButton({ icon, label, onPress, pressed = false, tone = 'text', badge = 0 }: BarAction) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={badge > 0 ? `${label}, ${badge}` : label}
       accessibilityState={pressed ? { selected: true } : undefined}
       onPress={onPress}
       style={({ pressed: down }) => ({
@@ -44,6 +46,26 @@ export function BarButton({ icon, label, onPress, pressed = false, tone = 'text'
         backgroundColor: down || pressed ? colors.navIndicator : 'transparent',
       })}>
       <Icon as={icon} size="lg" tone={tone} />
+      {badge > 0 ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: 6,
+            right: 4,
+            minWidth: 16,
+            height: 16,
+            borderRadius: 8,
+            paddingHorizontal: 4,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: colors.accent,
+          }}>
+          <Text color={colors.onAccent} fontSize={typeScale.micro.fontSize} lineHeight={typeScale.micro.fontSize + 2} fontWeight="700">
+            {badge > 99 ? '99+' : badge}
+          </Text>
+        </View>
+      ) : null}
     </Pressable>
   );
 }

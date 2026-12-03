@@ -696,7 +696,7 @@ export default function ChatScreen() {
       subtitle={subtitle || undefined}
       actions={[
         ...(filesWorkspace ? [{ icon: IconFolder, label: 'Files', onPress: openFiles }] : []),
-        { icon: IconDotsVertical, label: 'More', onPress: () => setMenuOpen(true) },
+        { icon: IconDotsVertical, label: 'More', onPress: () => setMenuOpen(true), badge: reviewWorkspace ? changedCount : undefined },
       ]}>
       <SafeAreaView edges={bodyEdges} style={{ flex: 1, backgroundColor: colors.canvas }}>
         <Fade style={{ flex: 1 }}>

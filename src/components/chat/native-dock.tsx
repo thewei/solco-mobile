@@ -18,7 +18,6 @@ import {
   IconChevronRight,
   IconCircle,
   IconCircleCheck,
-  IconFileDiff,
   IconPencil,
   IconTerminal2,
   IconX,
@@ -37,7 +36,6 @@ export interface NativeChatDockProps {
   onReorderQueued: (id: string, to: number) => Promise<void>;
   onCutInQueued: (id: string, text: string) => Promise<void>;
   onOpenTerminal: () => void;
-  onReviewChanges: (path?: string) => void;
 }
 
 function InteractionCard({
@@ -209,7 +207,6 @@ export function NativeChatDock({
   onReorderQueued,
   onCutInQueued,
   onOpenTerminal,
-  onReviewChanges,
 }: NativeChatDockProps) {
   const [tasksOpen, setTasksOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
@@ -241,7 +238,7 @@ export function NativeChatDock({
   const showTasks = hasTasks && !(activeInteraction && !tasksOpen) && !(composerFocused && !tasksOpen);
   const showQueue = hasQueue && !(composerFocused && !queueOpen);
 
-  if (!state.outcome && !showTasks && !activeInteraction && !showBlocked && !showQueue && !state.changedFiles && !isWorking) {
+  if (!state.outcome && !showTasks && !activeInteraction && !showBlocked && !showQueue && !isWorking) {
     return null;
   }
 
@@ -457,18 +454,6 @@ export function NativeChatDock({
         </View>
       ) : null}
 
-      {state.canReview && state.changedFiles && state.changedFiles > 0 ? (
-        <Pressable
-          onPress={() => onReviewChanges('')}
-          style={[styles.pillRow, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.pill }]}>
-          <Icon as={IconFileDiff} size="sm" tone="muted" />
-          <Text style={{ color: colors.textMuted, fontSize: typeScale.micro.fontSize, flex: 1 }}>
-            {state.changedFiles} {state.changedFiles === 1 ? 'file' : 'files'} changed
-          </Text>
-          <Text style={{ color: colors.accentText, fontSize: typeScale.micro.fontSize, fontWeight: '600' }}>Review</Text>
-        </Pressable>
-      ) : null}
-
       {isWorking ? (
         <View style={styles.workingRow}>
           <Text style={{ color: colors.textMuted, fontSize: typeScale.micro.fontSize }}>
@@ -497,13 +482,5 @@ const styles = StyleSheet.create({
   rowActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
   outcomeRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 8 },
   queueRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 8 },
-  pillRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    gap: 8,
-  },
   workingRow: { paddingHorizontal: 4, paddingVertical: 2 },
 });

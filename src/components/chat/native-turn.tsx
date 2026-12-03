@@ -1,4 +1,4 @@
-// [INPUT]: one ChatTurn, turn index, optional echoPending/canReview/subagents flags, and callbacks.
+// [INPUT]: one ChatTurn, turn index, optional echoPending/subagents flags, and callbacks.
 // [OUTPUT]: NativeTurnRow — renders user bubble (auto-folded past 10 lines) or assistant turn in chronological
 //           timeline segments (strictly separated Thinking folds and aggregated Tool call groups per 2026-12-01
 //           decision, interleaved Markdown prose, Sub-agent cards, Changes card, selectable text everywhere).
@@ -17,7 +17,6 @@ import {
   IconChevronDown,
   IconChevronRight,
   IconCopy,
-  IconFileDiff,
   IconPencil,
   IconSparkles,
   IconTerminal2,
@@ -34,10 +33,8 @@ type SubagentCard = SubagentView['subagent'];
 export interface NativeTurnRowProps {
   turn: ChatTurn;
   echoPending?: boolean;
-  canReview?: boolean;
   subagents?: readonly SubagentCard[];
   onEditUser?: (text: string) => void;
-  onReviewChanges?: (path: string) => void;
   onOpenSubagent?: (id: string) => void;
 }
 
@@ -57,10 +54,8 @@ function formatTurnTime(tsMs?: number): string {
 export function NativeTurnRow({
   turn,
   echoPending = false,
-  canReview = false,
   subagents,
   onEditUser,
-  onReviewChanges,
   onOpenSubagent,
 }: NativeTurnRowProps) {
   const [userExpanded, setUserExpanded] = useState(false);
@@ -323,46 +318,6 @@ export function NativeTurnRow({
         <Text style={{ color: colors.danger, fontSize: typeScale.small.fontSize }}>Stopped</Text>
       ) : null}
 
-      {/* Changes card */}
-      {turn.changes && turn.changes.length > 0 ? (
-        <View
-          style={[
-            styles.changesCard,
-            { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md },
-          ]}>
-          <View style={styles.changesHead}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-              <Icon as={IconFileDiff} size="sm" tone="muted" />
-              <Text numberOfLines={1} style={{ color: colors.text, fontSize: typeScale.small.fontSize, fontWeight: '600' }}>
-                Changes ({turn.changes.length})
-              </Text>
-            </View>
-            {canReview && onReviewChanges ? (
-              <Pressable onPress={() => onReviewChanges('')}>
-                <Text style={{ color: colors.accentText, fontSize: typeScale.small.fontSize, fontWeight: '600' }}>Review</Text>
-              </Pressable>
-            ) : null}
-          </View>
-          {turn.changes.map((ch, idx) => (
-            <Pressable
-              key={idx}
-              disabled={!canReview || !onReviewChanges}
-              onPress={() => onReviewChanges?.(ch.path)}
-              style={styles.changeRow}>
-              <Text numberOfLines={1} style={{ color: colors.textMuted, fontSize: typeScale.small.fontSize, flex: 1 }}>
-                {ch.path}
-              </Text>
-              {ch.counted ? (
-                <Text style={{ fontSize: typeScale.micro.fontSize, fontFamily: 'monospace' }}>
-                  <Text style={{ color: colors.success }}>+{ch.additions ?? 0} </Text>
-                  <Text style={{ color: colors.danger }}>-{ch.deletions ?? 0}</Text>
-                </Text>
-              ) : null}
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
-
       {/* Tap-to-reveal footer */}
       {footerOpen && prose ? (
         <View style={styles.assistantFooter}>
@@ -407,7 +362,4 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     gap: 8,
   },
-  changesCard: { borderWidth: 1, padding: 12, gap: 6 },
-  changesHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  changeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingVertical: 2 },
 });
