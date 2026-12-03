@@ -39,7 +39,7 @@ import { historyFailure } from '@/features/host/terminal-history-model';
 import type { TerminalSession } from '@/lib/host-client-v3';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { adoptPaneGrid } from '@/lib/pane-grid';
-import { composeTyped, encodeTerminalPaste, ignoresMods, keyInput, nextScrollOffset, normalizePasteText } from '@/lib/terminal-keys';
+import { composeTyped, consumeMod, cycleMod, encodeTerminalPaste, ignoresMods, keyInput, nextScrollOffset, normalizePasteText, type ModState } from '@/lib/terminal-keys';
 import { clampFontSize, DEFAULT_PREFS, snapshotTheme, TERMINAL_THEMES, type TerminalThemeName } from '@/lib/terminal-prefs';
 import { loadPrefs, readBlob, savePrefs, writeBlob } from '@/lib/local-stores';
 import { addSnippet, getRecent, parseSnippets, removeSnippet, rememberLine, serializeSnippets, type Snippet } from '@/lib/terminal-snippets';
@@ -106,8 +106,10 @@ export default function TerminalScreen() {
   const [composerFocused, setComposerFocused] = useState(false);
   // Takeover mouse mode (key row ‘Mouse’): one finger drives the program's mouse instead of scrolling.
   const [mouseMode, setMouseMode] = useState(false);
-  const [ctrlArmed, setCtrlArmed] = useState(false);
-  const [altArmed, setAltArmed] = useState(false);
+  const [ctrlState, setCtrlState] = useState<ModState>('off');
+  const [altState, setAltState] = useState<ModState>('off');
+  const ctrlArmed = ctrlState !== 'off';
+  const altArmed = altState !== 'off';
   const [atLive, setAtLive] = useState(true);
   const scrollBackLinesRef = useRef(0);
   // Font size and color theme are remembered across opens; the first render waits for the stored values. `prefs.fontSize`
@@ -329,9 +331,7 @@ export default function TerminalScreen() {
     const offset = scrollBackLinesRef.current;
     scrollBackLinesRef.current = 0;
     setAtLive(true);
-    if (offset > 0) {
-      sessionRef.current?.scroll(-offset);
-    }
+    sessionRef.current?.scrollToBottom(offset);
     terminalRef.current?.toLive();
   }, []);
   const pasteClipboard = useCallback(async () => {
@@ -357,20 +357,20 @@ export default function TerminalScreen() {
     const input = keyInput(key, { ctrl: ctrlArmed, alt: altArmed });
     // Esc/Tab/^C, the paging literals and F-keys ignore the sticky modifiers, so they stay armed for the next real key.
     if (!ignoresMods(key)) {
-      setCtrlArmed(false);
-      setAltArmed(false);
+      setCtrlState((s) => consumeMod(s));
+      setAltState((s) => consumeMod(s));
     }
     sessionRef.current?.sendInput(input);
   };
-  const toggleMod = (mod: 'ctrl' | 'alt') => (mod === 'ctrl' ? setCtrlArmed((on) => !on) : setAltArmed((on) => !on));
+  const toggleMod = (mod: 'ctrl' | 'alt') => (mod === 'ctrl' ? setCtrlState((s) => cycleMod(s)) : setAltState((s) => cycleMod(s)));
   // A multiline field submits from both the Enter key event and the IME action on some keyboards: one tap sends once.
   const lastSendAt = useRef(0);
   const sendLine = () => {
     const now = Date.now();
     if (now - lastSendAt.current < SEND_DEBOUNCE_MS) return;
     lastSendAt.current = now;
-    setCtrlArmed(false);
-    setAltArmed(false);
+    setCtrlState('off');
+    setAltState('off');
     if (!draft) {
       sessionRef.current?.sendInput({ keys: ['enter'] });
       return;
@@ -394,8 +394,8 @@ export default function TerminalScreen() {
 
   const keyRow = (
     <TerminalKeyRow
-      ctrlArmed={ctrlArmed}
-      altArmed={altArmed}
+      ctrlState={ctrlState}
+      altState={altState}
       onToggleMod={toggleMod}
       onKey={sendKey}
       onPaste={() => void pasteClipboard()}
@@ -512,8 +512,8 @@ export default function TerminalScreen() {
                 onInput={(data) => {
                   const chord = composeTyped(data, { ctrl: ctrlArmed, alt: altArmed });
                   if (chord) {
-                    setCtrlArmed(false);
-                    setAltArmed(false);
+                    setCtrlState((s) => consumeMod(s));
+                    setAltState((s) => consumeMod(s));
                   }
                   sessionRef.current?.sendInput(chord ?? { text: data });
                 }}

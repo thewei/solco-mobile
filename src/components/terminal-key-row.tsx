@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView } from 'react-native';
 import { Text } from 'tamagui';
 
-import { FN_ROW, isRepeatKey, KEY_ROW, type KeyDef } from '@/lib/terminal-keys';
+import { FN_ROW, isRepeatKey, KEY_ROW, type KeyDef, type ModState } from '@/lib/terminal-keys';
 import { colors, metrics, type as typeScale } from '@/theme/tokens';
 
 // A held repeat key types its first character this long after the finger lands; a quick tap types it on lift instead.
@@ -17,15 +17,15 @@ const REPEAT_DELAY_MS = 380;
 const REPEAT_EVERY_MS = 70;
 
 export function TerminalKeyRow({
-  ctrlArmed,
-  altArmed,
+  ctrlState,
+  altState,
   onToggleMod,
   onKey,
   onPaste,
   mouse,
 }: {
-  ctrlArmed: boolean;
-  altArmed: boolean;
+  ctrlState: ModState;
+  altState: ModState;
   onToggleMod: (mod: 'ctrl' | 'alt') => void;
   onKey: (id: string) => void;
   /** Optional one-tap clipboard paste directly into the terminal. */
@@ -72,12 +72,14 @@ export function TerminalKeyRow({
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={{ gap: 6, alignItems: 'center' }}>
       {(fn ? FN_ROW : KEY_ROW).map((key) => {
-        const armed = (key.id === 'ctrl' && ctrlArmed) || (key.id === 'alt' && altArmed);
+        const modState: ModState = key.id === 'ctrl' ? ctrlState : key.id === 'alt' ? altState : 'off';
+        const armed = modState !== 'off';
+        const locked = modState === 'locked';
         return (
           <Pressable
             key={key.id}
             accessibilityRole="button"
-            accessibilityLabel={`Key ${key.id}`}
+            accessibilityLabel={locked ? `Key ${key.id} locked` : `Key ${key.id}`}
             accessibilityState={key.kind === 'mod' ? { selected: armed } : undefined}
             onPressIn={() => down(key)}
             onPress={() => lift(key)}
@@ -89,10 +91,10 @@ export function TerminalKeyRow({
               alignItems: 'center',
               justifyContent: 'center',
               borderRadius: 12,
-              backgroundColor: armed ? colors.accentSoft : pressed ? colors.navIndicator : colors.surfaceRaised,
+              backgroundColor: locked ? colors.accent : armed ? colors.accentSoft : pressed ? colors.navIndicator : colors.surfaceRaised,
             })}>
-            <Text color={armed ? colors.accentText : key.kind === 'toggle' ? colors.textMuted : colors.text} fontSize={typeScale.small.fontSize} lineHeight={18} fontWeight="500">
-              {key.label}
+            <Text color={locked ? colors.onAccent : armed ? colors.accentText : key.kind === 'toggle' ? colors.textMuted : colors.text} fontSize={typeScale.small.fontSize} lineHeight={18} fontWeight="500">
+              {locked ? `${key.label}•` : key.label}
             </Text>
           </Pressable>
         );

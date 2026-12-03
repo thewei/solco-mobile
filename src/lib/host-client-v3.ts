@@ -177,6 +177,7 @@ import {
   encodeInput,
   encodeResize,
   encodeScroll,
+  encodeScrollBottom,
   encodeMouse,
   encodeTap,
   terminalStreamPath,
@@ -421,6 +422,8 @@ export interface TerminalSession {
   resize(grid: TerminalGrid): boolean;
   /** Takeover only (`openTerminal(..., { control: true })`): > 0 shows older output, < 0 newer. */
   scroll(lines: number): boolean;
+  /** Takeover only: jump immediately to the live bottom (snapToLive). */
+  scrollToBottom(fallbackLines?: number): boolean;
   /** Takeover only: a left click at a 0-based cell (a TUI that reports the mouse gets it; a plain prompt ignores it). */
   tap(col: number, row: number): boolean;
   /** Takeover mouse mode: one phase of a left-button drag at a 0-based cell. */
@@ -1113,6 +1116,10 @@ export function createHostClientV3(transport: PinnedTransport | null, connection
           const message = encodeScroll(lines);
           if (message === null) return false;
           socket.sendText(message);
+          return true;
+        },
+        scrollToBottom(fallbackLines = 0) {
+          socket.sendText(encodeScrollBottom(fallbackLines));
           return true;
         },
         mouse(action, col, row) {

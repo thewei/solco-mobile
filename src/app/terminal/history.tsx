@@ -7,7 +7,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
-import { FlatList, Platform, TextInput, View } from 'react-native';
+import { FlatList, Platform, Pressable, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Spinner, Text, XStack, YStack } from 'tamagui';
 
@@ -31,7 +31,7 @@ export default function TerminalHistoryScreen() {
   const history = useTerminalHistory(instance || null, terminalId);
   const listRef = useRef<FlatList<HistoryRow>>(null);
   const [query, setQuery] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [copiedLabel, setCopiedLabel] = useState('');
   const [away, setAway] = useState(false);
 
   const rows = useMemo(() => historyRows(history.data?.text ?? ''), [history.data?.text]);
@@ -40,10 +40,44 @@ export default function TerminalHistoryScreen() {
   const data = useMemo(() => [...shown].reverse(), [shown]);
   const searching = query.trim() !== '';
 
+  const flashCopied = (label: string) => {
+    setCopiedLabel(label);
+    setTimeout(() => setCopiedLabel((cur) => (cur === label ? '' : cur)), 1_800);
+  };
   const copy = async () => {
     await Clipboard.setStringAsync(rowsText(shown));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1_800);
+    flashCopied('copied');
+  };
+  const copyLine = async (row: HistoryRow) => {
+    if (!row.text) return;
+    await Clipboard.setStringAsync(row.text);
+    flashCopied(`line ${row.n} copied`);
+  };
+  const needle = query.trim().toLowerCase();
+  const renderLineText = (line: string) => {
+    if (!needle || !line) return line || ' ';
+    const lower = line.toLowerCase();
+    const parts: Array<{ text: string; hit: boolean }> = [];
+    let pos = 0;
+    while (pos < line.length) {
+      const idx = lower.indexOf(needle, pos);
+      if (idx < 0) {
+        parts.push({ text: line.slice(pos), hit: false });
+        break;
+      }
+      if (idx > pos) parts.push({ text: line.slice(pos, idx), hit: false });
+      parts.push({ text: line.slice(idx, idx + needle.length), hit: true });
+      pos = idx + needle.length;
+    }
+    return parts.map((part, i) =>
+      part.hit ? (
+        <Text key={i} backgroundColor={colors.accentSoft} color={colors.accentText} fontSize={FONT} fontFamily={MONO}>
+          {part.text}
+        </Text>
+      ) : (
+        part.text
+      ),
+    );
   };
 
   return (
@@ -53,7 +87,7 @@ export default function TerminalHistoryScreen() {
       subtitle={first(params.title) || undefined}
       actions={[
         { icon: IconRefresh, label: 'Refresh history', onPress: () => void history.refetch() },
-        { icon: IconCopy, label: searching ? 'Copy matching lines' : 'Copy all history', onPress: () => void copy(), tone: copied ? 'accent' : 'text' },
+        { icon: IconCopy, label: searching ? 'Copy matching lines' : 'Copy all history', onPress: () => void copy(), tone: copiedLabel ? 'accent' : 'text' },
       ]}>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.terminal }} edges={['bottom']}>
         <YStack padding="$2" gap="$1.5" backgroundColor={colors.surface} borderBottomColor={colors.border} borderBottomWidth={1}>
@@ -73,7 +107,7 @@ export default function TerminalHistoryScreen() {
             <Text color={colors.textSubtle} fontSize={11.5}>
               {searching ? `${shown.length} of ${rows.length} lines` : `${rows.length} lines`}
               {history.data.truncated ? ' · the oldest output was left out' : ''}
-              {copied ? ' · copied' : ''}
+              {copiedLabel ? ` · ${copiedLabel}` : ' · long-press a line to copy'}
             </Text>
           ) : null}
         </YStack>
@@ -104,10 +138,12 @@ export default function TerminalHistoryScreen() {
               scrollEventThrottle={64}
               contentContainerStyle={{ paddingVertical: 8 }}
               renderItem={({ item }) => (
-                <XStack paddingRight={10}>
-                  <Text width={GUTTER} textAlign="right" paddingRight={8} color={colors.textSubtle} fontSize={FONT - 1} fontFamily={MONO}>{item.n}</Text>
-                  <Text flex={1} selectable color={colors.text} fontSize={FONT} fontFamily={MONO}>{item.text || ' '}</Text>
-                </XStack>
+                <Pressable onLongPress={() => void copyLine(item)} delayLongPress={320}>
+                  <XStack paddingRight={10}>
+                    <Text width={GUTTER} textAlign="right" paddingRight={8} color={colors.textSubtle} fontSize={FONT - 1} fontFamily={MONO}>{item.n}</Text>
+                    <Text flex={1} selectable color={colors.text} fontSize={FONT} fontFamily={MONO}>{renderLineText(item.text)}</Text>
+                  </XStack>
+                </Pressable>
               )}
             />
             {away ? (

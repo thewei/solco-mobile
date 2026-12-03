@@ -11,6 +11,24 @@ export interface Mods {
   alt: boolean;
 }
 
+/**
+ * Sticky modifier state for mobile Ctrl/Alt keys:
+ * - 'off': inactive
+ * - 'armed': active for the next key press, then resets to 'off'
+ * - 'locked': stays active across multiple key presses until tapped again
+ */
+export type ModState = 'off' | 'armed' | 'locked';
+
+export function cycleMod(state: ModState): ModState {
+  if (state === 'off') return 'armed';
+  if (state === 'armed') return 'locked';
+  return 'off';
+}
+
+export function consumeMod(state: ModState): ModState {
+  return state === 'locked' ? 'locked' : 'off';
+}
+
 /** `toggle` swaps the row between the main keys and the F-keys; it sends nothing itself. */
 export type KeyKind = 'named' | 'literal' | 'symbol' | 'mod' | 'toggle';
 

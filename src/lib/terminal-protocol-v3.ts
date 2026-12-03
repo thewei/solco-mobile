@@ -94,6 +94,19 @@ export function encodeScroll(lines: number): string | null {
   return JSON.stringify({ t: 'scroll', lines });
 }
 
+/**
+ * Takeover jump-to-bottom: sends `bottom: true` for authoritative snapToLive
+ * on updated Hosts while including an optional negative `lines` fallback for
+ * older Hosts.
+ */
+export function encodeScrollBottom(fallbackLines = 0): string {
+  const msg: { t: 'scroll'; bottom: true; lines?: number } = { t: 'scroll', bottom: true };
+  if (Number.isInteger(fallbackLines) && fallbackLines > 0) {
+    msg.lines = -fallbackLines;
+  }
+  return JSON.stringify(msg);
+}
+
 /** Takeover tap: a left click at a 0-based cell; null for anything else, which the Host would drop. */
 export function encodeTap(col: number, row: number): string | null {
   if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || row < 0) return null;

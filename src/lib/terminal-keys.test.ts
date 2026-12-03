@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { composeTyped, encodeTerminalPaste, FN_ROW, ignoresMods, isRepeatKey, KEY_ROW, keyInput, nextScrollOffset, normalizePasteText } from './terminal-keys';
+import { composeTyped, consumeMod, cycleMod, encodeTerminalPaste, FN_ROW, ignoresMods, isRepeatKey, KEY_ROW, keyInput, nextScrollOffset, normalizePasteText } from './terminal-keys';
 
 const none = { ctrl: false, alt: false };
 
@@ -64,5 +64,10 @@ describe('terminal key row', () => {
     expect(ignoresMods('ctrl+d')).toBe(true);
     expect(ignoresMods('ctrl+l')).toBe(true);
     expect(ignoresMods('ctrl+r')).toBe(true);
+    expect(cycleMod('off')).toBe('armed');
+    expect(cycleMod('armed')).toBe('locked');
+    expect(cycleMod('locked')).toBe('off');
+    expect(consumeMod('armed')).toBe('off');
+    expect(consumeMod('locked')).toBe('locked');
   });
 });
