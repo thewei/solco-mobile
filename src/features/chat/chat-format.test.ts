@@ -8,6 +8,9 @@ import {
   matchComposerTrigger,
   parseMarkdownBlocks,
   shortModelName,
+  shortenModelName,
+  effortShortLabel,
+  effortTone,
   toolGroupSummary,
 } from './chat-format';
 
@@ -93,5 +96,25 @@ describe('context helpers', () => {
     expect(contextLevel(0.92)).toBe('full');
     expect(catalogHasCompact([{ name: '/compact', insert: '/compact' }])).toBe(true);
     expect(catalogHasCompact([{ name: '/clear', insert: '/clear' }])).toBe(false);
+  });
+});
+
+describe('narrow chip labels', () => {
+  it('drops vendor boilerplate before cutting', () => {
+    expect(shortenModelName('claude-sonnet-4-5-latest')).toBe('sonnet-4-5');
+    expect(shortenModelName('gpt-5')).toBe('gpt-5');
+    expect(Array.from(shortenModelName('gpt-5.5-codex-extra-long')).length).toBe(12);
+    expect(shortenModelName('gpt-5.5-codex-extra-long').endsWith('…')).toBe(true);
+  });
+
+  it('abbreviates effort labels', () => {
+    expect(effortShortLabel('Medium')).toBe('Med');
+    expect(effortShortLabel('Extra High')).toBe('XHigh');
+    expect(effortShortLabel('High')).toBe('High');
+  });
+
+  it('colours effort by level with four distinct tones', () => {
+    const tones = ['Low', 'Medium', 'High', 'XHigh'].map(effortTone);
+    expect(new Set(tones).size).toBe(4);
   });
 });

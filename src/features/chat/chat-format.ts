@@ -127,6 +127,50 @@ export function shortModelName(raw?: string): string {
   return withoutProvider.replace(/-\d{8}$/, '');
 }
 
+/** Model name for a narrow chip: vendor prefix and release-channel suffix dropped, cut to `max` characters. Twin of solco `shortenModelName`. */
+export function shortenModelName(name: string, max = 12): string {
+  let n = name.trim();
+  const lower = () => n.toLowerCase();
+  for (const prefix of ['claude-', 'gemini-', 'anthropic/', 'openai/', 'google/']) {
+    if (lower().startsWith(prefix)) n = n.slice(prefix.length);
+  }
+  for (const suffix of ['-latest', '-preview']) {
+    if (lower().endsWith(suffix)) n = n.slice(0, n.length - suffix.length);
+  }
+  const chars = Array.from(n);
+  return chars.length <= max ? n : `${chars.slice(0, max - 1).join('')}…`;
+}
+
+/** A thinking-effort label cut to a few letters for a narrow chip. */
+export function effortShortLabel(label: string): string {
+  switch (label.trim().toLowerCase()) {
+    case 'minimal':
+      return 'Min';
+    case 'medium':
+      return 'Med';
+    case 'extra high':
+    case 'extra-high':
+    case 'xhigh':
+      return 'XHigh';
+  }
+  const chars = Array.from(label);
+  return chars.length > 5 ? `${chars.slice(0, 4).join('')}…` : label;
+}
+
+export type EffortTone = 'subtle' | 'accent' | 'success' | 'attention';
+
+/**
+ * How hard the model thinks, as a colour for the effort glyph: grey for the lightest, accent for medium, green for
+ * high, amber for the top tier. An icon-only chip still says "low / medium / high / max" at a glance.
+ */
+export function effortTone(label: string): EffortTone {
+  const l = label.toLowerCase();
+  if (/xhigh|extra|max|ultra/.test(l)) return 'attention';
+  if (l.includes('high')) return 'success';
+  if (l.includes('med')) return 'accent';
+  return 'subtle';
+}
+
 export interface TurnToolStep {
   name: string;
   input?: string;

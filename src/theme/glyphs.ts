@@ -34,6 +34,7 @@ export { default as IconCloud } from '@tabler/icons-react-native/IconCloud';
 export { default as IconCommand } from '@tabler/icons-react-native/IconCommand';
 export { default as IconCopy } from '@tabler/icons-react-native/IconCopy';
 export { default as IconCornerDownLeft } from '@tabler/icons-react-native/IconCornerDownLeft';
+export { default as IconCpu } from '@tabler/icons-react-native/IconCpu';
 export { default as IconDeviceDesktop } from '@tabler/icons-react-native/IconDeviceDesktop';
 export { default as IconDeviceLaptop } from '@tabler/icons-react-native/IconDeviceLaptop';
 export { default as IconDotsVertical } from '@tabler/icons-react-native/IconDotsVertical';

@@ -10,18 +10,23 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import Svg, { Circle } from 'react-native-svg';
 
 import { Icon } from '@/components/icon';
+import { chipRoom, estimateTextWidth, fitChips, type ChipLevel, type ChipWidths } from '@/lib/fit-chips';
 import { OptionSheet } from '@/components/option-sheet';
 import {
   catalogHasCompact,
   contextLevel,
   formatContextTokens,
+  effortShortLabel,
+  effortTone,
   matchComposerTrigger,
+  shortenModelName,
   shortModelName,
 } from '@/features/chat/chat-format';
 import type { ChatViewCatalog, ChatViewModel } from '@/features/chat/chat-view-model';
 import {
   IconCheck,
   IconChevronDown,
+  IconCpu,
   IconFile,
   IconHandStop,
   IconPlus,
@@ -33,6 +38,31 @@ import { colors, radii, type as typeScale } from '@/theme/tokens';
 
 // In-memory per-conversation draft retention across route transitions.
 const draftCache = new Map<string, string>();
+
+// Toolbar geometry the chip planner needs (kept next to `styles.modelChip` / `iconBtn`).
+const TOOL_GAP = 6;
+const CHIP_PAD = 22; // 10 + 10 horizontal padding + 2 border
+const GLYPH = 16;
+const CHIP_ICON_ONLY = 32; // a square, like `iconBtn`
+const MODEL_TEXT_MAX = 112;
+const EFFORT_TEXT_MAX = 72;
+
+/** Widths of the Model and Thinking chips at each level, from estimated text widths. */
+function chipPlanWidths(modelLabel: string, effortLabel: string, fontSize: number): { model: ChipWidths; effort: ChipWidths } {
+  const text = (value: string, max: number) => Math.min(estimateTextWidth(value, fontSize), max);
+  return {
+    model: {
+      full: CHIP_PAD + text(modelLabel || 'Model', MODEL_TEXT_MAX) + 4 + GLYPH,
+      short: CHIP_PAD + text(shortenModelName(modelLabel || 'Model'), MODEL_TEXT_MAX) + 4 + GLYPH,
+      icon: CHIP_ICON_ONLY,
+    },
+    effort: {
+      full: CHIP_PAD + GLYPH + 4 + text(effortLabel, EFFORT_TEXT_MAX) + 4 + GLYPH,
+      short: CHIP_PAD + GLYPH + 4 + text(effortShortLabel(effortLabel), EFFORT_TEXT_MAX) + 4 + GLYPH,
+      icon: CHIP_ICON_ONLY,
+    },
+  };
+}
 
 const RING_RADIUS = 6.5;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
@@ -104,6 +134,9 @@ export function NativeChatComposer({
   const [fileHits, setFileHits] = useState<string[]>([]);
   const [modelSheetOpen, setModelSheetOpen] = useState(false);
   const [effortSheetOpen, setEffortSheetOpen] = useState(false);
+  // Toolbar and its right cluster as laid out: the room the Model / Thinking chips share (0 until measured = roomy).
+  const [barWidth, setBarWidth] = useState(0);
+  const [rightWidth, setRightWidth] = useState(0);
   const [selectedEffort, setSelectedEffort] = useState<string>('');
   const [contextSheetOpen, setContextSheetOpen] = useState(false);
 
@@ -267,6 +300,26 @@ export function NativeChatComposer({
     return 'Effort';
   }, [efforts, state.model, selectedEffort]);
 
+  const hasEffortControl = efforts.length > 0;
+  const chipLevels = useMemo(() => {
+    const plan = chipPlanWidths(modelLabel, effortLabel, typeScale.micro.fontSize);
+    const entries: { key: 'model' | 'effort'; widths: ChipWidths }[] = [];
+    if (hasModelControl) entries.push({ key: 'model', widths: plan.model });
+    if (hasEffortControl) entries.push({ key: 'effort', widths: plan.effort });
+    const out: Record<'model' | 'effort', ChipLevel> = { model: 'full', effort: 'full' };
+    if (barWidth <= 0 || entries.length === 0) return out;
+    const leading = state.features.attach ? CHIP_ICON_ONLY + TOOL_GAP : 0;
+    const levels = fitChips(
+      chipRoom(barWidth, leading, rightWidth, TOOL_GAP),
+      TOOL_GAP,
+      entries.map((e) => e.widths),
+    );
+    entries.forEach((e, i) => {
+      out[e.key] = levels[i] ?? 'full';
+    });
+    return out;
+  }, [barWidth, rightWidth, modelLabel, effortLabel, hasModelControl, hasEffortControl, state.features.attach]);
+
   return (
     <View style={styles.wrap}>
       {error ? (
@@ -372,7 +425,7 @@ export function NativeChatComposer({
         </View>
 
         {showToolbar ? (
-          <View style={styles.toolbar}>
+          <View style={styles.toolbar} onLayout={(e) => setBarWidth(Math.round(e.nativeEvent.layout.width))}>
             <View style={styles.toolLeft}>
               {state.features.attach ? (
                 <Pressable
@@ -386,31 +439,49 @@ export function NativeChatComposer({
               {hasModelControl ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Model"
+                  accessibilityLabel={`Model: ${modelLabel || 'none'}`}
                   onPress={() => setModelSheetOpen(true)}
-                  style={[styles.modelChip, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}>
-                  <Text numberOfLines={1} style={{ color: colors.textMuted, fontSize: typeScale.micro.fontSize, maxWidth: 112 }}>
-                    {modelLabel || 'Model'}
-                  </Text>
-                  <Icon as={IconChevronDown} size="sm" tone="muted" />
+                  style={[
+                    styles.modelChip,
+                    chipLevels.model === 'icon' && styles.chipIconOnly,
+                    { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
+                  ]}>
+                  {chipLevels.model === 'icon' ? (
+                    <Icon as={IconCpu} size="sm" tone="muted" />
+                  ) : (
+                    <>
+                      <Text numberOfLines={1} style={{ color: colors.textMuted, fontSize: typeScale.micro.fontSize, maxWidth: MODEL_TEXT_MAX }}>
+                        {chipLevels.model === 'short' ? shortenModelName(modelLabel || 'Model') : modelLabel || 'Model'}
+                      </Text>
+                      <Icon as={IconChevronDown} size="sm" tone="muted" />
+                    </>
+                  )}
                 </Pressable>
               ) : null}
-              {efforts.length > 0 ? (
+              {hasEffortControl ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Thinking effort"
+                  accessibilityLabel={`Thinking effort: ${effortLabel}`}
                   onPress={() => setEffortSheetOpen(true)}
-                  style={[styles.modelChip, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}>
-                  <Icon as={IconSparkles} size="sm" tone="muted" />
-                  <Text numberOfLines={1} style={{ color: colors.textMuted, fontSize: typeScale.micro.fontSize, maxWidth: 72 }}>
-                    {effortLabel}
-                  </Text>
-                  <Icon as={IconChevronDown} size="sm" tone="muted" />
+                  style={[
+                    styles.modelChip,
+                    chipLevels.effort === 'icon' && styles.chipIconOnly,
+                    { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
+                  ]}>
+                  <Icon as={IconSparkles} size="sm" tone={effortTone(effortLabel)} />
+                  {chipLevels.effort === 'icon' ? null : (
+                    <>
+                      <Text numberOfLines={1} style={{ color: colors.textMuted, fontSize: typeScale.micro.fontSize, maxWidth: EFFORT_TEXT_MAX }}>
+                        {chipLevels.effort === 'short' ? effortShortLabel(effortLabel) : effortLabel}
+                      </Text>
+                      <Icon as={IconChevronDown} size="sm" tone="muted" />
+                    </>
+                  )}
                 </Pressable>
               ) : null}
             </View>
 
-            <View style={styles.toolRight}>
+            <View style={styles.toolRight} onLayout={(e) => setRightWidth(Math.round(e.nativeEvent.layout.width))}>
               {usedTokens > 0 ? (
                 <Pressable
                   accessibilityRole="button"
@@ -611,7 +682,8 @@ const styles = StyleSheet.create({
   input: { flex: 1, fontSize: 16, lineHeight: 22, paddingVertical: 2 },
   toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
   toolLeft: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
-  toolRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  toolRight: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
+  chipIconOnly: { width: 32, paddingHorizontal: 0, justifyContent: 'center' },
   iconBtn: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   modelChip: {
     flexDirection: 'row',
@@ -621,6 +693,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderRadius: 16,
     borderWidth: 1,
+    flexShrink: 0,
   },
   ringBtn: {
     flexDirection: 'row',
