@@ -22,7 +22,7 @@ export interface KeyDef {
 
 const ESC = '\u001b';
 const LITERAL: Record<string, string> = { home: `${ESC}[H`, end: `${ESC}[F`, pgup: PAGE_UP, pgdn: PAGE_DOWN };
-const NO_MODS = new Set(['esc', 'tab', 'ctrl+c']);
+const NO_MODS = new Set(['esc', 'tab', 'ctrl+c', 'ctrl+d', 'ctrl+l', 'ctrl+r']);
 const F_KEY = /^f([1-9]|1[0-2])$/;
 const REPEAT = new Set(['up', 'down', 'left', 'right', 'pgup', 'pgdn']);
 
@@ -32,6 +32,9 @@ export const KEY_ROW: KeyDef[] = [
   { id: 'ctrl', label: 'Ctrl', kind: 'mod' },
   { id: 'alt', label: 'Alt', kind: 'mod' },
   { id: 'ctrl+c', label: '^C', kind: 'named' },
+  { id: 'ctrl+d', label: '^D', kind: 'named' },
+  { id: 'ctrl+l', label: '^L', kind: 'named' },
+  { id: 'ctrl+r', label: '^R', kind: 'named' },
   { id: 'left', label: '←', kind: 'named' },
   { id: 'down', label: '↓', kind: 'named' },
   { id: 'up', label: '↑', kind: 'named' },
@@ -86,4 +89,32 @@ export function composeTyped(data: string, mods: Mods): TerminalInput | null {
     return { text: mods.alt ? ESC + control : control };
   }
   return { text: ESC + data };
+}
+
+/**
+ * Normalizes clipboard text for terminal paste: converts CRLF/CR to LF and
+ * strips NUL/ESC control characters (keeping tab and newline) so pasted text
+ * cannot inject stray escape sequences.
+ */
+export function normalizePasteText(raw: string): string {
+  return raw
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
+}
+
+/**
+ * Wraps multiline paste text in xterm bracketed paste sequences (mode 2004)
+ * so shells receive multiline commands as one paste instead of executing line
+ * by line. Single-line text is returned unchanged.
+ */
+export function encodeTerminalPaste(raw: string): string {
+  const clean = normalizePasteText(raw);
+  if (!clean.includes('\n')) return clean;
+  return `${ESC}[200~${clean}${ESC}[201~`;
+}
+
+/** Tracks estimated scrollback offset (lines above live bottom) for takeover scrolling. */
+export function nextScrollOffset(current: number, deltaLines: number): number {
+  return Math.max(0, current + deltaLines);
 }

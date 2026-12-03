@@ -39,7 +39,7 @@ import { historyFailure } from '@/features/host/terminal-history-model';
 import type { TerminalSession } from '@/lib/host-client-v3';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { adoptPaneGrid } from '@/lib/pane-grid';
-import { composeTyped, ignoresMods, keyInput } from '@/lib/terminal-keys';
+import { composeTyped, encodeTerminalPaste, ignoresMods, keyInput, nextScrollOffset, normalizePasteText } from '@/lib/terminal-keys';
 import { clampFontSize, DEFAULT_PREFS, snapshotTheme, TERMINAL_THEMES, type TerminalThemeName } from '@/lib/terminal-prefs';
 import { loadPrefs, readBlob, savePrefs, writeBlob } from '@/lib/local-stores';
 import { addSnippet, getRecent, parseSnippets, removeSnippet, rememberLine, serializeSnippets, type Snippet } from '@/lib/terminal-snippets';
@@ -109,6 +109,7 @@ export default function TerminalScreen() {
   const [ctrlArmed, setCtrlArmed] = useState(false);
   const [altArmed, setAltArmed] = useState(false);
   const [atLive, setAtLive] = useState(true);
+  const scrollBackLinesRef = useRef(0);
   // Font size and color theme are remembered across opens; the first render waits for the stored values. `prefs.fontSize`
   // is what the view is told; a pinch moves the native size on its own, so it only updates `liveFont` (what the menu shows
   // and what is saved) and never re-sets the prop mid-gesture.
@@ -309,14 +310,49 @@ export default function TerminalScreen() {
     sessionRef.current?.mouse(action, col, row);
   }, []);
   useEffect(() => {
-    if (!controlling) setMouseMode(false);
+    if (!controlling) {
+      setMouseMode(false);
+      scrollBackLinesRef.current = 0;
+      setAtLive(true);
+    }
   }, [controlling]);
   const tapCell = useCallback((col: number, row: number) => {
     sessionRef.current?.tap(col, row);
   }, []);
   const scrollLines = useCallback((lines: number) => {
+    const next = nextScrollOffset(scrollBackLinesRef.current, lines);
+    scrollBackLinesRef.current = next;
+    setAtLive(next === 0);
     sessionRef.current?.scroll(lines);
   }, []);
+  const jumpToLatest = useCallback(() => {
+    const offset = scrollBackLinesRef.current;
+    scrollBackLinesRef.current = 0;
+    setAtLive(true);
+    if (offset > 0) {
+      sessionRef.current?.scroll(-offset);
+    }
+    terminalRef.current?.toLive();
+  }, []);
+  const pasteClipboard = useCallback(async () => {
+    setMenuOpen(false);
+    const raw = await Clipboard.getStringAsync();
+    const encoded = encodeTerminalPaste(raw ?? '');
+    if (!encoded) {
+      show('Clipboard is empty');
+      return;
+    }
+    const sent = sessionRef.current?.sendInput({ text: encoded });
+    if (sent === false) {
+      show('Clipboard text is too long to paste.');
+      return;
+    }
+    if (scrollBackLinesRef.current > 0) {
+      scrollBackLinesRef.current = 0;
+      setAtLive(true);
+    }
+    show('Pasted');
+  }, [show]);
   const sendKey = (key: string) => {
     const input = keyInput(key, { ctrl: ctrlArmed, alt: altArmed });
     // Esc/Tab/^C, the paging literals and F-keys ignore the sticky modifiers, so they stay armed for the next real key.
@@ -339,16 +375,20 @@ export default function TerminalScreen() {
       sessionRef.current?.sendInput({ keys: ['enter'] });
       return;
     }
-    const sent = sessionRef.current?.sendInput({ text: draft, keys: ['enter'] });
+    const sent = sessionRef.current?.sendInput({ text: encodeTerminalPaste(draft), keys: ['enter'] });
     if (sent === false) show('That line is too long to send.');
     else {
       rememberLine(draft);
       setDraft('');
+      if (scrollBackLinesRef.current > 0) {
+        scrollBackLinesRef.current = 0;
+        setAtLive(true);
+      }
     }
   };
   const runLine = (text: string) => {
     setSnippetsOpen(false);
-    if (sessionRef.current?.sendInput({ text, keys: ['enter'] }) === false) show('That line is too long to send.');
+    if (sessionRef.current?.sendInput({ text: encodeTerminalPaste(text), keys: ['enter'] }) === false) show('That line is too long to send.');
     else rememberLine(text);
   };
 
@@ -358,6 +398,7 @@ export default function TerminalScreen() {
       altArmed={altArmed}
       onToggleMod={toggleMod}
       onKey={sendKey}
+      onPaste={() => void pasteClipboard()}
       mouse={controlling ? { armed: mouseMode, onToggle: () => setMouseMode((on) => !on) } : undefined}
     />
   );
@@ -384,7 +425,7 @@ export default function TerminalScreen() {
         <TextInput
           accessibilityLabel="Type a line"
           value={draft}
-          onChangeText={(text) => setDraft(text.replace(/[\r\n]+/g, ' '))}
+          onChangeText={(text) => setDraft(normalizePasteText(text))}
           onFocus={() => setComposerFocused(true)}
           onBlur={() => setComposerFocused(false)}
           onSubmitEditing={sendLine}
@@ -492,10 +533,7 @@ export default function TerminalScreen() {
                   icon={IconArrowDown}
                   label="Latest"
                   accessibilityLabel="Jump to latest"
-                  onPress={() => {
-                    setAtLive(true);
-                    terminalRef.current?.toLive();
-                  }}
+                  onPress={jumpToLatest}
                 />
               </View>
             ) : null}
@@ -552,6 +590,7 @@ export default function TerminalScreen() {
         {bootstrap.data?.capabilities.terminalHistory === true ? (
           <MenuItem label="History" onPress={later(() => router.push({ pathname: '/terminal/history', params: { terminalId: terminalId ?? '', instance, title: workspaceLabel } }))} />
         ) : null}
+        {typing ? <MenuItem label="Paste clipboard" onPress={() => void pasteClipboard()} /> : null}
         {bootstrap.data?.capabilities.terminalHistory === true ? <MenuItem label="Copy output" onPress={() => void copyOutput()} /> : null}
         <MenuItem label="Reconnect" onPress={reconnect} />
       </Menu>

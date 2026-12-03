@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { composeTyped, FN_ROW, ignoresMods, isRepeatKey, KEY_ROW, keyInput } from './terminal-keys';
+import { composeTyped, encodeTerminalPaste, FN_ROW, ignoresMods, isRepeatKey, KEY_ROW, keyInput, nextScrollOffset, normalizePasteText } from './terminal-keys';
 
 const none = { ctrl: false, alt: false };
 
@@ -53,5 +53,16 @@ describe('terminal key row', () => {
     expect(['esc', 'tab', 'home', 'end', '|'].some(isRepeatKey)).toBe(false);
     expect(KEY_ROW.filter((key) => key.kind === 'mod').map((key) => key.id)).toEqual(['ctrl', 'alt']);
     expect(new Set(KEY_ROW.map((key) => key.id)).size).toBe(KEY_ROW.length);
+  });
+
+  it('normalizes CRLF/control chars and brackets multiline pastes safely', () => {
+    expect(normalizePasteText('echo 1\r\necho 2\r\u001b[31mhi\u0000')).toBe('echo 1\necho 2\n[31mhi');
+    expect(encodeTerminalPaste('ls -la')).toBe('ls -la');
+    expect(encodeTerminalPaste('echo 1\r\necho 2')).toBe('\u001b[200~echo 1\necho 2\u001b[201~');
+    expect(nextScrollOffset(0, 12)).toBe(12);
+    expect(nextScrollOffset(12, -20)).toBe(0);
+    expect(ignoresMods('ctrl+d')).toBe(true);
+    expect(ignoresMods('ctrl+l')).toBe(true);
+    expect(ignoresMods('ctrl+r')).toBe(true);
   });
 });

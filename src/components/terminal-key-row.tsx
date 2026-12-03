@@ -21,12 +21,15 @@ export function TerminalKeyRow({
   altArmed,
   onToggleMod,
   onKey,
+  onPaste,
   mouse,
 }: {
   ctrlArmed: boolean;
   altArmed: boolean;
   onToggleMod: (mod: 'ctrl' | 'alt') => void;
   onKey: (id: string) => void;
+  /** Optional one-tap clipboard paste directly into the terminal. */
+  onPaste?: () => void;
   /** Takeover only: a ‘Mouse’ key that turns one-finger drags into mouse drags (armed = on). */
   mouse?: { armed: boolean; onToggle: () => void };
 }) {
@@ -94,6 +97,25 @@ export function TerminalKeyRow({
           </Pressable>
         );
       })}
+      {onPaste && !fn ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Paste clipboard"
+          onPress={onPaste}
+          style={({ pressed }) => ({
+            minWidth: metrics.touch,
+            height: metrics.touch,
+            paddingHorizontal: 10,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: 12,
+            backgroundColor: pressed ? colors.navIndicator : colors.surfaceRaised,
+          })}>
+          <Text color={colors.text} fontSize={typeScale.small.fontSize} lineHeight={18} fontWeight="500">
+            Paste
+          </Text>
+        </Pressable>
+      ) : null}
       {mouse && !fn ? (
         <Pressable
           accessibilityRole="button"
