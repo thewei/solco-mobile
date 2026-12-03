@@ -23,6 +23,14 @@ export function rowsText(rows: HistoryRow[]): string {
   return rows.map((row) => row.text).join('\n');
 }
 
+/** Returns at most the last `maxLines` lines of terminal history text. */
+export function tailLines(text: string, maxLines: number): string {
+  if (maxLines <= 0 || text === '') return '';
+  const rows = historyRows(text);
+  if (rows.length <= maxLines) return rowsText(rows);
+  return rowsText(rows.slice(rows.length - maxLines));
+}
+
 export function historyFailure(error: unknown): string {
   if (error instanceof HostV3Error) {
     if (error.code === 'history_busy') return 'The terminal is still printing. Try again in a moment.';

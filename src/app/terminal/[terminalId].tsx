@@ -35,7 +35,7 @@ import { TerminalSwitchSheet } from '@/components/terminal-switch-sheet';
 import { workspaceOfTerminal } from '@/features/host/git-model';
 import { flattenPanes, paneRoute, type FlatPane } from '@/features/host/pane-model';
 import { useGitStatus, useHostInstance, useTreeV3 } from '@/features/host/queries-v3';
-import { historyFailure } from '@/features/host/terminal-history-model';
+import { historyFailure, tailLines } from '@/features/host/terminal-history-model';
 import type { TerminalSession } from '@/lib/host-client-v3';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { adoptPaneGrid } from '@/lib/pane-grid';
@@ -476,13 +476,14 @@ export default function TerminalScreen() {
     open();
   };
   // Copy output = the Host's retained history text (the libghostty view cannot hand its screen back); only where the Host serves it.
-  const copyOutput = async () => {
+  const copyOutput = async (recentLines?: number) => {
     setMenuOpen(false);
     try {
       const history = await client?.terminalHistory(instance, terminalId ?? '');
-      if (!history?.text) return show('Nothing to copy');
-      await Clipboard.setStringAsync(history.text);
-      show('Output copied');
+      const text = recentLines ? tailLines(history?.text ?? '', recentLines) : (history?.text ?? '');
+      if (!text) return show('Nothing to copy');
+      await Clipboard.setStringAsync(text);
+      show(recentLines ? `Last ${recentLines} lines copied` : 'Output copied');
     } catch (error) {
       show(historyFailure(error));
     }
@@ -591,7 +592,8 @@ export default function TerminalScreen() {
           <MenuItem label="History" onPress={later(() => router.push({ pathname: '/terminal/history', params: { terminalId: terminalId ?? '', instance, title: workspaceLabel } }))} />
         ) : null}
         {typing ? <MenuItem label="Paste clipboard" onPress={() => void pasteClipboard()} /> : null}
-        {bootstrap.data?.capabilities.terminalHistory === true ? <MenuItem label="Copy output" onPress={() => void copyOutput()} /> : null}
+        {bootstrap.data?.capabilities.terminalHistory === true ? <MenuItem label="Copy last 50 lines" onPress={() => void copyOutput(50)} /> : null}
+        {bootstrap.data?.capabilities.terminalHistory === true ? <MenuItem label="Copy full output" onPress={() => void copyOutput()} /> : null}
         <MenuItem label="Reconnect" onPress={reconnect} />
       </Menu>
       <TerminalSwitchSheet visible={switchOpen} onClose={() => setSwitchOpen(false)} panes={panes} currentTerminalId={terminalId ?? ''} onSwitch={switchTo} />

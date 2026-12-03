@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { HostV3Error } from '@/lib/host-client-v3';
 
-import { filterRows, historyFailure, historyRows, rowsText } from './terminal-history-model';
+import { filterRows, historyFailure, historyRows, rowsText, tailLines } from './terminal-history-model';
 
 describe('terminal history model', () => {
   it('numbers lines from 1 and drops the trailing newline, keeping blank lines between', () => {
@@ -22,9 +22,12 @@ describe('terminal history model', () => {
     expect(filterRows(rows, 'nope')).toEqual([]);
   });
 
-  it('copies exactly the rows on screen', () => {
+  it('copies exactly the rows on screen and tails recent lines cleanly', () => {
     expect(rowsText(historyRows('a\nb\nc'))).toBe('a\nb\nc');
     expect(rowsText(filterRows(historyRows('a\nb\nc'), 'b'))).toBe('b');
+    expect(tailLines('1\n2\n3\n4\n5\n', 3)).toBe('3\n4\n5');
+    expect(tailLines('1\n2\n', 50)).toBe('1\n2');
+    expect(tailLines('', 50)).toBe('');
   });
 
   it('names the refusals a person can act on', () => {
