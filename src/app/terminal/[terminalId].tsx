@@ -365,6 +365,8 @@ export default function TerminalScreen() {
   const toggleMod = (mod: 'ctrl' | 'alt') => (mod === 'ctrl' ? setCtrlState((s) => cycleMod(s)) : setAltState((s) => cycleMod(s)));
   // A multiline field submits from both the Enter key event and the IME action on some keyboards: one tap sends once.
   const lastSendAt = useRef(0);
+  // Suppresses the stray '\t' TextInput inserts right after hardware Tab was forwarded on an empty draft.
+  const suppressNextTabRef = useRef(false);
   const sendLine = () => {
     const now = Date.now();
     if (now - lastSendAt.current < SEND_DEBOUNCE_MS) return;
@@ -425,10 +427,20 @@ export default function TerminalScreen() {
         <TextInput
           accessibilityLabel="Type a line"
           value={draft}
-          onChangeText={(text) => setDraft(normalizePasteText(text))}
+          onChangeText={(text) => {
+            if (suppressNextTabRef.current && text === '\t') {
+              suppressNextTabRef.current = false;
+              return;
+            }
+            suppressNextTabRef.current = false;
+            setDraft(normalizePasteText(text));
+          }}
           onKeyPress={({ nativeEvent }) => {
             const hw = hardwareKeyInput(nativeEvent.key, { ctrl: ctrlArmed, alt: altArmed }, draft === '');
             if (!hw) return;
+            if (nativeEvent.key === 'Tab' && draft === '') {
+              suppressNextTabRef.current = true;
+            }
             setCtrlState((s) => consumeMod(s));
             setAltState((s) => consumeMod(s));
             sessionRef.current?.sendInput(hw);
