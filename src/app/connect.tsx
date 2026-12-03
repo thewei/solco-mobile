@@ -91,7 +91,7 @@ export default function HostsScreen() {
   const pairRows = (
     <>
       <Section>
-        <ListRow icon={IconQrcode} label="Pair a new host" description="Scan the code Solco shows on your Mac" onPress={() => router.push('/scan')} />
+        <ListRow icon={IconQrcode} label="Pair host" description="Scan the code Solco shows on your Mac" onPress={() => router.push('/scan')} />
         <ListRow icon={IconLink} label="Paste a pairing link" onPress={() => setPasting(true)} />
       </Section>
       {relayOnlyHint}
@@ -111,7 +111,7 @@ export default function HostsScreen() {
           <View style={{ paddingHorizontal: 16, paddingBottom: 12, gap: 10 }}>
             <Field value={link} onChange={setLink} placeholder="solco://pair?h=…" />
             {error ? <Text color={colors.danger} fontSize={typeScale.label.fontSize} lineHeight={typeScale.label.lineHeight}>{error}</Text> : null}
-            <PillButton size="lg" fill label={submitting ? 'Pairing…' : hosts.length > 0 ? 'Pair another computer' : 'Pair'} accessibilityLabel="Pair" disabled={submitting || !link.trim()} onPress={() => void submit()} />
+            <PillButton size="lg" fill label={submitting ? 'Pairing…' : 'Pair host'} accessibilityLabel="Pair" disabled={submitting || !link.trim()} onPress={() => void submit()} />
           </View>
         </OptionSheet>
       }>

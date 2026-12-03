@@ -15,6 +15,7 @@ import { colors, metrics, type as typeScale } from '@/theme/tokens';
 const HOLD_MS = 140;
 const REPEAT_DELAY_MS = 380;
 const REPEAT_EVERY_MS = 70;
+const ARROW_WIDTH = 40;
 
 export function TerminalKeyRow({
   ctrlState,
@@ -89,7 +90,8 @@ export function TerminalKeyRow({
               onPress={() => lift(key)}
               onPressOut={stop}
               style={({ pressed }) => ({
-                minWidth: metrics.touch,
+                // An arrow is one glyph: a narrower key lets more of the row fit before the scroll edge.
+                minWidth: key.label.length === 1 && key.kind === 'named' ? ARROW_WIDTH : metrics.touch,
                 height: metrics.touch,
                 paddingHorizontal: 10,
                 alignItems: 'center',

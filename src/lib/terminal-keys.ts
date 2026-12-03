@@ -50,9 +50,8 @@ export const KEY_ROW: KeyDef[] = [
   { id: 'ctrl', label: 'Ctrl', kind: 'mod' },
   { id: 'alt', label: 'Alt', kind: 'mod' },
   { id: 'ctrl+c', label: '^C', kind: 'named' },
-  { id: 'ctrl+d', label: '^D', kind: 'named' },
-  { id: 'ctrl+l', label: '^L', kind: 'named' },
-  { id: 'ctrl+r', label: '^R', kind: 'named' },
+  // The arrows come right after ^C so the first screen ends on half an arrow key: the row visibly scrolls
+  // (2026-12-03: with ^D ^L ^R in between, the arrows sat off-screen behind a 3px sliver of the next key).
   { id: 'left', label: '←', kind: 'named' },
   { id: 'down', label: '↓', kind: 'named' },
   { id: 'up', label: '↑', kind: 'named' },
@@ -61,6 +60,9 @@ export const KEY_ROW: KeyDef[] = [
   { id: 'end', label: 'End', kind: 'literal' },
   { id: 'pgup', label: 'PgUp', kind: 'literal' },
   { id: 'pgdn', label: 'PgDn', kind: 'literal' },
+  { id: 'ctrl+d', label: '^D', kind: 'named' },
+  { id: 'ctrl+l', label: '^L', kind: 'named' },
+  { id: 'ctrl+r', label: '^R', kind: 'named' },
   { id: 'fn', label: 'Fn', kind: 'toggle' },
   ...['|', '/', '~', '-', '_', '\\', '`'].map((ch): KeyDef => ({ id: ch, label: ch, kind: 'symbol' })),
 ];

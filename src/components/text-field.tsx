@@ -53,6 +53,9 @@ export function Field({
       paddingHorizontal="$3"
       paddingVertical="$2.5"
       backgroundColor={colors.surface}
+      // A hairline keeps the field findable on a white sheet, where the fill alone is invisible (2026-12-03: Paste a pairing link).
+      borderWidth={1}
+      borderColor={colors.border}
       borderRadius={radii.control}
     />
   );

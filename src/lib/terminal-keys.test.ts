@@ -14,6 +14,11 @@ describe('terminal key row', () => {
     expect(keyInput('pgdn', none)).toEqual({ text: '\u001b[6~' });
   });
 
+  it('puts the arrows right after ^C so the first screen ends on half an arrow key', () => {
+    const ids = KEY_ROW.map((key) => key.id);
+    expect(ids.slice(ids.indexOf('ctrl+c') + 1, ids.indexOf('ctrl+c') + 5)).toEqual(['left', 'down', 'up', 'right']);
+  });
+
   it('sends F1-F12 as Herdr key names and never spends the sticky modifiers on them', () => {
     expect(keyInput('f10', { ctrl: true, alt: true })).toEqual({ keys: ['f10'] });
     expect(FN_ROW.map((key) => key.id)).toEqual(['fn', ...Array.from({ length: 12 }, (_, i) => `f${i + 1}`)]);
