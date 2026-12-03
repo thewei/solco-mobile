@@ -34,18 +34,18 @@ export interface NativeTerminalProps {
   onInput?: (data: string) => void;
   onResize?: (cols: number, rows: number) => void;
   onScrollBottom?: (atBottom: boolean) => void;
-  /** Android only (patched library): takeover scrolling — drags/flings arrive as whole lines (positive = older) instead of scrolling or paging. */
+  /** Patched library (Android & iOS): takeover scrolling — drags/flings arrive as whole lines (positive = older) instead of scrolling or paging. */
   onScrollLines?: ((lines: number) => void) | null;
-  /** Android only (patched library), takeover: a plain tap's 0-based cell, forwarded as a left click. */
+  /** Patched library (Android & iOS), takeover: a plain tap's 0-based cell, forwarded as a left click. */
   onTap?: ((col: number, row: number) => void) | null;
-  /** Android only (patched library), takeover: while set, one finger is a mouse (down/drag/up at a 0-based cell) instead of scrolling. */
+  /** Patched library (Android & iOS), takeover: while set, one finger is a mouse (down/drag/up at a 0-based cell) instead of scrolling. */
   onMouse?: ((action: 'down' | 'drag' | 'up', col: number, row: number) => void) | null;
-  /** Initial font size (dp); a pinch changes it natively and reports the result through onFontSize (Android). */
+  /** Initial font size (dp/pt); pinch-to-zoom reports through onFontSize on Android. */
   fontSize?: number;
   /** Background / foreground / cursor / selection colors and, optionally, the 16 ANSI colors (else the library's). A plain object (`snapshotTheme`). */
   themeColors?: { background: string; foreground: string; cursorColor: string; selectionBackground: string; palette?: string[] };
   onFontSize?: (size: number) => void;
-  /** Android only (patched library): pin the grid to the Mac pane's size; the view pans over it instead of fitting. */
+  /** Patched library (Android & iOS): pin the grid to the Mac pane's size; the view pans over it instead of fitting. */
   fixedGrid?: { cols: number; rows: number } | null;
   style?: { width?: number | string; height?: number | string; flex?: number };
 }
