@@ -137,6 +137,23 @@ export function nextScrollOffset(current: number, deltaLines: number): number {
   return Math.max(0, current + deltaLines);
 }
 
+/** Counts logical lines in a normalized composer draft (0 when empty). */
+export function countDraftLines(draft: string): number {
+  if (draft === '') return 0;
+  return draft.split('\n').length;
+}
+
+/** True once the draft spans more than one line, so Return inserts a newline instead of submitting. */
+export function isMultilineDraft(draft: string): boolean {
+  return draft.includes('\n');
+}
+
+/** Cycles through recent command indices (-1 -> 0 -> 1 -> ... -> 0); returns -1 when empty. */
+export function nextRecentIndex(current: number, count: number): number {
+  if (count <= 0) return -1;
+  return current < 0 || current + 1 >= count ? 0 : current + 1;
+}
+
 const HARDWARE_KEY_MAP: Record<string, string> = {
   Escape: 'esc',
   Tab: 'tab',

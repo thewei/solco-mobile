@@ -5,7 +5,7 @@
 //        touch and the press is cancelled); a held arrow/paging key fires once after HOLD_MS and then repeats.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { Text } from 'tamagui';
 
 import { FN_ROW, isRepeatKey, KEY_ROW, type KeyDef, type ModState } from '@/lib/terminal-keys';
@@ -23,6 +23,7 @@ export function TerminalKeyRow({
   onKey,
   onPaste,
   mouse,
+  mode,
 }: {
   ctrlState: ModState;
   altState: ModState;
@@ -32,6 +33,8 @@ export function TerminalKeyRow({
   onPaste?: () => void;
   /** Takeover only: a ‘Mouse’ key that turns one-finger drags into mouse drags (armed = on). */
   mouse?: { armed: boolean; onToggle: () => void };
+  /** Pinned right-side Compose / Direct input mode toggle (always reachable without scrolling). */
+  mode?: { direct: boolean; onToggle: () => void };
 }) {
   const [fn, setFn] = useState(false);
   const press = useRef(onKey);
@@ -70,20 +73,41 @@ export function TerminalKeyRow({
   };
 
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={{ gap: 6, alignItems: 'center' }}>
-      {(fn ? FN_ROW : KEY_ROW).map((key) => {
-        const modState: ModState = key.id === 'ctrl' ? ctrlState : key.id === 'alt' ? altState : 'off';
-        const armed = modState !== 'off';
-        const locked = modState === 'locked';
-        return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <ScrollView horizontal style={{ flex: 1 }} showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={{ gap: 6, alignItems: 'center' }}>
+        {(fn ? FN_ROW : KEY_ROW).map((key) => {
+          const modState: ModState = key.id === 'ctrl' ? ctrlState : key.id === 'alt' ? altState : 'off';
+          const armed = modState !== 'off';
+          const locked = modState === 'locked';
+          return (
+            <Pressable
+              key={key.id}
+              accessibilityRole="button"
+              accessibilityLabel={locked ? `Key ${key.id} locked` : `Key ${key.id}`}
+              accessibilityState={key.kind === 'mod' ? { selected: armed } : undefined}
+              onPressIn={() => down(key)}
+              onPress={() => lift(key)}
+              onPressOut={stop}
+              style={({ pressed }) => ({
+                minWidth: metrics.touch,
+                height: metrics.touch,
+                paddingHorizontal: 10,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: 12,
+                backgroundColor: locked ? colors.accent : armed ? colors.accentSoft : pressed ? colors.navIndicator : colors.surfaceRaised,
+              })}>
+              <Text color={locked ? colors.onAccent : armed ? colors.accentText : key.kind === 'toggle' ? colors.textMuted : colors.text} fontSize={typeScale.small.fontSize} lineHeight={18} fontWeight="500">
+                {locked ? `${key.label}•` : key.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+        {onPaste && !fn ? (
           <Pressable
-            key={key.id}
             accessibilityRole="button"
-            accessibilityLabel={locked ? `Key ${key.id} locked` : `Key ${key.id}`}
-            accessibilityState={key.kind === 'mod' ? { selected: armed } : undefined}
-            onPressIn={() => down(key)}
-            onPress={() => lift(key)}
-            onPressOut={stop}
+            accessibilityLabel="Paste clipboard"
+            onPress={onPaste}
             style={({ pressed }) => ({
               minWidth: metrics.touch,
               height: metrics.touch,
@@ -91,53 +115,57 @@ export function TerminalKeyRow({
               alignItems: 'center',
               justifyContent: 'center',
               borderRadius: 12,
-              backgroundColor: locked ? colors.accent : armed ? colors.accentSoft : pressed ? colors.navIndicator : colors.surfaceRaised,
+              backgroundColor: pressed ? colors.navIndicator : colors.surfaceRaised,
             })}>
-            <Text color={locked ? colors.onAccent : armed ? colors.accentText : key.kind === 'toggle' ? colors.textMuted : colors.text} fontSize={typeScale.small.fontSize} lineHeight={18} fontWeight="500">
-              {locked ? `${key.label}•` : key.label}
+            <Text color={colors.text} fontSize={typeScale.small.fontSize} lineHeight={18} fontWeight="500">
+              Paste
             </Text>
           </Pressable>
-        );
-      })}
-      {onPaste && !fn ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Paste clipboard"
-          onPress={onPaste}
-          style={({ pressed }) => ({
-            minWidth: metrics.touch,
-            height: metrics.touch,
-            paddingHorizontal: 10,
-            alignItems: 'center',
-            justifyContent: 'center',
-            borderRadius: 12,
-            backgroundColor: pressed ? colors.navIndicator : colors.surfaceRaised,
-          })}>
-          <Text color={colors.text} fontSize={typeScale.small.fontSize} lineHeight={18} fontWeight="500">
-            Paste
-          </Text>
-        </Pressable>
+        ) : null}
+        {mouse && !fn ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Key mouse"
+            accessibilityState={{ selected: mouse.armed }}
+            onPress={mouse.onToggle}
+            style={({ pressed }) => ({
+              minWidth: metrics.touch,
+              height: metrics.touch,
+              paddingHorizontal: 10,
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: 12,
+              backgroundColor: mouse.armed ? colors.accentSoft : pressed ? colors.navIndicator : colors.surfaceRaised,
+            })}>
+            <Text color={mouse.armed ? colors.accentText : colors.text} fontSize={typeScale.small.fontSize} lineHeight={18} fontWeight="500">
+              Mouse
+            </Text>
+          </Pressable>
+        ) : null}
+      </ScrollView>
+      {mode ? (
+        <>
+          <View style={{ width: 1, height: 22, backgroundColor: colors.border }} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={mode.direct ? 'Switch to Compose mode' : 'Switch to Direct mode'}
+            accessibilityState={{ selected: mode.direct }}
+            onPress={mode.onToggle}
+            style={({ pressed }) => ({
+              minWidth: metrics.touch,
+              height: metrics.touch,
+              paddingHorizontal: 10,
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: 12,
+              backgroundColor: mode.direct ? colors.accentSoft : pressed ? colors.navIndicator : colors.surfaceRaised,
+            })}>
+            <Text color={mode.direct ? colors.accentText : colors.text} fontSize={typeScale.small.fontSize} lineHeight={18} fontWeight="500">
+              {mode.direct ? 'Compose' : 'Direct'}
+            </Text>
+          </Pressable>
+        </>
       ) : null}
-      {mouse && !fn ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Key mouse"
-          accessibilityState={{ selected: mouse.armed }}
-          onPress={mouse.onToggle}
-          style={({ pressed }) => ({
-            minWidth: metrics.touch,
-            height: metrics.touch,
-            paddingHorizontal: 10,
-            alignItems: 'center',
-            justifyContent: 'center',
-            borderRadius: 12,
-            backgroundColor: mouse.armed ? colors.accentSoft : pressed ? colors.navIndicator : colors.surfaceRaised,
-          })}>
-          <Text color={mouse.armed ? colors.accentText : colors.text} fontSize={typeScale.small.fontSize} lineHeight={18} fontWeight="500">
-            Mouse
-          </Text>
-        </Pressable>
-      ) : null}
-    </ScrollView>
+    </View>
   );
 }

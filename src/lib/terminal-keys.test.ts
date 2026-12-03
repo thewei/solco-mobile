@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { composeTyped, consumeMod, cycleMod, encodeTerminalPaste, FN_ROW, hardwareKeyInput, ignoresMods, isRepeatKey, KEY_ROW, keyInput, nextScrollOffset, normalizePasteText } from './terminal-keys';
+import { composeTyped, consumeMod, countDraftLines, cycleMod, encodeTerminalPaste, FN_ROW, hardwareKeyInput, ignoresMods, isMultilineDraft, isRepeatKey, KEY_ROW, keyInput, nextRecentIndex, nextScrollOffset, normalizePasteText } from './terminal-keys';
 
 const none = { ctrl: false, alt: false };
 
@@ -76,5 +76,18 @@ describe('terminal key row', () => {
     expect(hardwareKeyInput('Tab', none, false)).toBeNull();
     expect(hardwareKeyInput('PageUp', none, true)).toEqual({ text: '\u001b[5~' });
     expect(hardwareKeyInput('a', none, true)).toBeNull();
+  });
+
+  it('counts draft lines, detects multiline drafts, and cycles recent command indices', () => {
+    expect(countDraftLines('')).toBe(0);
+    expect(countDraftLines('ls -la')).toBe(1);
+    expect(countDraftLines('a\nb\nc')).toBe(3);
+    expect(isMultilineDraft('')).toBe(false);
+    expect(isMultilineDraft('ls -la')).toBe(false);
+    expect(isMultilineDraft('a\nb')).toBe(true);
+    expect(nextRecentIndex(-1, 0)).toBe(-1);
+    expect(nextRecentIndex(-1, 3)).toBe(0);
+    expect(nextRecentIndex(0, 3)).toBe(1);
+    expect(nextRecentIndex(2, 3)).toBe(0);
   });
 });

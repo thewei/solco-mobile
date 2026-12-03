@@ -18,13 +18,13 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Text } from 'tamagui';
 
 import { Banner } from '@/components/banner';
 import { EmptyState } from '@/components/empty-state';
 import { Icon } from '@/components/icon';
 import { KeyboardInset } from '@/components/keyboard-inset';
 import { Menu, MenuItem, MenuRule } from '@/components/menu';
-import { PillButton } from '@/components/pill-button';
 import { Screen } from '@/components/screen';
 import { useToast } from '@/components/toast';
 import type { NativeTerminalHandle } from '@/components/ghostty-terminal';
@@ -39,11 +39,11 @@ import { historyFailure, tailLines } from '@/features/host/terminal-history-mode
 import type { TerminalSession } from '@/lib/host-client-v3';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { adoptPaneGrid } from '@/lib/pane-grid';
-import { composeTyped, consumeMod, cycleMod, encodeTerminalPaste, hardwareKeyInput, ignoresMods, keyInput, nextScrollOffset, normalizePasteText, type ModState } from '@/lib/terminal-keys';
+import { composeTyped, consumeMod, countDraftLines, cycleMod, encodeTerminalPaste, hardwareKeyInput, ignoresMods, isMultilineDraft, keyInput, nextRecentIndex, nextScrollOffset, normalizePasteText, type ModState } from '@/lib/terminal-keys';
 import { clampFontSize, DEFAULT_PREFS, snapshotTheme, TERMINAL_THEMES, type TerminalThemeName } from '@/lib/terminal-prefs';
 import { loadPrefs, readBlob, savePrefs, writeBlob } from '@/lib/local-stores';
 import { addSnippet, getRecent, parseSnippets, removeSnippet, rememberLine, serializeSnippets, type Snippet } from '@/lib/terminal-snippets';
-import { IconArrowDown, IconBookmark, IconDotsVertical, IconLoader2, IconSend, IconTerminal2 } from '@/theme/glyphs';
+import { IconArrowDown, IconBookmark, IconCornerDownLeft, IconDotsVertical, IconHistory, IconLoader2, IconSend, IconTerminal2, IconX } from '@/theme/glyphs';
 import { colors, metrics, type as typeScale } from '@/theme/tokens';
 
 // The renderer is native-only (expo-libghostty) — never in web bundles.
@@ -102,7 +102,10 @@ export default function TerminalScreen() {
   const [phase, setPhase] = useState<Phase>('connecting');
   // True from the Mac taking the terminal back until this phone takes it over again (names the banner).
   const [macTookBack, setMacTookBack] = useState(false);
+  const composerInputRef = useRef<TextInput>(null);
+  const [inputMode, setInputMode] = useState<'compose' | 'direct'>('compose');
   const [draft, setDraft] = useState('');
+  const [recentIdx, setRecentIdx] = useState(-1);
   const [composerFocused, setComposerFocused] = useState(false);
   // Takeover mouse mode (key row ‘Mouse’): one finger drives the program's mouse instead of scrolling.
   const [mouseMode, setMouseMode] = useState(false);
@@ -327,6 +330,12 @@ export default function TerminalScreen() {
     setAtLive(next === 0);
     sessionRef.current?.scroll(lines);
   }, []);
+  const markAtLive = useCallback(() => {
+    if (scrollBackLinesRef.current > 0) {
+      scrollBackLinesRef.current = 0;
+      setAtLive(true);
+    }
+  }, []);
   const jumpToLatest = useCallback(() => {
     const offset = scrollBackLinesRef.current;
     scrollBackLinesRef.current = 0;
@@ -342,17 +351,40 @@ export default function TerminalScreen() {
       show('Clipboard is empty');
       return;
     }
+    // herdr-core has no paste-without-Enter RPC: place clipboard text in the composer so multiline/Unicode/symbols
+    // submit safely via terminal.send when the user taps Send (never auto-executing pasted commands).
+    if (instanceKind === 'core') {
+      setInputMode('compose');
+      setRecentIdx(-1);
+      setDraft((prev) => (prev ? `${prev}${encoded}` : encoded));
+      setTimeout(() => composerInputRef.current?.focus(), 0);
+      show('Pasted to composer — tap Send to submit');
+      return;
+    }
     const sent = sessionRef.current?.sendInput({ text: encoded });
     if (sent === false) {
       show('Clipboard text is too long to paste.');
       return;
     }
-    if (scrollBackLinesRef.current > 0) {
-      scrollBackLinesRef.current = 0;
-      setAtLive(true);
-    }
+    markAtLive();
     show('Pasted');
-  }, [show]);
+  }, [instanceKind, markAtLive, show]);
+  const toggleInputMode = useCallback(() => {
+    setInputMode((prev) => {
+      const next = prev === 'compose' ? 'direct' : 'compose';
+      if (next === 'direct') {
+        composerInputRef.current?.blur();
+        show(
+          instanceKind === 'core'
+            ? 'Direct mode · Tap terminal to type (basic ASCII & keys on herdr-core)'
+            : 'Direct mode · Tap terminal to type',
+        );
+      } else {
+        setTimeout(() => composerInputRef.current?.focus(), 0);
+      }
+      return next;
+    });
+  }, [instanceKind, show]);
   const sendKey = (key: string) => {
     const input = keyInput(key, { ctrl: ctrlArmed, alt: altArmed });
     // Esc/Tab/^C, the paging literals and F-keys ignore the sticky modifiers, so they stay armed for the next real key.
@@ -361,6 +393,7 @@ export default function TerminalScreen() {
       setAltState((s) => consumeMod(s));
     }
     sessionRef.current?.sendInput(input);
+    markAtLive();
   };
   const toggleMod = (mod: 'ctrl' | 'alt') => (mod === 'ctrl' ? setCtrlState((s) => cycleMod(s)) : setAltState((s) => cycleMod(s)));
   // A multiline field submits from both the Enter key event and the IME action on some keyboards: one tap sends once.
@@ -371,10 +404,11 @@ export default function TerminalScreen() {
     const now = Date.now();
     if (now - lastSendAt.current < SEND_DEBOUNCE_MS) return;
     lastSendAt.current = now;
-    setCtrlState('off');
-    setAltState('off');
+    setCtrlState((s) => consumeMod(s));
+    setAltState((s) => consumeMod(s));
     if (!draft) {
       sessionRef.current?.sendInput({ keys: ['enter'] });
+      markAtLive();
       return;
     }
     const sent = sessionRef.current?.sendInput({ text: encodeTerminalPaste(draft), keys: ['enter'] });
@@ -382,16 +416,33 @@ export default function TerminalScreen() {
     else {
       rememberLine(draft);
       setDraft('');
-      if (scrollBackLinesRef.current > 0) {
-        scrollBackLinesRef.current = 0;
-        setAtLive(true);
-      }
+      setRecentIdx(-1);
+      markAtLive();
     }
   };
   const runLine = (text: string) => {
     setSnippetsOpen(false);
     if (sessionRef.current?.sendInput({ text: encodeTerminalPaste(text), keys: ['enter'] }) === false) show('That line is too long to send.');
-    else rememberLine(text);
+    else {
+      rememberLine(text);
+      markAtLive();
+    }
+  };
+  const recallRecent = () => {
+    const recent = getRecent();
+    const next = nextRecentIndex(recentIdx, recent.length);
+    const value = next >= 0 ? recent[next] : undefined;
+    if (value === undefined) return;
+    setRecentIdx(next);
+    setDraft(value);
+  };
+  const insertNewline = () => {
+    setRecentIdx(-1);
+    setDraft((prev) => `${prev}\n`);
+  };
+  const clearDraft = () => {
+    setRecentIdx(-1);
+    setDraft('');
   };
 
   const keyRow = (
@@ -402,15 +453,20 @@ export default function TerminalScreen() {
       onKey={sendKey}
       onPaste={() => void pasteClipboard()}
       mouse={controlling ? { armed: mouseMode, onToggle: () => setMouseMode((on) => !on) } : undefined}
+      mode={{ direct: inputMode === 'direct', onToggle: toggleInputMode }}
     />
   );
   const hasText = draft.trim() !== '';
+  const draftLines = countDraftLines(draft);
+  const multilineDraft = isMultilineDraft(draft);
+  const hasRecent = getRecent().length > 0;
   const composer = (
     <>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Snippets"
         onPress={() => setSnippetsOpen(true)}
+        onLongPress={recallRecent}
         style={({ pressed }) => ({ width: metrics.touch, height: metrics.touch, borderRadius: metrics.touch / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? colors.navIndicator : 'transparent' })}>
         <Icon as={IconBookmark} size="lg" tone="muted" />
       </Pressable>
@@ -418,13 +474,18 @@ export default function TerminalScreen() {
         style={{
           flex: 1,
           minWidth: 0,
+          flexDirection: 'row',
+          alignItems: 'flex-end',
+          gap: 2,
           borderRadius: 24,
           backgroundColor: colors.composer,
           borderWidth: 1,
           borderColor: composerFocused ? colors.borderStrong : colors.composerBorder,
-          paddingHorizontal: 14,
+          paddingLeft: 14,
+          paddingRight: 6,
         }}>
         <TextInput
+          ref={composerInputRef}
           accessibilityLabel="Type a line"
           value={draft}
           onChangeText={(text) => {
@@ -433,6 +494,7 @@ export default function TerminalScreen() {
               return;
             }
             suppressNextTabRef.current = false;
+            setRecentIdx(-1);
             setDraft(normalizePasteText(text));
           }}
           onKeyPress={({ nativeEvent }) => {
@@ -444,26 +506,63 @@ export default function TerminalScreen() {
             setCtrlState((s) => consumeMod(s));
             setAltState((s) => consumeMod(s));
             sessionRef.current?.sendInput(hw);
+            markAtLive();
           }}
           onFocus={() => setComposerFocused(true)}
           onBlur={() => setComposerFocused(false)}
-          onSubmitEditing={sendLine}
+          onSubmitEditing={multilineDraft ? undefined : sendLine}
           multiline
-          submitBehavior="submit"
+          submitBehavior={multilineDraft ? 'newline' : 'submit'}
           autoCapitalize="none"
           autoCorrect={false}
-          placeholder="Type a line, then send"
+          placeholder={multilineDraft ? 'Tap Send to submit' : 'Type a line, then send'}
           placeholderTextColor={colors.textMuted}
-          returnKeyType="send"
+          returnKeyType={multilineDraft ? 'default' : 'send'}
           style={{
+            flex: 1,
+            minWidth: 0,
             minHeight: composerFocused ? 48 : 36,
-            maxHeight: 160,
+            maxHeight: 104,
             paddingVertical: composerFocused ? 11.5 : 8,
             color: colors.text,
             fontSize: typeScale.body.fontSize,
             lineHeight: typeScale.body.lineHeight,
           }}
         />
+        <View style={{ flexDirection: 'row', alignItems: 'center', height: composerFocused ? 48 : 36, gap: 2 }}>
+          {draft === '' && hasRecent ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Recall recent command"
+              onPress={recallRecent}
+              style={({ pressed }) => ({ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? colors.navIndicator : 'transparent' })}>
+              <Icon as={IconHistory} size="sm" tone="muted" />
+            </Pressable>
+          ) : null}
+          {multilineDraft ? (
+            <Text color={colors.textMuted} fontSize={typeScale.micro.fontSize} lineHeight={16} fontWeight="600" paddingHorizontal={4}>
+              {draftLines}L
+            </Text>
+          ) : null}
+          {draft !== '' && composerFocused ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Insert newline"
+              onPress={insertNewline}
+              style={({ pressed }) => ({ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? colors.navIndicator : 'transparent' })}>
+              <Icon as={IconCornerDownLeft} size="sm" tone="muted" />
+            </Pressable>
+          ) : null}
+          {draft !== '' ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Clear draft"
+              onPress={clearDraft}
+              style={({ pressed }) => ({ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? colors.navIndicator : 'transparent' })}>
+              <Icon as={IconX} size="sm" tone="muted" />
+            </Pressable>
+          ) : null}
+        </View>
       </View>
       <Pressable
         accessibilityRole="button"
@@ -536,6 +635,7 @@ export default function TerminalScreen() {
                     setAltState((s) => consumeMod(s));
                   }
                   sessionRef.current?.sendInput(chord ?? { text: data });
+                  markAtLive();
                 }}
                 onResize={onResize}
                 fixedGrid={paneGrid}
@@ -546,24 +646,35 @@ export default function TerminalScreen() {
               />
             ) : null}
             {!atLive && phase !== 'connecting' ? (
-              <View style={{ position: 'absolute', bottom: 12, right: 12 }}>
-                <PillButton
-                  compact
-                  tone="soft"
-                  icon={IconArrowDown}
-                  label="Latest"
-                  accessibilityLabel="Jump to latest"
-                  onPress={jumpToLatest}
-                />
-              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Jump to latest"
+                onPress={jumpToLatest}
+                style={({ pressed }) => ({
+                  position: 'absolute',
+                  bottom: 12,
+                  right: 12,
+                  width: 36,
+                  height: 36,
+                  borderRadius: 18,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: pressed ? colors.navIndicator : colors.surface,
+                  borderWidth: 1,
+                  borderColor: colors.borderStrong,
+                })}>
+                <Icon as={IconArrowDown} size="md" tone="text" />
+              </Pressable>
             ) : null}
           </View>
 
           {/* Keys and the line field only while this phone can type: the design's disconnected / watching page is the banner over the output. */}
           {typing ? (
             <>
-              <View style={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: 4, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.chrome }}>{keyRow}</View>
-              <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 12, backgroundColor: colors.chrome }}>{composer}</View>
+              <View style={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: inputMode === 'direct' ? 10 : 4, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.chrome }}>{keyRow}</View>
+              {inputMode === 'compose' ? (
+                <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 12, backgroundColor: colors.chrome }}>{composer}</View>
+              ) : null}
             </>
           ) : null}
         </KeyboardInset>
