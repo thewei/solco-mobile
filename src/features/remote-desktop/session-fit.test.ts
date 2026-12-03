@@ -94,6 +94,20 @@ describe('window fit', () => {
     expect(r.peer.fits()).toEqual([{ type: 'window.fit', viewport: landscape, stageWidth: 750 }]);
   });
 
+  it('a screen that measures a couple of points differently a moment later is the same fit, a real change is not', async () => {
+    const r = await rig();
+    r.session.setViewport(portrait);
+    r.mac(windowState);
+    r.mac(fittedState);
+    r.peer.control.length = 0;
+    r.session.setViewport({ ...portrait, h: portrait.h + 2 }); // the status bar settling
+    await vi.advanceTimersByTimeAsync(FIT_DEBOUNCE_MS + 20);
+    expect(r.peer.fits()).toEqual([]);
+    r.session.setViewport({ ...portrait, h: portrait.h + 30 }); // a keyboard-sized change is a new fit
+    await vi.advanceTimersByTimeAsync(FIT_DEBOUNCE_MS + 20);
+    expect(r.peer.fits()).toHaveLength(1);
+  });
+
   it('a Display Size is asked of the Mac with the fit, and choosing another one re-fits at that width', async () => {
     const r = await rig();
     r.session.setViewport(portrait);

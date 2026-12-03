@@ -124,6 +124,13 @@ export interface RdSnapshot {
  */
 export const FIT_GRACE_MS = 20_000;
 /** A rotation re-fits once the phone has settled; a burst of layout changes is one fit. */
+/** Two screens that differ by no more than this many points (size and insets) get the same fit. */
+const FIT_SAME_SCREEN_PT = 4;
+function viewportsClose(a: RdViewport, b: RdViewport): boolean {
+  const near = (x: number, y: number) => Math.abs(x - y) <= FIT_SAME_SCREEN_PT;
+  return a.scale === b.scale && near(a.w, b.w) && near(a.h, b.h) && near(a.insets.top, b.insets.top) && near(a.insets.bottom, b.insets.bottom) && near(a.insets.left, b.insets.left) && near(a.insets.right, b.insets.right);
+}
+
 export const FIT_DEBOUNCE_MS = 300;
 /** How long Fit waits for the Mac to say a window it was asked to give back is back. */
 export const FIT_OFF_WAIT_MS = 3_000;
@@ -167,6 +174,8 @@ export class RdSession {
   private viewportTimer: ReturnType<typeof setTimeout> | null = null;
   /** The window + viewport the Mac was last asked to fit (not asked twice for the same). */
   private fitSent: string | null = null;
+  /** The window, width and screen behind `fitSent`: a screen that moves by a few points (the status bar settling) is not a new fit. */
+  private fitSentFor: { win: string; stageWidth: number | undefined; vp: RdViewport } | null = null;
   /** The frame rate the user chose; 0 = never chose (the Mac's own 30). */
   private fpsWanted: 0 | 30 | 60 = 0;
   private fitBlockedFor: string | null = null;
@@ -405,7 +414,15 @@ export class RdSession {
       const stageWidth = stageWidthFor(this.snap.fit.size, this.viewport, floor); // ignored by a Mac that fits on a real screen
       const key = `${win.id}|${JSON.stringify(this.viewport)}|${stageWidth}`;
       if (this.fitSent === key) return;
+      const was = this.fitSentFor;
+      if (this.fitSent !== null && was && was.win === win.id && was.stageWidth === stageWidth && viewportsClose(was.vp, this.viewport)) {
+        // 2026-12-03 real phone: the screen measured 764 then 766 pt a second later, and the second fit cost the Mac another resize
+        // and capture restart (a second of black). A change this small is the same fit.
+        this.fitSent = key;
+        return;
+      }
       this.fitSent = key;
+      this.fitSentFor = { win: win.id, stageWidth, vp: this.viewport };
       this.send.windowFit(this.viewport, stageWidth);
     } else {
       this.fitSent = null;
