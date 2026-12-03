@@ -44,7 +44,7 @@ import { createNativeChatController, type ChatOps } from '@/features/chat/chat-c
 import type { ChatViewModel } from '@/features/chat/chat-view-model';
 import { COORDINATOR_CHAT_PREFIX, coordinatorHistoryFrame, isCoordinatorChatId } from '@/features/chat/coordinator-history';
 import { chatOpMode } from '@/features/chat/op-mode';
-import { refusalText } from '@/features/chat/refusals';
+import { NOT_CONNECTED, opsThrough, paneChatOps, sentence } from '@/features/chat/pane-chat-ops';
 import {
   buildLaunchBody,
   createLaunchAttempts,
@@ -59,7 +59,6 @@ import {
 import { flattenPanes, paneRoute, paneTitle } from '@/features/host/pane-model';
 import { adoptableCoordinatorPane, CancelledError, COORDINATOR_AGENT_UNAVAILABLE, conversationWord, coordinatorStartAgent, sendWhenReady, waitForCoordinatorPane } from '@/features/host/personal-agent-model';
 import { useAssistantDetail, useChatStream, useCoordinatorChat, useGitStatus, useHostInstance, useTreeV3 } from '@/features/host/queries-v3';
-import { HostV3Error } from '@/lib/host-client-v3';
 import { pickAttachment } from '@/lib/pick-attachment';
 import { useAfterTransition } from '@/lib/use-after-transition';
 import { useHostV3 } from '@/lib/host-v3-provider';
@@ -67,14 +66,6 @@ import { useChatPrefsStore } from '@/state/chat-prefs-store';
 import { IconAlertTriangle, IconDotsVertical, IconFolder } from '@/theme/glyphs';
 import { colors, radii, spacing, type as typeScale } from '@/theme/tokens';
 
-/** A Host refusal as the sentence the page shows. */
-function sentence(e: unknown): Error {
-  const failure = e instanceof HostV3Error ? e : null;
-  return new Error(refusalText(failure?.code, failure?.message ?? String(e)));
-}
-
-
-const NOT_CONNECTED = 'Not connected.';
 const PENDING_PREFIX = 'pending-';
 
 interface PendingLaunch {
@@ -391,7 +382,36 @@ export default function ChatScreen() {
   const [pageState, setPageState] = useState<ChatViewModel | null>(null);
   const opMode = chatOpMode({ pending: pending !== null, pane, offlineId: assistantId });
   const opsRef = useRef<ChatOps | null>(null);
+  // What every pane does lives in features/chat/pane-chat-ops (the Terminal's agent composer shares it); this screen adds the
+  // launch and Assistant paths in front of send / stop / catalog / files.
+  const paneOps = paneChatOps(
+    {
+      client,
+      instance: instance ?? null,
+      pane,
+      served: { queue: queueServed, queueEdit: queueEditServed, attach: attachServed, voice: voiceServed },
+      queueBlocked: promptPending,
+    },
+    {
+      openTerminal,
+      older,
+      canReview: () => reviewWorkspace !== null,
+      changedFiles: () => changedCount,
+      review,
+      pickFile: async () => {
+        try {
+          return await pickAttachment();
+        } catch (e) {
+          throw e instanceof Error ? e : new Error('Could not read the file.');
+        }
+      },
+      openMicrophoneSettings: () => void Linking.openSettings(),
+      provider: () => (pending ? title : undefined),
+      outline: () => useChatPrefsStore.getState().chatOutline,
+    },
+  );
   opsRef.current = {
+    ...paneOps,
     send: async (text, interrupt) => {
       if (opMode === 'pending') {
         if (inFlight.current) throw new Error('The agent is still starting — one moment.');
@@ -402,23 +422,11 @@ export default function ChatScreen() {
         await startConversation(text);
         return;
       }
-      if (!client || !instance || !pane) throw new Error(NOT_CONNECTED);
-      await client.sendChat(instance, pane, interrupt ? { text, interrupt: true } : { text }).catch((e: unknown) => {
-        throw sentence(e);
-      });
+      await paneOps.send(text, interrupt);
     },
     stop: async () => {
       if (opMode === 'pending') throw new Error('Nothing is running yet.');
-      if (!client || !instance || !pane) throw new Error(NOT_CONNECTED);
-      await client.stopChat(instance, pane).catch((e: unknown) => {
-        throw sentence(e);
-      });
-    },
-    answer: async (request) => {
-      if (!client || !instance || !pane) throw new Error(NOT_CONNECTED);
-      await client.answerChat(instance, pane, request).catch((e: unknown) => {
-        throw sentence(e);
-      });
+      await paneOps.stop();
     },
     catalog: async () => {
       // While pending (before a real pane is adopted) the page gets the folder's draft catalog — the same one compose's page reads.
@@ -426,121 +434,21 @@ export default function ChatScreen() {
         if (!client || !instance || !pending.target || !pending.kind) throw new Error(NOT_CONNECTED);
         return client.draftCatalog(instance, draftFolder(pending.target), pending.kind);
       }
-      if (!client || !instance || !pane) throw new Error(NOT_CONNECTED);
-      return client.chatCatalog(instance, pane);
+      return paneOps.catalog();
     },
-    openTerminal,
-    older,
     files: async (token) => {
       if (opMode === 'pending' && pending) {
         if (!client || !instance || !pending.target) return [];
         return client.draftFiles(instance, draftFolder(pending.target), token);
       }
-      if (!client || !instance || !pane) return [];
-      return client.chatFiles(instance, pane, token);
+      return paneOps.files(token);
     },
-    canReview: () => reviewWorkspace !== null,
-    changedFiles: () => changedCount,
-    review,
-    canQueue: () => queueServed && pane !== null && !promptPending,
-    queue: async (text) => {
-      if (!client || !instance || !pane) throw new Error('The agent has not started yet.');
-      await client.sendChat(instance, pane, { text, queue: true }).catch((e: unknown) => {
-        throw sentence(e);
-      });
-    },
-    cancelQueued: async () => {
-      if (!client || !instance || !pane) throw new Error('The agent has not started yet.');
-      await client.cancelQueued(instance, pane).catch((e: unknown) => {
-        throw sentence(e);
-      });
-    },
-    cancelQueuedItem: async (requestId) => {
-      if (!client || !instance || !pane) throw new Error('The agent has not started yet.');
-      await client.cancelQueuedItem(instance, pane, requestId).catch((e: unknown) => {
-        throw sentence(e);
-      });
-    },
-    canEdit: () => queueEditServed,
-    editQueuedItem: async (requestId, text) => {
-      if (!client || !instance || !pane) throw new Error('The agent has not started yet.');
-      await client.editQueuedItem(instance, pane, requestId, text).catch((e: unknown) => {
-        throw sentence(e);
-      });
-    },
-    moveQueuedItem: async (requestId, to) => {
-      if (!client || !instance || !pane) throw new Error('The agent has not started yet.');
-      await client.moveQueuedItem(instance, pane, requestId, to).catch((e: unknown) => {
-        throw sentence(e);
-      });
-    },
-    subagent: async (id) => {
-      if (!client || !instance || !pane) throw new Error('The agent has not started yet.');
-      return client.chatSubagent(instance, pane, id).catch((e: unknown) => {
-        throw sentence(e);
-      });
-    },
-    canAttach: () => attachServed,
-    pickFile: async () => {
-      try {
-        return await pickAttachment();
-      } catch (e) {
-        throw e instanceof Error ? e : new Error('Could not read the file.');
-      }
-    },
-    uploadFile: async (file) => {
-      if (!client || !instance) throw new Error(NOT_CONNECTED);
-      const upload = pane
-        ? client.uploadAttachment(instance, pane, file)
-        : client.uploadDraftAttachment(instance, file);
-      return upload.catch((e: unknown) => {
-        throw sentence(e);
-      });
-    },
-    canVoice: () => voiceServed,
-    transcribe: async (audioBase64, mime) => {
-      if (!client) throw new Error(NOT_CONNECTED);
-      const reply = await client.transcribe({ dataBase64: audioBase64, ...(mime ? { mime } : {}) }).catch((e: unknown) => {
-        throw sentence(e);
-      });
-      return reply.text;
-    },
-    openMicrophoneSettings: () => void Linking.openSettings(),
-    provider: () => (pending ? title : undefined),
-    outline: () => useChatPrefsStore.getState().chatOutline,
   };
   const controller = useMemo(
     () =>
       createNativeChatController(
         conversationId,
-        {
-          send: (text, interrupt) => opsRef.current!.send(text, interrupt),
-          stop: () => opsRef.current!.stop(),
-          answer: (request) => opsRef.current!.answer(request),
-          catalog: () => opsRef.current!.catalog(),
-          openTerminal: () => opsRef.current!.openTerminal(),
-          older: () => opsRef.current!.older(),
-          files: (token) => opsRef.current!.files(token),
-          canReview: () => opsRef.current!.canReview(),
-          changedFiles: () => opsRef.current!.changedFiles?.(),
-          review: (path) => opsRef.current!.review(path),
-          canQueue: () => opsRef.current!.canQueue(),
-          queue: (text) => opsRef.current!.queue(text),
-          cancelQueued: () => opsRef.current!.cancelQueued(),
-          cancelQueuedItem: (requestId) => opsRef.current!.cancelQueuedItem(requestId),
-          canEdit: () => opsRef.current!.canEdit(),
-          editQueuedItem: (requestId, text) => opsRef.current!.editQueuedItem(requestId, text),
-          moveQueuedItem: (requestId, to) => opsRef.current!.moveQueuedItem(requestId, to),
-          subagent: (id) => opsRef.current!.subagent(id),
-          canAttach: () => opsRef.current!.canAttach(),
-          pickFile: () => opsRef.current!.pickFile(),
-          uploadFile: (file) => opsRef.current!.uploadFile(file),
-          canVoice: () => opsRef.current!.canVoice(),
-          transcribe: (audioBase64, mime) => opsRef.current!.transcribe(audioBase64, mime),
-          openMicrophoneSettings: () => opsRef.current!.openMicrophoneSettings(),
-          provider: () => opsRef.current!.provider?.(),
-          outline: () => opsRef.current!.outline?.() ?? false,
-        },
+        opsThrough(opsRef),
         setPageState,
       ),
     [conversationId],
