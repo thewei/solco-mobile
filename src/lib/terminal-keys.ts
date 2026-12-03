@@ -122,14 +122,14 @@ export function normalizePasteText(raw: string): string {
 }
 
 /**
- * Wraps multiline paste text in xterm bracketed paste sequences (mode 2004)
- * so shells receive multiline commands as one paste instead of executing line
- * by line. Single-line text is returned unchanged.
+ * Prepares clipboard or multiline composer text for Host `input` messages:
+ * normalizes CRLF/CR to LF and strips stray NUL/ESC control characters.
+ * Bracketed-paste framing is intentionally left to Host/Herdr (`pane.send_input`
+ * / `coreDeliverLine`) so multiline text is never double-bracketed or rejected
+ * by herdr-core's ESC guard.
  */
 export function encodeTerminalPaste(raw: string): string {
-  const clean = normalizePasteText(raw);
-  if (!clean.includes('\n')) return clean;
-  return `${ESC}[200~${clean}${ESC}[201~`;
+  return normalizePasteText(raw);
 }
 
 /** Tracks estimated scrollback offset (lines above live bottom) for takeover scrolling. */

@@ -55,10 +55,10 @@ describe('terminal key row', () => {
     expect(new Set(KEY_ROW.map((key) => key.id)).size).toBe(KEY_ROW.length);
   });
 
-  it('normalizes CRLF/control chars and brackets multiline pastes safely', () => {
+  it('normalizes CRLF/control chars for safe Host paste without client-side double bracketing', () => {
     expect(normalizePasteText('echo 1\r\necho 2\r\u001b[31mhi\u0000')).toBe('echo 1\necho 2\n[31mhi');
     expect(encodeTerminalPaste('ls -la')).toBe('ls -la');
-    expect(encodeTerminalPaste('echo 1\r\necho 2')).toBe('\u001b[200~echo 1\necho 2\u001b[201~');
+    expect(encodeTerminalPaste('echo 1\r\necho 2')).toBe('echo 1\necho 2');
     expect(nextScrollOffset(0, 12)).toBe(12);
     expect(nextScrollOffset(12, -20)).toBe(0);
     expect(ignoresMods('ctrl+d')).toBe(true);
