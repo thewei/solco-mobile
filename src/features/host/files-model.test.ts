@@ -4,7 +4,7 @@ import type { FileContent } from '@/contracts/host-v3';
 
 import { HostV3Error } from '@/lib/host-client-v3';
 
-import { attachText, baseName, codeLines, markWords, openable, parentDir, previewNotice, searchFailure, searchNote, sizeLabel } from './files-model';
+import { attachText, baseName, codeLines, markWords, openable, parentDir, previewNotice, searchFailure, searchNote, sizeLabel, workspaceRelativePath } from './files-model';
 
 const file = (patch: Partial<FileContent>): FileContent => ({ workspaceId: 'w1', path: 'a', name: 'a', flavor: 'text', size: 1, ...patch });
 
@@ -61,5 +61,23 @@ describe('files model', () => {
     expect(searchFailure(new HostV3Error('transport', 'timed out'), 'Test-Mac')).toEqual({ title: 'Search failed', text: 'Can’t reach Test-Mac. Check the connection, then try again.', retry: true });
     expect(searchFailure(new HostV3Error('http', 'x', { status: 502, code: 'files_failed' }), 'Mac')).toMatchObject({ title: 'Search failed', retry: true });
     expect(searchFailure(new Error('boom'), 'Mac')).toMatchObject({ retry: true });
+  });
+});
+
+describe('workspaceRelativePath', () => {
+  it('maps absolute paths inside the Workspace to relative ones', () => {
+    expect(workspaceRelativePath('/Users/me/proj', '/Users/me/proj/docs/a.md')).toBe('docs/a.md');
+    expect(workspaceRelativePath('/Users/me/proj/', '/Users/me/proj/a.md')).toBe('a.md');
+  });
+  it('keeps relative paths, trimming ./', () => {
+    expect(workspaceRelativePath('/Users/me/proj', './src/a.ts')).toBe('src/a.ts');
+    expect(workspaceRelativePath(undefined, 'README.md')).toBe('README.md');
+  });
+  it('refuses paths outside the Workspace', () => {
+    expect(workspaceRelativePath('/Users/me/proj', '/Users/me/other/a.md')).toBeNull();
+    expect(workspaceRelativePath('/Users/me/proj', '/Users/me/projx/a.md')).toBeNull();
+    expect(workspaceRelativePath('/Users/me/proj', '~/.ssh/config')).toBeNull();
+    expect(workspaceRelativePath('/Users/me/proj', '../x.md')).toBeNull();
+    expect(workspaceRelativePath(undefined, '/abs/a.md')).toBeNull();
   });
 });

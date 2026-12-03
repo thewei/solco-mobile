@@ -17,6 +17,21 @@ export function parentDir(path: string): string {
   return i < 0 ? '' : path.slice(0, i);
 }
 
+/**
+ * A path an agent wrote in Chat, as the Workspace-relative path the Files view takes — or null when it is not inside this Workspace
+ * (a `~` path, or an absolute path elsewhere on the Mac), which the phone cannot browse.
+ */
+export function workspaceRelativePath(cwd: string | undefined, path: string): string | null {
+  if (path.startsWith('~')) return null;
+  if (path.startsWith('/')) {
+    const root = (cwd ?? '').replace(/\/+$/, '');
+    if (!root || !path.startsWith(`${root}/`)) return null;
+    return path.slice(root.length + 1) || null;
+  }
+  const clean = path.replace(/^(\.\/)+/, '');
+  return clean && !clean.startsWith('../') ? clean : null;
+}
+
 export function sizeLabel(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   if (bytes >= 1024) return `${(bytes / 1024).toFixed(bytes >= 10 * 1024 ? 0 : 1)} KB`;

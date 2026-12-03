@@ -35,6 +35,7 @@ import { Text } from 'tamagui';
 
 import { AssistantDock } from '@/components/assistant-dock';
 import { NativeChatView } from '@/components/chat/native-chat-view';
+import { MarkdownFileContext, type MarkdownFileRef } from '@/components/chat/native-markdown';
 import { EmptyState } from '@/components/empty-state';
 import { KeyboardInset } from '@/components/keyboard-inset';
 import { Menu, MenuItem, MenuRule } from '@/components/menu';
@@ -45,6 +46,7 @@ import type { ChatViewModel } from '@/features/chat/chat-view-model';
 import { COORDINATOR_CHAT_PREFIX, coordinatorHistoryFrame, isCoordinatorChatId } from '@/features/chat/coordinator-history';
 import { chatOpMode } from '@/features/chat/op-mode';
 import { NOT_CONNECTED, opsThrough, paneChatOps, sentence } from '@/features/chat/pane-chat-ops';
+import { workspaceRelativePath } from '@/features/host/files-model';
 import {
   buildLaunchBody,
   createLaunchAttempts,
@@ -215,6 +217,18 @@ export default function ChatScreen() {
     if (!filesWorkspace) return;
     router.push({ pathname: '/files/[workspaceId]', params: { workspaceId: filesWorkspace.id, instance: instance ?? '', title: filesWorkspace.label } });
   }, [router, filesWorkspace, instance]);
+
+  // A local-file link in an assistant message opens that file in the Files view when it lies inside this pane's Workspace.
+  const openMarkdownFile = useCallback(
+    ({ path }: MarkdownFileRef): boolean => {
+      if (!filesWorkspace) return false;
+      const relative = workspaceRelativePath(filesWorkspace.cwd, path);
+      if (!relative) return false;
+      router.push({ pathname: '/files/view', params: { workspaceId: filesWorkspace.id, instance: instance ?? '', title: filesWorkspace.label, path: relative } });
+      return true;
+    },
+    [router, filesWorkspace, instance],
+  );
 
   // The changes card opens Review for this pane's Workspace; a file link opens it with that file's diff already open.
   const reviewWorkspace = useMemo(() => (gitServed && pane ? (located?.workspace ?? null) : null), [gitServed, located, pane]);
@@ -561,14 +575,16 @@ export default function ChatScreen() {
         <View style={{ flex: 1 }}>
           {pageState && settled ? (
             <Fade style={StyleSheet.absoluteFill}>
-              <NativeChatView
-                state={pageState}
-                controller={controller}
-                conversationId={conversationId}
-                seedDraft={promptPending ? seedPrompt : seedDraft}
-                openSubagent={openSubagent}
-                onReady={() => setPageReady(true)}
-              />
+              <MarkdownFileContext.Provider value={filesWorkspace ? openMarkdownFile : null}>
+                <NativeChatView
+                  state={pageState}
+                  controller={controller}
+                  conversationId={conversationId}
+                  seedDraft={promptPending ? seedPrompt : seedDraft}
+                  openSubagent={openSubagent}
+                  onReady={() => setPageReady(true)}
+                />
+              </MarkdownFileContext.Provider>
             </Fade>
           ) : null}
           {!pageReady ? (

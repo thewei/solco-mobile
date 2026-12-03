@@ -6,44 +6,12 @@ import {
   contextLevel,
   formatContextTokens,
   matchComposerTrigger,
-  parseMarkdownBlocks,
   shortModelName,
   shortenModelName,
   effortShortLabel,
   effortTone,
   toolGroupSummary,
 } from './chat-format';
-
-describe('parseMarkdownBlocks', () => {
-  it('parses headings, code fences, lists, quotes, rules, and paragraphs', () => {
-    const md = [
-      '# Title',
-      '',
-      'Hello **world** with `code`.',
-      '',
-      '> quoted line',
-      '',
-      '- item one',
-      '- item two',
-      '',
-      '```ts',
-      'const x = 1;',
-      '```',
-      '',
-      '---',
-    ].join('\n');
-
-    const blocks = parseMarkdownBlocks(md);
-    expect(blocks).toEqual([
-      { kind: 'heading', level: 1, text: 'Title' },
-      { kind: 'paragraph', text: 'Hello **world** with `code`.' },
-      { kind: 'quote', text: 'quoted line' },
-      { kind: 'list', items: ['item one', 'item two'] },
-      { kind: 'code', lang: 'ts', code: 'const x = 1;' },
-      { kind: 'rule' },
-    ]);
-  });
-});
 
 describe('matchComposerTrigger', () => {
   it('matches slash, dollar, and at triggers at start, after space, and after CJK', () => {
