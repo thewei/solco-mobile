@@ -34,13 +34,12 @@ describe('system push Mac ownership', () => {
 });
 
 describe('notificationColdStartRoute', () => {
-  it('accepts validated Chat, Feedback, Vault, Automation and Activity routes', () => {
+  it('accepts validated Chat, Feedback, Automation and Activity routes', () => {
     expect(notificationColdStartRoute({ route: JSON.stringify({ pathname: '/chat/[paneId]', params: { paneId: 'w1:p1', instance: 'main' } }) })).toEqual({
       pathname: '/chat/[paneId]',
       params: { paneId: 'w1:p1', instance: 'main' },
     });
     expect(notificationColdStartRoute({ route: JSON.stringify('/feedback') })).toEqual({ pathname: '/feedback' });
-    expect(notificationColdStartRoute({ route: JSON.stringify({ pathname: '/vault' }) })).toEqual({ pathname: '/vault' });
     expect(notificationColdStartRoute({ route: JSON.stringify({ pathname: '/automations/[name]', params: { name: 'nightly' } }) })).toEqual({
       pathname: '/automations/[name]',
       params: { name: 'nightly' },

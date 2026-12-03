@@ -10,11 +10,11 @@ import { Platform, ScrollView } from 'react-native';
 import { ListRow, Section } from '@/components/list-group';
 import { Screen } from '@/components/screen';
 import { useKnownCapabilities } from '@/features/host/known-capabilities';
-import { useHostAutomations, useHostFeedback, useHostInstance, useHostVault, usePersonalAgentOverview, useTreeV3 } from '@/features/host/queries-v3';
+import { useHostAutomations, useHostFeedback, useHostInstance, usePersonalAgentOverview, useTreeV3 } from '@/features/host/queries-v3';
 import { APPEARANCE_LABEL } from '@/lib/appearance';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { useAppearanceStore } from '@/state/appearance-store';
-import { IconBell, IconClock, IconDeviceDesktop, IconDeviceLaptop, IconFolders, IconInbox, IconKey, IconPalette, IconSparkles } from '@/theme/glyphs';
+import { IconBell, IconClock, IconDeviceDesktop, IconDeviceLaptop, IconFolders, IconInbox, IconPalette, IconSparkles } from '@/theme/glyphs';
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -26,7 +26,6 @@ export default function SettingsScreen() {
   const overview = usePersonalAgentOverview(caps?.personalAgent === true);
   const automations = useHostAutomations(caps?.automations === true);
   const feedback = useHostFeedback(caps?.feedback === true);
-  const vault = useHostVault(caps?.vault === true);
   const tree = useTreeV3(instance);
   const assistants = overview.data?.assistants.length;
   const workspaces = tree.data?.workspaces.length;
@@ -41,7 +40,7 @@ export default function SettingsScreen() {
           {caps?.remoteDesktop ? <ListRow icon={IconDeviceLaptop} label="Remote Desktop" onPress={() => router.push('/desktop')} /> : null}
           {Platform.OS === 'android' ? <ListRow icon={IconBell} label="Notifications" onPress={() => router.push('/notifications')} /> : null}
         </Section>
-        {caps?.personalAgent || caps?.automations || caps?.feedback || caps?.vault ? (
+        {caps?.personalAgent || caps?.automations || caps?.feedback ? (
           <Section title="Agents">
             {caps.personalAgent ? (
               <ListRow
@@ -52,7 +51,6 @@ export default function SettingsScreen() {
               />
             ) : null}
             {caps.feedback ? <ListRow icon={IconInbox} label="Feedback" detailFade detail={feedback.data && feedback.data.waiting > 0 ? `${feedback.data.waiting} waiting` : undefined} onPress={() => router.push('/feedback')} /> : null}
-            {caps.vault ? <ListRow icon={IconKey} label="Vault" detailFade detail={vault.data && vault.data.approvals.length > 0 ? `${vault.data.approvals.length} waiting` : undefined} onPress={() => router.push('/vault')} /> : null}
             {caps.automations ? <ListRow icon={IconClock} label="Automations" detailFade detail={automations.data ? String(automations.data.automations.length) : undefined} onPress={() => router.push('/automations')} /> : null}
           </Section>
         ) : null}

@@ -31,7 +31,6 @@ const ALLOWED_COLD_START_PATHNAMES = new Set([
   '/chat/[paneId]',
   '/terminal/[terminalId]',
   '/feedback',
-  '/vault',
   '/automations/[name]',
   '/assistants/[id]',
   '/assistants/group/[id]',

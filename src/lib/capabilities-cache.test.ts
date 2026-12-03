@@ -26,7 +26,7 @@ describe('capabilities cache', () => {
   it('reports no change when the same answer is remembered again', () => {
     const cache = rememberCaps({}, 'h|', caps)!;
     expect(rememberCaps(cache, 'h|', { ...caps })).toBeNull();
-    expect(rememberCaps(cache, 'h|', { ...caps, vault: true })).not.toBeNull();
+    expect(rememberCaps(cache, 'h|', { ...caps, automations: true })).not.toBeNull();
   });
 
   it('ignores an empty key and caps the number of hosts kept', () => {
