@@ -23,6 +23,7 @@ import { EmptyState } from '@/components/empty-state';
 import { Icon } from '@/components/icon';
 import { PillButton } from '@/components/pill-button';
 import { SearchField } from '@/components/search-field';
+import { askToShow } from '@/features/feedback/ask-focus';
 import type { FeedbackAnswer, FeedbackAsk, FeedbackContextRef, FeedbackThreadSummary } from '@/contracts/host-v3';
 import {
   OFFLINE_MARK,
@@ -283,6 +284,10 @@ export function NativeFeedbackView({
 
   const readyFired = useRef(false);
   const prevBack = useRef(backSignal);
+  const scrollRef = useRef<ScrollView>(null);
+  // The ask a notification named (with its thread), and the thread whose opening position has been set.
+  const landing = useRef<{ thread: string; ask: string } | null>(null);
+  const positioned = useRef('');
 
   const load = useCallback(
     async (threadId: string, search: string, isManual = false) => {
@@ -292,6 +297,7 @@ export function NativeFeedbackView({
         setView(res);
         setError(null);
         if (res.webUrl) onWebUrl(res.webUrl);
+        if (res.focus?.thread) landing.current = { thread: res.focus.thread, ask: res.focus.ask };
         if (res.focus?.thread && res.focus.thread !== threadId) {
           setSelectedId(res.focus.thread);
         }
@@ -318,6 +324,11 @@ export function NativeFeedbackView({
     const timer = setInterval(() => void load(selectedId, query), 4000);
     return () => clearInterval(timer);
   }, [load, selectedId, query]);
+
+  // Opening a thread positions it again; leaving one forgets where it was.
+  useEffect(() => {
+    positioned.current = '';
+  }, [selectedId]);
 
   // App-bar Back returns from thread detail to list
   useEffect(() => {
@@ -397,6 +408,7 @@ export function NativeFeedbackView({
     const detail = view.detail && view.detail.id === selectedId ? view.detail : null;
     return (
       <ScrollView
+        ref={scrollRef}
         style={{ flex: 1, backgroundColor: colors.canvas }}
         contentContainerStyle={styles.detailContent}
         keyboardShouldPersistTaps="handled"
@@ -425,6 +437,14 @@ export function NativeFeedbackView({
               return (
                 <View
                   key={ask.id}
+                  // A thread opens on the ask that needs the user (or the one a notification named), not on the task at the top.
+                  onLayout={(event) => {
+                    if (positioned.current === selectedId) return;
+                    const named = landing.current?.thread === selectedId ? landing.current.ask : undefined;
+                    if (askToShow(detail.asks ?? [], named) !== ask.id) return;
+                    positioned.current = selectedId;
+                    scrollRef.current?.scrollTo({ y: Math.max(0, event.nativeEvent.layout.y - 12), animated: false });
+                  }}
                   style={[
                     styles.card,
                     {
