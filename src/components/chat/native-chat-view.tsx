@@ -84,8 +84,14 @@ export function NativeChatView({
   // Stay pinned to the tail while the content grows (first layout, lazily rendered
   // older rows, new turns, streaming text). A one-shot scrollToEnd after mount lands
   // on estimated row heights; following every growth does not.
-  const followTail = useCallback(() => {
-    if (pinnedRef.current) listRef.current?.scrollToEnd({ animated: false });
+  const followTail = useCallback((_w: number, h: number) => {
+    if (!pinnedRef.current) return;
+    // Measured, not estimated: scrollToEnd() works from guessed row heights, and a call made inside the layout event is
+    // dropped by the native view. The next frame, with the real content height as the target (the native side clamps it
+    // to the true end), lands on the last line.
+    requestAnimationFrame(() => {
+      if (pinnedRef.current) listRef.current?.scrollToOffset({ offset: h, animated: false });
+    });
   }, []);
 
   // Open requested subagent once it appears in state
