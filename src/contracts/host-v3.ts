@@ -1585,7 +1585,7 @@ export const rdInfoSchema = z.object({
   requireApproval: z.boolean(),
   tiers: z.array(rdTierSchema),
   /** Optional features of this Mac; absent on a Mac that predates them. */
-  capabilities: z.object({ windows: z.boolean().optional(), stage: z.boolean().optional(), clipboardMedia: z.boolean().optional(), scrollFling: z.boolean().optional(), region: z.boolean().optional() }).optional(),
+  capabilities: z.object({ windows: z.boolean().optional(), stage: z.boolean().optional(), clipboardMedia: z.boolean().optional(), scrollFling: z.boolean().optional(), region: z.boolean().optional(), native: z.boolean().optional() }).optional(),
 });
 export type RdInfo = z.infer<typeof rdInfoSchema>;
 
@@ -1670,6 +1670,8 @@ const rdStateFields = {
   /** The encoded frame's pixel size while `region` is set (the block's own pixels); absent = `width` × `height`. */
   frameWidth: z.number().int().optional(),
   frameHeight: z.number().int().optional(),
+  /** The video is the whole picture at the Mac display's own pixels (`view.region` with `native`); `frameWidth`/`frameHeight` hold its size. */
+  native: z.boolean().optional(),
   /** The Mac's pointer is drawn in the video. */
   cursor: z.boolean(),
   /** The Mac's own screens are blacked out (anti-peek); the picture here is unchanged. */
@@ -1794,7 +1796,7 @@ export const rdPhoneMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('display.select'), displayId: z.string() }),
   z.object({ type: z.literal('quality.set'), tier: rdTierSchema, fps: z.union([z.literal(30), z.literal(60)]).optional() }),
   /** Zoomed in: capture just this block (null = the whole picture again). Only sent to a Mac that lists `capabilities.region`. */
-  z.object({ type: z.literal('view.region'), region: rdRegionSchema.nullable() }),
+  z.object({ type: z.literal('view.region'), region: rdRegionSchema.nullable(), native: z.boolean().optional() }),
   z.object({ type: z.literal('cursor.set'), visible: z.boolean() }),
   z.object({ type: z.literal('privacy.set'), on: z.boolean() }),
   z.object({ type: z.literal('unlock.request') }),

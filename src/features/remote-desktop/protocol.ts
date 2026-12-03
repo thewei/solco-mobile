@@ -96,6 +96,10 @@ export function createSender(emit: (out: Outgoing) => void, displayId?: () => st
     regionSet(region: RdRegion | null) {
       control({ type: 'view.region', region });
     },
+    /** Zoomed in on a direct link: the whole picture at the Mac display's own pixels (`regionSet(null)` ends it). Only for a Mac that lists `capabilities.native`. */
+    nativeSet() {
+      control({ type: 'view.region', region: null, native: true });
+    },
     cursorSet(visible: boolean) {
       control({ type: 'cursor.set', visible });
     },

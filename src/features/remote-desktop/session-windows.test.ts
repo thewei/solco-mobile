@@ -140,7 +140,9 @@ describe('window mode', () => {
     const r = await rig('view');
     r.session.send.regionSet({ x: 0.2, y: 0.2, w: 0.4, h: 0.4 });
     r.session.send.regionSet(null);
-    expect(r.peer.sent().map((m) => m.type)).toEqual(['view.region', 'view.region']);
+    r.session.send.nativeSet();
+    expect(r.peer.sent().map((m) => m.type)).toEqual(['view.region', 'view.region', 'view.region']);
+    expect(r.peer.sent().at(-1)).toMatchObject({ type: 'view.region', region: null, native: true });
   });
 
   it('after a lost link the new (idle) link shows the same window again', async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { clampViewport, IDENTITY_VIEWPORT, toViewPoint, zoomAt, type Viewport } from './geometry';
-import { FULL_REGION, nextRegionRequest, regionCovers, regionNearEdge, regionRenderTerms, regionRenderViewport, REGION_MIN_ZOOM, requestRegion, visibleRegion, type Region } from './region';
+import { FULL_REGION, nextNativeRequest, nextRegionRequest, regionCovers, regionNearEdge, regionRenderTerms, regionRenderViewport, REGION_MIN_ZOOM, requestRegion, visibleRegion, type Region } from './region';
 
 /** The frame the Mac would encode for a block: the block's pixel aspect, any scale. */
 const frameOf = (r: Region, k = 0.8) => ({ w: r.w * 1600 * k, h: r.h * 1000 * k });
@@ -209,5 +209,31 @@ describe('regionRenderTerms', () => {
     near(v.zoom, vp.zoom * t.kz);
     near(v.panX, vp.panX + vp.zoom * t.qx);
     near(v.panY, vp.panY + vp.zoom * t.qy);
+  });
+});
+
+describe('nextNativeRequest', () => {
+  const v = { w: 420, h: 900 }; // layout units
+  const c = { w: 1728, h: 1080 }; // the tier's frame
+  const ratio = 3;
+  const fitW = 420; // the picture fills the width at zoom 1
+  const at = (zoom: number): Viewport => ({ zoom, panX: 0, panY: 0 });
+  // the picture spans fitW * ratio = 1260 screen pixels at zoom 1, against a 1728-wide frame: native pays from 1728 / 1260 = 1.37
+  it('asks for native once the screen needs more pixels than the frame holds', () => {
+    expect(nextNativeRequest(v, c, at(1), ratio, false)).toBeUndefined();
+    expect(nextNativeRequest(v, c, at(1.3), ratio, false)).toBeUndefined();
+    expect(nextNativeRequest(v, c, at(1.5), ratio, false)).toBe(true);
+    expect(fitW * ratio * 1.5).toBeGreaterThan(c.w);
+  });
+
+  it('leaves native only well below the point it entered, so the edge of the zoom does not flip the capture', () => {
+    expect(nextNativeRequest(v, c, at(1.5), ratio, true)).toBeUndefined();
+    expect(nextNativeRequest(v, c, at(1.3), ratio, true)).toBeUndefined(); // between the two thresholds
+    expect(nextNativeRequest(v, c, at(1.1), ratio, true)).toBe(false);
+  });
+
+  it('does nothing before the layout is known', () => {
+    expect(nextNativeRequest({ w: 0, h: 0 }, c, at(3), ratio, false)).toBeUndefined();
+    expect(nextNativeRequest(v, { w: 0, h: 0 }, at(3), ratio, false)).toBeUndefined();
   });
 });

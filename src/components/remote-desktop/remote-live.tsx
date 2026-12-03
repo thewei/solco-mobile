@@ -171,7 +171,7 @@ const RECONNECT_REASON: Record<string, string> = {
   helper_failed: 'the Mac is restarting capture',
 };
 
-export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = false, flingOk = false, regionOk = false, onChooseApp }: { session: RdSession; snap: RdSnapshot; onEnd: () => void; /** The Mac offers window mode (`Info.capabilities.windows`). */ windowsOk?: boolean; /** The Mac moves clipboard images and files (`Info.capabilities.clipboardMedia`). */ mediaOk?: boolean; /** The Mac runs the glide after a flick (`Info.capabilities.scrollFling`). */ flingOk?: boolean; /** The Mac captures just the zoomed-in block on request (`Info.capabilities.region`). */ regionOk?: boolean; /** Open the Apps page over this session. */ onChooseApp?: () => void }) {
+export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = false, flingOk = false, regionOk = false, nativeOk = false, onChooseApp }: { session: RdSession; snap: RdSnapshot; onEnd: () => void; /** The Mac offers window mode (`Info.capabilities.windows`). */ windowsOk?: boolean; /** The Mac moves clipboard images and files (`Info.capabilities.clipboardMedia`). */ mediaOk?: boolean; /** The Mac runs the glide after a flick (`Info.capabilities.scrollFling`). */ flingOk?: boolean; /** The Mac captures just the zoomed-in block on request (`Info.capabilities.region`). */ regionOk?: boolean; /** The Mac sends the whole picture at its display's own pixels on request (`Info.capabilities.native`). */ nativeOk?: boolean; /** Open the Apps page over this session. */ onChooseApp?: () => void }) {
   const insets = useSafeAreaInsets();
   const [viewport, setViewport] = useState<Viewport>(IDENTITY_VIEWPORT);
   // A window the app would not narrow to the phone shows short (whole width, bars above and below); the user can switch to reading mode: the full height, panned along the width. Never automatic.
@@ -370,6 +370,7 @@ export function RemoteLive({ session, snap, onEnd, windowsOk = false, mediaOk = 
         fill={fillMode}
         flingOk={flingOk}
         regionOk={regionOk}
+        nativeOk={nativeOk}
         onShort={setShort}
         onTouchBegan={() => {
           setBars(false);

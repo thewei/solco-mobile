@@ -17,7 +17,7 @@ import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withDecay,
 import { scheduleOnRN } from 'react-native-worklets';
 import { Text } from 'tamagui';
 
-import { FULL_REGION, nextRegionRequest, regionRenderTerms, type Region } from '@/features/remote-desktop/region';
+import { FULL_REGION, nextNativeRequest, nextRegionRequest, regionRenderTerms, type Region } from '@/features/remote-desktop/region';
 import { GestureEngine, type GestureMode, type Swipe3 } from '@/features/remote-desktop/gestures';
 import { containRect, fillHeightViewport, heightFill, IDENTITY_VIEWPORT, panBounds, settleViewport, SHORT_FILL, toNormalized, zoomAt, type Size, type Viewport } from '@/features/remote-desktop/geometry';
 import type { RdSnapshot, RdSession } from '@/features/remote-desktop/session';
@@ -57,6 +57,7 @@ export function RemoteSurface({
   onSwipe3,
   flingOk = false,
   regionOk = false,
+  nativeOk = false,
 }: {
   session: RdSession;
   snap: RdSnapshot;
@@ -77,6 +78,8 @@ export function RemoteSurface({
   flingOk?: boolean;
   /** The Mac captures just the zoomed-in block on request (`Info.capabilities.region`). */
   regionOk?: boolean;
+  /** The Mac sends the whole picture at its display's own pixels on request (`Info.capabilities.native`); used while the link is a direct LAN pair. */
+  nativeOk?: boolean;
 }) {
   const [view, setView] = useState<Size>({ w: 0, h: 0 });
   // The viewport the touch handler works on; the `viewport` prop is only its (throttled) echo.
@@ -129,13 +132,29 @@ export function RemoteSurface({
   // Zoomed in and at rest: ask the Mac for just the block on screen, so the pixels are real instead of stretched. What the Mac
   // confirms (`state.region`) decides the next ask; an answer that never comes is not asked again until the state changes.
   const lastAsked = useRef<Region | null | undefined>(undefined);
-  const confirmedKey = `${snap.state?.region?.x}|${snap.state?.region?.y}|${snap.state?.region?.w}|${snap.state?.region?.h}|${snap.state?.displayId}|${snap.state?.target}|${content.w}x${content.h}`;
+  const nativeAsked = useRef<boolean | undefined>(undefined);
+  // Native whole picture beats a block that must be re-aimed on every pan, but costs bandwidth: only on a direct pair
+  // (or while it already runs, so one stats blip does not tear it down).
+  const native = snap.state?.native === true;
+  const nativeOn = regionOk && nativeOk && (snap.stats?.pathType === 'host' || native);
+  const confirmedKey = `${native}|${snap.state?.region?.x}|${snap.state?.region?.y}|${snap.state?.region?.w}|${snap.state?.region?.h}|${snap.state?.displayId}|${snap.state?.target}|${content.w}x${content.h}`;
   useEffect(() => {
     lastAsked.current = undefined;
+    nativeAsked.current = undefined;
   }, [confirmedKey]);
   const lastSentAt = useRef(0);
   useEffect(() => {
     if (!regionOk || !snap.state || view.w <= 0 || content.w <= 0) return;
+    if (nativeOn) {
+      const timer = setTimeout(() => {
+        const ask = nextNativeRequest(live.current.view, live.current.content, vp.current, PixelRatio.get(), live.current.native);
+        if (ask === undefined || ask === nativeAsked.current) return;
+        nativeAsked.current = ask;
+        if (ask) session.send.nativeSet();
+        else session.send.regionSet(null);
+      }, REGION_SETTLE_MS);
+      return () => clearTimeout(timer);
+    }
     // Mid-gesture: re-aim the block before the view runs off it (a black edge otherwise), at a bounded rate.
     if (Date.now() - lastSentAt.current >= REGION_LEAD_GAP_MS) {
       const lead = nextRegionRequest(live.current.view, live.current.content, vp.current, live.current.region, true);
@@ -154,13 +173,13 @@ export function RemoteSurface({
     }, REGION_SETTLE_MS);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the timer reads the latest layout through refs
-  }, [regionOk, viewport.zoom, viewport.panX, viewport.panY, confirmedKey, view.w, view.h, session]);
+  }, [regionOk, nativeOn, viewport.zoom, viewport.panX, viewport.panY, confirmedKey, view.w, view.h, session]);
   const swipe = useRef(onSwipe3);
   swipe.current = onSwipe3;
 
   // The engine reads the latest values through a ref, so it is built once per session.
-  const live = useRef({ view, content, gestureMode, control: snap.mode === 'full', macWidth: display?.width ?? 1440, flingOk, region });
-  live.current = { view, content, gestureMode, control: snap.mode === 'full', macWidth: display?.width ?? 1440, flingOk, region };
+  const live = useRef({ view, content, gestureMode, control: snap.mode === 'full', macWidth: display?.width ?? 1440, flingOk, region, native });
+  live.current = { view, content, gestureMode, control: snap.mode === 'full', macWidth: display?.width ?? 1440, flingOk, region, native };
   const report = useRef(onViewport);
   report.current = onViewport;
   const echo = useRef(viewport);

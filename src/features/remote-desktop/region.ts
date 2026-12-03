@@ -158,3 +158,21 @@ export function nextRegionRequest(view: Size, content: Size, vp: Viewport, confi
   const muchLarger = confirmed.w > wanted.w + REGION_RESHARPEN || confirmed.h > wanted.h + REGION_RESHARPEN;
   return covers && !muchLarger ? undefined : wanted;
 }
+
+/** The frame is asked to go native when the screen needs this share more pixels than it holds; below `NATIVE_LEAVE` it goes back. */
+export const NATIVE_ENTER = 1.05;
+export const NATIVE_LEAVE = 0.9;
+
+/**
+ * Native whole picture (2026-12-03): zoomed in on a fast link, ask the Mac for the picture at its display's own pixels
+ * instead of re-aiming a block on every pan; the pan is then only the phone's own transform, nothing to wait for.
+ * `framePx` is the picture's width in the tier's frame (what the Mac sends otherwise), `ratio` the screen's pixel ratio.
+ * `true` = ask for native, `false` = back to the tier's frame, `undefined` = leave it. Only at rest; the thresholds differ
+ * so the edge of the zoom does not flip the capture back and forth.
+ */
+export function nextNativeRequest(view: Size, content: Size, vp: Viewport, ratio: number, native: boolean): boolean | undefined {
+  if (view.w <= 0 || content.w <= 0) return undefined;
+  const need = vp.zoom * containRect(view, content).w * ratio; // the screen pixels the picture's width spans
+  if (!native) return need > content.w * NATIVE_ENTER ? true : undefined;
+  return need < content.w * NATIVE_LEAVE ? false : undefined;
+}
