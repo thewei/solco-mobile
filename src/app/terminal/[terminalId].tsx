@@ -39,7 +39,7 @@ import { historyFailure, tailLines } from '@/features/host/terminal-history-mode
 import type { TerminalSession } from '@/lib/host-client-v3';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { adoptPaneGrid } from '@/lib/pane-grid';
-import { composeTyped, consumeMod, cycleMod, encodeTerminalPaste, ignoresMods, keyInput, nextScrollOffset, normalizePasteText, type ModState } from '@/lib/terminal-keys';
+import { composeTyped, consumeMod, cycleMod, encodeTerminalPaste, hardwareKeyInput, ignoresMods, keyInput, nextScrollOffset, normalizePasteText, type ModState } from '@/lib/terminal-keys';
 import { clampFontSize, DEFAULT_PREFS, snapshotTheme, TERMINAL_THEMES, type TerminalThemeName } from '@/lib/terminal-prefs';
 import { loadPrefs, readBlob, savePrefs, writeBlob } from '@/lib/local-stores';
 import { addSnippet, getRecent, parseSnippets, removeSnippet, rememberLine, serializeSnippets, type Snippet } from '@/lib/terminal-snippets';
@@ -426,6 +426,13 @@ export default function TerminalScreen() {
           accessibilityLabel="Type a line"
           value={draft}
           onChangeText={(text) => setDraft(normalizePasteText(text))}
+          onKeyPress={({ nativeEvent }) => {
+            const hw = hardwareKeyInput(nativeEvent.key, { ctrl: ctrlArmed, alt: altArmed }, draft === '');
+            if (!hw) return;
+            setCtrlState((s) => consumeMod(s));
+            setAltState((s) => consumeMod(s));
+            sessionRef.current?.sendInput(hw);
+          }}
           onFocus={() => setComposerFocused(true)}
           onBlur={() => setComposerFocused(false)}
           onSubmitEditing={sendLine}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { composeTyped, consumeMod, cycleMod, encodeTerminalPaste, FN_ROW, ignoresMods, isRepeatKey, KEY_ROW, keyInput, nextScrollOffset, normalizePasteText } from './terminal-keys';
+import { composeTyped, consumeMod, cycleMod, encodeTerminalPaste, FN_ROW, hardwareKeyInput, ignoresMods, isRepeatKey, KEY_ROW, keyInput, nextScrollOffset, normalizePasteText } from './terminal-keys';
 
 const none = { ctrl: false, alt: false };
 
@@ -69,5 +69,12 @@ describe('terminal key row', () => {
     expect(cycleMod('locked')).toBe('off');
     expect(consumeMod('armed')).toBe('off');
     expect(consumeMod('locked')).toBe('locked');
+    expect(hardwareKeyInput('Escape', none, false)).toEqual({ keys: ['esc'] });
+    expect(hardwareKeyInput('ArrowUp', none, true)).toEqual({ keys: ['up'] });
+    expect(hardwareKeyInput('ArrowUp', none, false)).toBeNull();
+    expect(hardwareKeyInput('Tab', none, true)).toEqual({ keys: ['tab'] });
+    expect(hardwareKeyInput('Tab', none, false)).toBeNull();
+    expect(hardwareKeyInput('PageUp', none, true)).toEqual({ text: '\u001b[5~' });
+    expect(hardwareKeyInput('a', none, true)).toBeNull();
   });
 });

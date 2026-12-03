@@ -136,3 +136,29 @@ export function encodeTerminalPaste(raw: string): string {
 export function nextScrollOffset(current: number, deltaLines: number): number {
   return Math.max(0, current + deltaLines);
 }
+
+const HARDWARE_KEY_MAP: Record<string, string> = {
+  Escape: 'esc',
+  Tab: 'tab',
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  Home: 'home',
+  End: 'end',
+  PageUp: 'pgup',
+  PageDown: 'pgdn',
+};
+
+/**
+ * Maps a hardware/Bluetooth keyboard key press from the composer TextInput to a
+ * terminal key sequence. Escape always forwards; Tab, arrows, and navigation
+ * keys forward when the composer draft is empty so shell history and completion
+ * work naturally with an external keyboard without breaking text editing.
+ */
+export function hardwareKeyInput(key: string, mods: Mods, draftEmpty: boolean): TerminalInput | null {
+  const mapped = HARDWARE_KEY_MAP[key];
+  if (!mapped) return null;
+  if (mapped !== 'esc' && !draftEmpty) return null;
+  return keyInput(mapped, mods);
+}
