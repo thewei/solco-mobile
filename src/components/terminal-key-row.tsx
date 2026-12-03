@@ -1,14 +1,16 @@
 // [INPUT]: the sticky Ctrl/Alt state and a press callback from the terminal screen.
-// [OUTPUT]: TerminalKeyRow — the terminal's one horizontally scrollable key row (Esc Tab Ctrl Alt ^C arrows Home End PgUp PgDn, an Fn page with F1-F12, shell symbols and, in a takeover, a Mouse toggle).
+// [OUTPUT]: TerminalKeyRow — the terminal's one horizontally scrollable key row (Esc Tab Ctrl Alt ^C arrows Home End PgUp PgDn, an Fn page with F1-F12, shell symbols and, in a takeover, a Mouse toggle), plus a chevron that pages the row while keys are still off-screen.
 // [POS]: Always visible above the composer, keyboard up or down (2026-11-07: the library's own Android row is hidden so there is a single row).
 //        A key fires when the finger lifts (a swipe that scrolls the row never types anything: the ScrollView takes the
 //        touch and the press is cancelled); a held arrow/paging key fires once after HOLD_MS and then repeats.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { Text } from 'tamagui';
 
+import { Icon } from '@/components/icon';
 import { FN_ROW, isRepeatKey, KEY_ROW, type KeyDef, type ModState } from '@/lib/terminal-keys';
+import { IconChevronRight } from '@/theme/glyphs';
 import { colors, metrics, type as typeScale } from '@/theme/tokens';
 
 // A held repeat key types its first character this long after the finger lands; a quick tap types it on lift instead.
@@ -38,6 +40,25 @@ export function TerminalKeyRow({
   mode?: { direct: boolean; onToggle: () => void };
 }) {
   const [fn, setFn] = useState(false);
+  // The row scrolls, but a key is the same colour as the bar, so a half-hidden key shows nothing: a chevron at the right
+  // end says there is more, and pages the row when pressed (2026-12-03: the arrow keys sat unseen off-screen).
+  const [more, setMore] = useState(false);
+  const rowRef = useRef<ScrollView>(null);
+  const scrollPos = useRef({ x: 0, view: 0, content: 0 });
+  const measure = () => {
+    const m = scrollPos.current;
+    setMore(m.content > 0 && m.x + m.view < m.content - 4);
+  };
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollPos.current.x = e.nativeEvent.contentOffset.x;
+    scrollPos.current.view = e.nativeEvent.layoutMeasurement.width;
+    scrollPos.current.content = e.nativeEvent.contentSize.width;
+    measure();
+  };
+  const onLayout = (e: LayoutChangeEvent) => {
+    scrollPos.current.view = e.nativeEvent.layout.width;
+    measure();
+  };
   const press = useRef(onKey);
   press.current = onKey;
   const delay = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -75,7 +96,20 @@ export function TerminalKeyRow({
 
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-      <ScrollView horizontal style={{ flex: 1 }} showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={{ gap: 6, alignItems: 'center' }}>
+      <ScrollView
+        ref={rowRef}
+        horizontal
+        style={{ flex: 1 }}
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="always"
+        scrollEventThrottle={32}
+        onScroll={onScroll}
+        onLayout={onLayout}
+        onContentSizeChange={(w) => {
+          scrollPos.current.content = w;
+          measure();
+        }}
+        contentContainerStyle={{ gap: 6, alignItems: 'center' }}>
         {(fn ? FN_ROW : KEY_ROW).map((key) => {
           const modState: ModState = key.id === 'ctrl' ? ctrlState : key.id === 'alt' ? altState : 'off';
           const armed = modState !== 'off';
@@ -145,6 +179,16 @@ export function TerminalKeyRow({
           </Pressable>
         ) : null}
       </ScrollView>
+      {more ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Show more keys"
+          hitSlop={6}
+          onPress={() => rowRef.current?.scrollTo({ x: scrollPos.current.x + scrollPos.current.view * 0.8, animated: true })}
+          style={({ pressed }) => ({ width: 24, height: metrics.touch, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: pressed ? colors.navIndicator : 'transparent' })}>
+          <Icon as={IconChevronRight} size="sm" tone="muted" />
+        </Pressable>
+      ) : null}
       {mode ? (
         <>
           <View style={{ width: 1, height: 22, backgroundColor: colors.border }} />
