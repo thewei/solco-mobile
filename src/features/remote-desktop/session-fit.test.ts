@@ -94,6 +94,20 @@ describe('window fit', () => {
     expect(r.peer.fits()).toEqual([{ type: 'window.fit', viewport: landscape, stageWidth: 750 }]);
   });
 
+  it('turning the phone back and forth fits for each orientation it settles in, never staying on the old one', async () => {
+    const r = await rig();
+    r.session.setViewport(portrait);
+    r.mac(windowState);
+    r.mac(fittedState);
+    r.peer.control.length = 0;
+    for (const vp of [landscape, portrait, landscape]) {
+      r.session.setViewport(vp);
+      await vi.advanceTimersByTimeAsync(FIT_DEBOUNCE_MS + 10);
+      r.mac(fittedState); // the Mac answers each fit with a state message, which reconciles again
+    }
+    expect(r.peer.fits().map((m) => (m as { viewport: RdViewport }).viewport)).toEqual([landscape, portrait, landscape]);
+  });
+
   it('a screen that measures a couple of points differently a moment later is the same fit, a real change is not', async () => {
     const r = await rig();
     r.session.setViewport(portrait);
