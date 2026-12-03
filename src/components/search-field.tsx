@@ -14,8 +14,12 @@ export function SearchField({ value, onChangeText, placeholder, autoFocus = true
   const [focused, setFocused] = useState(false);
   return (
     <View
+      // Not `flex: 1`: its zero flex-basis beats `height` in a column parent (a page body) and collapses the box to a line.
+      // Grow/shrink with an auto basis fills the bar's row and still keeps its 48 dp in a column.
       style={{
-        flex: 1,
+        flexGrow: 1,
+        flexShrink: 1,
+        flexBasis: 'auto',
         minWidth: 0,
         height: metrics.barButton,
         marginRight: 4,

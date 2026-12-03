@@ -497,7 +497,7 @@ export function NativeFeedbackView({
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
       <View style={styles.searchWrap}>
-        <SearchField value={query} onChangeText={setQuery} placeholder="Search threads…" />
+        <SearchField value={query} onChangeText={setQuery} placeholder="Search threads…" autoFocus={false} />
       </View>
 
       {view.stale && !view.refreshing ? (
