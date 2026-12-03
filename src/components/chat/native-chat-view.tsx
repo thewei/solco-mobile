@@ -47,6 +47,8 @@ export function NativeChatView({
 }: NativeChatViewProps) {
   const listRef = useRef<FlatList<ChatTurn>>(null);
   const [atBottom, setAtBottom] = useState(true);
+  // Mirror of atBottom for callbacks that must not re-create on every scroll event.
+  const pinnedRef = useRef(true);
   const [unreadCount, setUnreadCount] = useState(0);
   const [composerFocused, setComposerFocused] = useState(false);
   const [externalDraft, setExternalDraft] = useState<{ seq: number; text: string } | null>(null);
@@ -69,18 +71,22 @@ export function NativeChatView({
     }
   }, [onReady]);
 
-  // Auto-scroll to tail when new turns arrive and user hasn't scrolled up
+  // Unread bookkeeping when new turns arrive while the user is reading history.
+  // Following the tail itself is onContentSizeChange's job (below).
   useEffect(() => {
     const count = state.turns.length;
-    if (count > prevTurnCount.current) {
-      if (atBottom) {
-        requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
-      } else {
-        setUnreadCount((n) => n + (count - prevTurnCount.current));
-      }
+    if (count > prevTurnCount.current && !atBottom) {
+      setUnreadCount((n) => n + (count - prevTurnCount.current));
     }
     prevTurnCount.current = count;
   }, [state.turns.length, atBottom]);
+
+  // Stay pinned to the tail while the content grows (first layout, lazily rendered
+  // older rows, new turns, streaming text). A one-shot scrollToEnd after mount lands
+  // on estimated row heights; following every growth does not.
+  const followTail = useCallback(() => {
+    if (pinnedRef.current) listRef.current?.scrollToEnd({ animated: false });
+  }, []);
 
   // Open requested subagent once it appears in state
   const handleOpenSubagent = useCallback(
@@ -108,11 +114,13 @@ export function NativeChatView({
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
     const nearBottom = distanceFromBottom <= 64;
+    pinnedRef.current = nearBottom;
     setAtBottom(nearBottom);
     if (nearBottom) setUnreadCount(0);
   }, []);
 
   const scrollToBottom = useCallback(() => {
+    pinnedRef.current = true;
     setAtBottom(true);
     setUnreadCount(0);
     listRef.current?.scrollToEnd({ animated: true });
@@ -170,6 +178,7 @@ export function NativeChatView({
             renderItem={renderTurn}
             contentContainerStyle={styles.listContent}
             onScroll={handleScroll}
+            onContentSizeChange={followTail}
             scrollEventThrottle={100}
             keyboardShouldPersistTaps="handled"
             ListHeaderComponent={
