@@ -103,6 +103,7 @@ export default function TerminalScreen() {
   // True from the Mac taking the terminal back until this phone takes it over again (names the banner).
   const [macTookBack, setMacTookBack] = useState(false);
   const [draft, setDraft] = useState('');
+  const [composerFocused, setComposerFocused] = useState(false);
   // Takeover mouse mode (key row ‘Mouse’): one finger drives the program's mouse instead of scrolling.
   const [mouseMode, setMouseMode] = useState(false);
   const [ctrlArmed, setCtrlArmed] = useState(false);
@@ -370,11 +371,22 @@ export default function TerminalScreen() {
         style={({ pressed }) => ({ width: metrics.touch, height: metrics.touch, borderRadius: metrics.touch / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? colors.navIndicator : 'transparent' })}>
         <Icon as={IconBookmark} size="lg" tone="muted" />
       </Pressable>
-      <View style={{ flex: 1, minWidth: 0, borderRadius: 24, backgroundColor: colors.composer, borderWidth: 1, borderColor: colors.composerBorder, paddingHorizontal: 14 }}>
+      <View
+        style={{
+          flex: 1,
+          minWidth: 0,
+          borderRadius: 24,
+          backgroundColor: colors.composer,
+          borderWidth: 1,
+          borderColor: composerFocused ? colors.borderStrong : colors.composerBorder,
+          paddingHorizontal: 14,
+        }}>
         <TextInput
           accessibilityLabel="Type a line"
           value={draft}
           onChangeText={(text) => setDraft(text.replace(/[\r\n]+/g, ' '))}
+          onFocus={() => setComposerFocused(true)}
+          onBlur={() => setComposerFocused(false)}
           onSubmitEditing={sendLine}
           multiline
           submitBehavior="submit"
@@ -383,7 +395,14 @@ export default function TerminalScreen() {
           placeholder="Type a line, then send"
           placeholderTextColor={colors.textMuted}
           returnKeyType="send"
-          style={{ minHeight: 46, maxHeight: 116, paddingVertical: 11.5, color: colors.text, fontSize: typeScale.body.fontSize, lineHeight: typeScale.body.lineHeight }}
+          style={{
+            minHeight: composerFocused ? 48 : 36,
+            maxHeight: 160,
+            paddingVertical: composerFocused ? 11.5 : 8,
+            color: colors.text,
+            fontSize: typeScale.body.fontSize,
+            lineHeight: typeScale.body.lineHeight,
+          }}
         />
       </View>
       <Pressable

@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { matchComposerTrigger, parseMarkdownBlocks, shortModelName } from './chat-format';
+import {
+  buildTurnSegments,
+  catalogHasCompact,
+  contextLevel,
+  formatContextTokens,
+  matchComposerTrigger,
+  parseMarkdownBlocks,
+  shortModelName,
+  toolGroupSummary,
+} from './chat-format';
 
 describe('parseMarkdownBlocks', () => {
   it('parses headings, code fences, lists, quotes, rules, and paragraphs', () => {
@@ -51,5 +60,38 @@ describe('shortModelName', () => {
   it('strips provider prefix and date suffix', () => {
     expect(shortModelName('anthropic/claude-sonnet-4-20250514')).toBe('claude-sonnet-4');
     expect(shortModelName('gpt-5.1')).toBe('gpt-5.1');
+  });
+});
+
+describe('buildTurnSegments', () => {
+  it('preserves chronological order and aggregates only adjacent same-kind steps', () => {
+    const segs = buildTurnSegments({
+      steps: [
+        { kind: 'thinking', text: 'first thought' },
+        { kind: 'thinking', text: 'second thought' },
+        { kind: 'tool', toolName: 'Read', toolInput: 'a.ts' },
+        { kind: 'tool', toolName: 'Read', toolInput: 'b.ts' },
+        { kind: 'narration', text: 'Intermediate note' },
+        { kind: 'thinking', text: 'after edit' },
+        { kind: 'tool', toolName: 'Bash', toolInput: 'pnpm test' },
+        { kind: 'narration', text: 'Done.' },
+      ],
+    });
+    expect(segs.map((s) => s.kind)).toEqual(['thinking', 'tools', 'text', 'thinking', 'tools', 'text']);
+    expect(segs[0]?.kind === 'thinking' ? segs[0].items : []).toEqual(['first thought', 'second thought']);
+    expect(segs[1]?.kind === 'tools' ? toolGroupSummary(segs[1].items) : '').toBe('2 tool calls · Read ×2');
+  });
+});
+
+describe('context helpers', () => {
+  it('formats token counts, computes levels, and detects /compact', () => {
+    expect(formatContextTokens(850)).toBe('850');
+    expect(formatContextTokens(132400)).toBe('132k');
+    expect(formatContextTokens(1_200_000)).toBe('1.2M');
+    expect(contextLevel(0.5)).toBe('');
+    expect(contextLevel(0.75)).toBe('warn');
+    expect(contextLevel(0.92)).toBe('full');
+    expect(catalogHasCompact([{ name: '/compact', insert: '/compact' }])).toBe(true);
+    expect(catalogHasCompact([{ name: '/clear', insert: '/clear' }])).toBe(false);
   });
 });

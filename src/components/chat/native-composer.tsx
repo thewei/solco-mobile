@@ -1,15 +1,23 @@
 // [INPUT]: ChatViewModel, conversationId, optional seedDraft/injectedDraft, and NativeChatController callbacks.
-// [OUTPUT]: NativeChatComposer — native React Native composer with focus-expanded toolbar, `/` `$` `@` completion
-//           tray, model & thinking-effort sheet, attachment chips, context usage indicator, Send / Queue / Stop.
-// [POS]: Native replacement for solco/frontend composer.tsx on mobile; zero WebView dependency.
+// [OUTPUT]: NativeChatComposer — native React Native composer with focus-aware auto-growing height (28→48→200px),
+//           `/` `$` `@` completion tray, standalone Model & Thinking-effort switchers, SVG context progress ring
+//           with detail sheet & /compact action, attachment chips, Send / Queue / Stop.
+// [POS]: Native replacement for solco/frontend composer.tsx + context.tsx on mobile; zero WebView dependency.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import Svg, { Circle } from 'react-native-svg';
 
 import { Icon } from '@/components/icon';
 import { OptionSheet } from '@/components/option-sheet';
-import { matchComposerTrigger, shortModelName } from '@/features/chat/chat-format';
+import {
+  catalogHasCompact,
+  contextLevel,
+  formatContextTokens,
+  matchComposerTrigger,
+  shortModelName,
+} from '@/features/chat/chat-format';
 import type { ChatViewCatalog, ChatViewModel } from '@/features/chat/chat-view-model';
 import {
   IconCheck,
@@ -25,6 +33,38 @@ import { colors, radii, type as typeScale } from '@/theme/tokens';
 
 // In-memory per-conversation draft retention across route transitions.
 const draftCache = new Map<string, string>();
+
+const RING_RADIUS = 6.5;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+function ContextRing({ fraction, level }: { fraction: number | null; level: '' | 'warn' | 'full' }) {
+  const stroke =
+    level === 'full'
+      ? colors.danger
+      : level === 'warn'
+        ? colors.attention
+        : fraction === null
+          ? colors.textSubtle
+          : colors.textMuted;
+  const clamped = fraction === null ? 1 : Math.max(0.02, Math.min(1, fraction));
+  return (
+    <Svg width={18} height={18} viewBox="0 0 18 18">
+      <Circle cx={9} cy={9} r={RING_RADIUS} fill="none" stroke={colors.borderStrong} strokeWidth={2.2} />
+      <Circle
+        cx={9}
+        cy={9}
+        r={RING_RADIUS}
+        fill="none"
+        stroke={stroke}
+        strokeWidth={2.2}
+        strokeDasharray={fraction === null ? undefined : `${clamped * RING_CIRCUMFERENCE} ${RING_CIRCUMFERENCE}`}
+        strokeLinecap="round"
+        rotation={-90}
+        origin="9, 9"
+      />
+    </Svg>
+  );
+}
 
 export interface NativeChatComposerProps {
   conversationId: string;
@@ -63,6 +103,9 @@ export function NativeChatComposer({
   const [catalog, setCatalog] = useState<ChatViewCatalog | null>(null);
   const [fileHits, setFileHits] = useState<string[]>([]);
   const [modelSheetOpen, setModelSheetOpen] = useState(false);
+  const [effortSheetOpen, setEffortSheetOpen] = useState(false);
+  const [selectedEffort, setSelectedEffort] = useState<string>('');
+  const [contextSheetOpen, setContextSheetOpen] = useState(false);
 
   // Sync draft when conversation switches
   useEffect(() => {
@@ -70,6 +113,9 @@ export function NativeChatComposer({
     setText(cached !== undefined ? cached : seedDraft);
     setAttachments([]);
     setError(null);
+    setModelSheetOpen(false);
+    setEffortSheetOpen(false);
+    setContextSheetOpen(false);
   }, [conversationId, seedDraft]);
 
   // External draft injection (e.g., tapping "Reuse" on a sent user turn)
@@ -187,30 +233,42 @@ export function NativeChatComposer({
     }
   };
 
-  const contextRatio =
-    state.contextTokens && state.contextWindow && state.contextWindow > 0
-      ? Math.round((state.contextTokens / state.contextWindow) * 100)
-      : null;
+  const usedTokens = state.contextTokens ?? 0;
+  const windowTokens = state.contextWindow ?? 0;
+  const contextFraction =
+    usedTokens > 0 && windowTokens > 0 ? Math.min(1, usedTokens / windowTokens) : null;
+  const ctxLevel = contextFraction !== null ? contextLevel(contextFraction) : '';
+  const contextPct = contextFraction !== null ? Math.round(contextFraction * 100) : null;
+  const hasCompact = catalogHasCompact(catalog?.commands);
 
   const modelLabel = shortModelName(state.model || catalog?.defaultModel);
   const hasModelControl = Boolean(catalog?.canSwitchModel || catalog?.modelPicker);
   const hasUserTurn = state.turns.some((t) => t.user);
   const placeholder = hasUserTurn ? 'Message…' : '@ file · / commands · $ skills';
-  const showToolbar = focused || attachments.length > 0 || text.length > 0 || isWorking;
+  const showToolbar = focused || attachments.length > 0 || text.length > 0 || isWorking || usedTokens > 0;
 
-  const currentModelObj = catalog?.models.find((m) => m.id === state.model);
-  const efforts = currentModelObj?.efforts?.length ? currentModelObj.efforts : (catalog?.efforts ?? []);
+  const efforts = useMemo(() => {
+    const currentModelObj = catalog?.models.find(
+      (m) =>
+        state.model &&
+        (m.id === state.model || m.id.endsWith(`/${state.model}`) || state.model.startsWith(`${m.id} (`)),
+    );
+    return currentModelObj?.efforts?.length ? currentModelObj.efforts : (catalog?.efforts ?? []);
+  }, [catalog, state.model]);
+  const effortLabel = useMemo(() => {
+    if (efforts.length === 0) return '';
+    if (state.model) {
+      const matched = efforts.find(
+        (e) => e.send === `/model ${state.model}` || state.model!.includes(`(${e.label})`),
+      );
+      if (matched) return matched.label;
+    }
+    if (selectedEffort && efforts.some((e) => e.label === selectedEffort)) return selectedEffort;
+    return 'Effort';
+  }, [efforts, state.model, selectedEffort]);
 
   return (
     <View style={styles.wrap}>
-      {contextRatio !== null && contextRatio >= 92 ? (
-        <View style={styles.contextHint}>
-          <Text style={{ color: colors.attention, fontSize: typeScale.micro.fontSize }}>
-            Context is {contextRatio}% full · Consider /compact
-          </Text>
-        </View>
-      ) : null}
-
       {error ? (
         <Text style={{ color: colors.danger, fontSize: typeScale.micro.fontSize, paddingHorizontal: 6 }}>
           {error}
@@ -291,7 +349,14 @@ export function NativeChatComposer({
             placeholderTextColor={colors.textSubtle}
             multiline
             maxLength={32_000}
-            style={[styles.input, { color: colors.text }]}
+            style={[
+              styles.input,
+              {
+                color: colors.text,
+                minHeight: focused ? 48 : 28,
+                maxHeight: 200,
+              },
+            ]}
           />
 
           {/* Compact resting send button when not expanded */}
@@ -324,20 +389,48 @@ export function NativeChatComposer({
                   accessibilityLabel="Model"
                   onPress={() => setModelSheetOpen(true)}
                   style={[styles.modelChip, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}>
-                  <Text numberOfLines={1} style={{ color: colors.textMuted, fontSize: typeScale.micro.fontSize, maxWidth: 130 }}>
+                  <Text numberOfLines={1} style={{ color: colors.textMuted, fontSize: typeScale.micro.fontSize, maxWidth: 112 }}>
                     {modelLabel || 'Model'}
                   </Text>
                   <Icon as={IconChevronDown} size="sm" tone="muted" />
                 </Pressable>
               ) : null}
-              {contextRatio !== null && contextRatio >= 70 ? (
-                <Text style={{ color: contextRatio >= 90 ? colors.attention : colors.textSubtle, fontSize: typeScale.micro.fontSize }}>
-                  {contextRatio}%
-                </Text>
+              {efforts.length > 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Thinking effort"
+                  onPress={() => setEffortSheetOpen(true)}
+                  style={[styles.modelChip, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}>
+                  <Icon as={IconSparkles} size="sm" tone="muted" />
+                  <Text numberOfLines={1} style={{ color: colors.textMuted, fontSize: typeScale.micro.fontSize, maxWidth: 72 }}>
+                    {effortLabel}
+                  </Text>
+                  <Icon as={IconChevronDown} size="sm" tone="muted" />
+                </Pressable>
               ) : null}
             </View>
 
             <View style={styles.toolRight}>
+              {usedTokens > 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Context window"
+                  onPress={() => setContextSheetOpen(true)}
+                  style={[styles.ringBtn, { backgroundColor: contextSheetOpen ? colors.surfaceRaised : 'transparent' }]}>
+                  <ContextRing fraction={contextFraction} level={ctxLevel} />
+                  {ctxLevel && contextPct !== null ? (
+                    <Text
+                      style={{
+                        color: ctxLevel === 'full' ? colors.danger : colors.attention,
+                        fontSize: typeScale.micro.fontSize,
+                        fontWeight: '600',
+                      }}>
+                      {contextPct}%
+                    </Text>
+                  ) : null}
+                </Pressable>
+              ) : null}
+
               {isWorking ? (
                 <Pressable
                   accessibilityRole="button"
@@ -378,8 +471,8 @@ export function NativeChatComposer({
         ) : null}
       </View>
 
-      {/* Model & Thinking effort sheet */}
-      <OptionSheet visible={modelSheetOpen} title="Model & thinking" onClose={() => setModelSheetOpen(false)}>
+      {/* Model switcher sheet */}
+      <OptionSheet visible={modelSheetOpen} title="Switch model" onClose={() => setModelSheetOpen(false)}>
         <View style={{ gap: 10 }}>
           {catalog?.modelNote ? (
             <Text style={{ color: colors.textMuted, fontSize: typeScale.micro.fontSize }}>{catalog.modelNote}</Text>
@@ -397,7 +490,7 @@ export function NativeChatComposer({
             </Pressable>
           ) : null}
           {catalog?.models.map((m) => {
-            const active = m.id === state.model;
+            const active = m.id === state.model || Boolean(state.model && m.id.endsWith(`/${state.model}`));
             return (
               <Pressable
                 key={m.id}
@@ -414,31 +507,92 @@ export function NativeChatComposer({
               </Pressable>
             );
           })}
-          {efforts.length > 0 ? (
-            <View style={{ gap: 6, marginTop: 6 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Icon as={IconSparkles} size="sm" tone="muted" />
-                <Text style={{ color: colors.textMuted, fontSize: typeScale.micro.fontSize, fontWeight: '600' }}>
-                  Thinking effort
+        </View>
+      </OptionSheet>
+
+      {/* Standalone Thinking effort sheet */}
+      <OptionSheet visible={effortSheetOpen} title="Thinking effort" onClose={() => setEffortSheetOpen(false)}>
+        <View style={{ gap: 10 }}>
+          {catalog?.effortNote ? (
+            <Text style={{ color: colors.textMuted, fontSize: typeScale.micro.fontSize }}>{catalog.effortNote}</Text>
+          ) : null}
+          {efforts.map((eff) => {
+            const active = eff.label === effortLabel;
+            return (
+              <Pressable
+                key={eff.label}
+                onPress={() => {
+                  setEffortSheetOpen(false);
+                  setSelectedEffort(eff.label);
+                  void onSend(eff.send).catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                }}
+                style={[styles.sheetRow, { backgroundColor: active ? colors.accentSoft : colors.surfaceRaised, borderRadius: radii.sm }]}>
+                <Text style={{ color: active ? colors.accentText : colors.text, fontSize: typeScale.small.fontSize, flex: 1 }}>
+                  {eff.label}
                 </Text>
-              </View>
-              {catalog?.effortNote ? (
-                <Text style={{ color: colors.textSubtle, fontSize: typeScale.micro.fontSize }}>{catalog.effortNote}</Text>
-              ) : null}
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {efforts.map((eff) => (
-                  <Pressable
-                    key={eff.label}
-                    onPress={() => {
-                      setModelSheetOpen(false);
-                      void onSend(eff.send).catch((e) => setError(e instanceof Error ? e.message : String(e)));
-                    }}
-                    style={[styles.effortChip, { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderRadius: radii.pill }]}>
-                    <Text style={{ color: colors.text, fontSize: typeScale.small.fontSize }}>{eff.label}</Text>
-                  </Pressable>
-                ))}
-              </View>
+                {active ? <Icon as={IconCheck} size="sm" tone="accent" /> : null}
+              </Pressable>
+            );
+          })}
+        </View>
+      </OptionSheet>
+
+      {/* Context window detail sheet (.ctxcard) */}
+      <OptionSheet visible={contextSheetOpen} title="Context window" onClose={() => setContextSheetOpen(false)}>
+        <View style={{ gap: 12 }}>
+          <View style={styles.ctxHeader}>
+            <Text style={{ color: colors.textMuted, fontSize: typeScale.small.fontSize }}>Used</Text>
+            <Text style={{ color: colors.text, fontSize: typeScale.small.fontSize, fontWeight: '600' }}>
+              {contextFraction !== null
+                ? `${formatContextTokens(usedTokens)} / ${formatContextTokens(windowTokens)} (${(contextFraction * 100).toFixed(1)}%)`
+                : `${formatContextTokens(usedTokens)} tokens`}
+            </Text>
+          </View>
+          {contextFraction !== null ? (
+            <View style={[styles.ctxTrack, { backgroundColor: colors.surfaceRaised }]}>
+              <View
+                style={[
+                  styles.ctxFill,
+                  {
+                    width: `${Math.max(2, Math.round(contextFraction * 100))}%`,
+                    backgroundColor:
+                      ctxLevel === 'full'
+                        ? colors.danger
+                        : ctxLevel === 'warn'
+                          ? colors.attention
+                          : colors.textMuted,
+                  },
+                ]}
+              />
             </View>
+          ) : (
+            <Text style={{ color: colors.textSubtle, fontSize: typeScale.micro.fontSize }}>
+              This agent does not report its window size.
+            </Text>
+          )}
+          {hasCompact ? (
+            <Pressable
+              disabled={state.disposition !== 'ready'}
+              onPress={() => {
+                setContextSheetOpen(false);
+                void onSend('/compact').catch((e) => setError(e instanceof Error ? e.message : String(e)));
+              }}
+              style={[
+                styles.compactBtn,
+                {
+                  backgroundColor: ctxLevel ? colors.accentSoft : colors.surfaceRaised,
+                  borderColor: ctxLevel ? colors.accent : colors.border,
+                  borderRadius: radii.sm,
+                  opacity: state.disposition === 'ready' ? 1 : 0.45,
+                },
+              ]}>
+              <Text style={{ color: ctxLevel ? colors.accentText : colors.text, fontSize: typeScale.small.fontSize, fontWeight: '600' }}>
+                Compact conversation
+              </Text>
+              <Text style={{ color: colors.textMuted, fontFamily: 'monospace', fontSize: typeScale.micro.fontSize }}>
+                /compact
+              </Text>
+            </Pressable>
           ) : null}
         </View>
       </OptionSheet>
@@ -448,17 +602,16 @@ export function NativeChatComposer({
 
 const styles = StyleSheet.create({
   wrap: { paddingHorizontal: 14, paddingBottom: 10, gap: 6 },
-  contextHint: { paddingHorizontal: 6 },
   suggestTray: { borderWidth: 1, overflow: 'hidden' },
   suggestRow: { paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, gap: 2 },
   box: { borderWidth: 1, paddingHorizontal: 14, paddingVertical: 10, gap: 8 },
   chipRow: { gap: 6, paddingBottom: 2 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 5 },
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-  input: { flex: 1, fontSize: 16, lineHeight: 22, maxHeight: 140, minHeight: 28, paddingVertical: 2 },
-  toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  toolLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  toolRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  input: { flex: 1, fontSize: 16, lineHeight: 22, paddingVertical: 2 },
+  toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  toolLeft: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
+  toolRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   iconBtn: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   modelChip: {
     flexDirection: 'row',
@@ -469,8 +622,27 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
   },
+  ringBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 32,
+    paddingHorizontal: 6,
+    borderRadius: 16,
+  },
   stopBtn: { width: 34, height: 34, borderRadius: 17, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   sendBtn: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   sheetRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, gap: 8 },
-  effortChip: { borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8 },
+  ctxHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  ctxTrack: { height: 6, borderRadius: 3, overflow: 'hidden' },
+  ctxFill: { height: 6, borderRadius: 3 },
+  compactBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderWidth: 1,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+  },
 });

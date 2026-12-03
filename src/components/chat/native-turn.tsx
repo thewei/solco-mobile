@@ -1,7 +1,7 @@
 // [INPUT]: one ChatTurn, turn index, optional echoPending/canReview/subagents flags, and callbacks.
-// [OUTPUT]: NativeTurnRow — renders user bubble (auto-folded past 10 lines) or assistant turn (plain prose,
-//           strictly separated Thinking fold and Tool calls fold per 2026-12-01 decision, Changes card,
-//           Sub-agent cards, and tap-to-reveal footer with Copy).
+// [OUTPUT]: NativeTurnRow — renders user bubble (auto-folded past 10 lines) or assistant turn in chronological
+//           timeline segments (strictly separated Thinking folds and aggregated Tool call groups per 2026-12-01
+//           decision, interleaved Markdown prose, Sub-agent cards, Changes card, selectable text everywhere).
 // [POS]: Native turn presenter inside NativeChatView; zero WebView dependency.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import * as Clipboard from 'expo-clipboard';
@@ -11,6 +11,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '@/components/icon';
 import type { ChatTurn, SubagentView } from '@/contracts/host-v3';
+import { buildTurnSegments, toolGroupSummary } from '@/features/chat/chat-format';
 import {
   IconCheck,
   IconChevronDown,
@@ -63,10 +64,18 @@ export function NativeTurnRow({
   onOpenSubagent,
 }: NativeTurnRowProps) {
   const [userExpanded, setUserExpanded] = useState(false);
-  const [thinkingOpen, setThinkingOpen] = useState(false);
-  const [toolsOpen, setToolsOpen] = useState(false);
+  const [openFolds, setOpenFolds] = useState<Record<string, boolean>>({});
+  const [openTools, setOpenTools] = useState<Record<string, boolean>>({});
   const [footerOpen, setFooterOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  const toggleFold = (key: string) => {
+    setOpenFolds((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toggleToolDetail = (key: string) => {
+    setOpenTools((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const subagentMap = useMemo(() => {
     const map = new Map<string, SubagentCard>();
@@ -74,48 +83,10 @@ export function NativeTurnRow({
     return map;
   }, [subagents]);
 
-  // Extract separated thinking text and tool steps (2026-12-01 product decision: never merge Thinking and Tool calls).
-  const { thinkingText, toolSteps, linkedSubagentIds } = useMemo(() => {
-    const thinkParts: string[] = [];
-    if (turn.thinking?.trim()) thinkParts.push(turn.thinking.trim());
-    const tools: { name: string; input?: string; output?: string; isError?: boolean; done?: boolean }[] = [];
-    const subIds = new Set<string>();
-
-    if (turn.steps && turn.steps.length > 0) {
-      for (const step of turn.steps) {
-        if (step.kind === 'thinking' && step.text?.trim()) {
-          if (thinkParts.length === 0 || !thinkParts.includes(step.text.trim())) {
-            thinkParts.push(step.text.trim());
-          }
-        } else if (step.kind === 'tool' || step.toolName) {
-          tools.push({
-            name: step.toolName || step.kind,
-            input: step.toolInput,
-            output: step.toolOutput,
-            isError: step.toolError,
-            done: step.toolDone,
-          });
-        }
-        for (const id of step.subagentIds ?? []) subIds.add(id);
-      }
-    } else if (turn.tools && turn.tools.length > 0) {
-      for (const tool of turn.tools) {
-        tools.push({
-          name: tool.name,
-          input: tool.input,
-          output: tool.output,
-          isError: tool.isError,
-          done: true,
-        });
-      }
-    }
-
-    return {
-      thinkingText: thinkParts.join('\n\n'),
-      toolSteps: tools,
-      linkedSubagentIds: Array.from(subIds),
-    };
-  }, [turn.thinking, turn.steps, turn.tools]);
+  const segments = useMemo(() => {
+    const known = subagentMap.size > 0 ? new Set(subagentMap.keys()) : undefined;
+    return buildTurnSegments(turn, known);
+  }, [turn, subagentMap]);
 
   const copyText = (value: string) => {
     void Clipboard.setStringAsync(value);
@@ -180,7 +151,6 @@ export function NativeTurnRow({
   }
 
   const prose = turn.narration?.trim() || turn.text?.trim() || '';
-  const linkedSubs = linkedSubagentIds.map((id) => subagentMap.get(id)).filter((s): s is SubagentCard => Boolean(s));
 
   return (
     <View style={styles.assistantWrap}>
@@ -192,110 +162,162 @@ export function NativeTurnRow({
         </View>
       ) : null}
 
-      {/* Separate Thinking fold */}
-      {thinkingText ? (
-        <View style={styles.foldGroup}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setThinkingOpen((v) => !v)}
-            style={styles.foldTrigger}>
-            <Icon as={thinkingOpen ? IconChevronDown : IconChevronRight} size="sm" tone="muted" />
-            <Icon as={IconSparkles} size="sm" tone="muted" />
-            <Text style={{ color: colors.textMuted, fontSize: typeScale.small.fontSize }}>Thinking</Text>
-          </Pressable>
-          {thinkingOpen ? (
-            <View style={[styles.foldBody, { borderLeftColor: colors.border }]}>
-              <Text selectable style={{ color: colors.textMuted, fontSize: typeScale.small.fontSize, lineHeight: 20 }}>
-                {thinkingText}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-      ) : null}
-
-      {/* Separate Tool calls fold */}
-      {toolSteps.length > 0 ? (
-        <View style={styles.foldGroup}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setToolsOpen((v) => !v)}
-            style={styles.foldTrigger}>
-            <Icon as={toolsOpen ? IconChevronDown : IconChevronRight} size="sm" tone="muted" />
-            <Icon as={IconTerminal2} size="sm" tone="muted" />
-            <Text style={{ color: colors.textMuted, fontSize: typeScale.small.fontSize }}>
-              {toolSteps.length === 1 ? `1 tool call · ${toolSteps[0]!.name}` : `${toolSteps.length} tool calls`}
-            </Text>
-          </Pressable>
-          {toolsOpen ? (
-            <View style={[styles.toolList, { borderLeftColor: colors.border }]}>
-              {toolSteps.map((tool, i) => (
-                <View
-                  key={i}
-                  style={[
-                    styles.toolRow,
-                    {
-                      backgroundColor: colors.surface,
-                      borderColor: tool.isError ? colors.danger : colors.border,
-                      borderRadius: radii.sm,
-                    },
-                  ]}>
-                  <View style={styles.toolHead}>
-                    <Text style={{ color: tool.isError ? colors.danger : colors.text, fontSize: typeScale.small.fontSize, fontWeight: '600' }}>
-                      {tool.name}
-                    </Text>
-                    {tool.isError ? (
-                      <Text style={{ color: colors.danger, fontSize: typeScale.micro.fontSize }}>Error</Text>
-                    ) : null}
-                  </View>
-                  {tool.input ? (
-                    <Text numberOfLines={3} style={{ color: colors.textMuted, fontFamily: 'monospace', fontSize: 12 }}>
-                      {tool.input}
-                    </Text>
-                  ) : null}
-                  {tool.output ? (
-                    <Text numberOfLines={4} style={{ color: colors.textSubtle, fontFamily: 'monospace', fontSize: 11.5 }}>
-                      {tool.output}
-                    </Text>
-                  ) : null}
+      {/* Chronological timeline segments: Thinking, Tools, Sub-agents, Prose */}
+      {segments.map((seg, segIdx) => {
+        if (seg.kind === 'thinking') {
+          const foldKey = `think:${seg.at}:${segIdx}`;
+          const isOpen = Boolean(openFolds[foldKey]);
+          const body = seg.items.join('\n\n');
+          return (
+            <View key={foldKey} style={styles.foldGroup}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => toggleFold(foldKey)}
+                style={styles.foldTrigger}>
+                <Icon as={isOpen ? IconChevronDown : IconChevronRight} size="sm" tone="muted" />
+                <Icon as={IconSparkles} size="sm" tone="muted" />
+                <Text style={{ color: colors.textMuted, fontSize: typeScale.small.fontSize }}>Thinking</Text>
+              </Pressable>
+              {isOpen ? (
+                <View style={[styles.foldBody, { borderLeftColor: colors.border }]}>
+                  <Text selectable style={{ color: colors.textMuted, fontSize: typeScale.small.fontSize, lineHeight: 20 }}>
+                    {body}
+                  </Text>
                 </View>
+              ) : null}
+            </View>
+          );
+        }
+
+        if (seg.kind === 'tools') {
+          const foldKey = `tools:${seg.at}:${segIdx}`;
+          const isOpen = Boolean(openFolds[foldKey]);
+          const errCount = seg.items.filter((t) => t.isError).length;
+          return (
+            <View key={foldKey} style={styles.foldGroup}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => toggleFold(foldKey)}
+                style={styles.foldTrigger}>
+                <Icon as={isOpen ? IconChevronDown : IconChevronRight} size="sm" tone="muted" />
+                <Icon as={IconTerminal2} size="sm" tone="muted" />
+                <Text numberOfLines={1} style={{ color: colors.textMuted, fontSize: typeScale.small.fontSize, flex: 1 }}>
+                  {toolGroupSummary(seg.items)}
+                </Text>
+                {errCount > 0 ? (
+                  <Text style={{ color: colors.danger, fontSize: typeScale.micro.fontSize }}>
+                    {errCount} failed
+                  </Text>
+                ) : null}
+              </Pressable>
+              {isOpen ? (
+                <View style={[styles.toolList, { borderLeftColor: colors.border }]}>
+                  {seg.items.map((tool, i) => {
+                    const detailKey = `${foldKey}:${i}`;
+                    const hasDetail = Boolean(tool.input?.trim() || tool.output?.trim());
+                    const detailOpen = Boolean(openTools[detailKey]);
+                    const preview = tool.input?.trim().split('\n')[0]?.slice(0, 80) ?? '';
+                    return (
+                      <View
+                        key={detailKey}
+                        style={[
+                          styles.toolRow,
+                          {
+                            backgroundColor: colors.surface,
+                            borderColor: tool.isError ? colors.danger : colors.border,
+                            borderRadius: radii.sm,
+                          },
+                        ]}>
+                        <Pressable
+                          disabled={!hasDetail}
+                          onPress={() => toggleToolDetail(detailKey)}
+                          style={styles.toolHead}>
+                          <Text
+                            numberOfLines={1}
+                            style={{
+                              color: tool.isError ? colors.danger : colors.text,
+                              fontSize: typeScale.small.fontSize,
+                              fontWeight: '600',
+                            }}>
+                            {tool.name}
+                          </Text>
+                          {preview ? (
+                            <Text
+                              numberOfLines={1}
+                              style={{ color: colors.textMuted, fontFamily: 'monospace', fontSize: 11.5, flex: 1 }}>
+                              {preview}
+                            </Text>
+                          ) : null}
+                          {tool.isError ? (
+                            <Text style={{ color: colors.danger, fontSize: typeScale.micro.fontSize }}>failed</Text>
+                          ) : null}
+                        </Pressable>
+                        {hasDetail && detailOpen ? (
+                          <View style={styles.toolDetail}>
+                            {tool.input?.trim() ? (
+                              <Text selectable style={{ color: colors.textMuted, fontFamily: 'monospace', fontSize: 12 }}>
+                                {tool.input.trim()}
+                              </Text>
+                            ) : null}
+                            {tool.output?.trim() ? (
+                              <Text
+                                selectable
+                                style={{
+                                  color: tool.isError ? colors.danger : colors.textSubtle,
+                                  fontFamily: 'monospace',
+                                  fontSize: 11.5,
+                                }}>
+                                {tool.output.trim()}
+                              </Text>
+                            ) : null}
+                          </View>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </View>
+              ) : null}
+            </View>
+          );
+        }
+
+        if (seg.kind === 'agents') {
+          const cards = seg.ids
+            .map((id) => subagentMap.get(id))
+            .filter((s): s is SubagentCard => Boolean(s));
+          if (cards.length === 0) return null;
+          return (
+            <View key={`agents:${seg.at}:${segIdx}`} style={styles.subList}>
+              {cards.map((sub) => (
+                <Pressable
+                  key={sub.id}
+                  accessibilityRole="button"
+                  onPress={() => onOpenSubagent?.(sub.id)}
+                  style={[
+                    styles.subCard,
+                    { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md },
+                  ]}>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text numberOfLines={1} style={{ color: colors.text, fontSize: typeScale.small.fontSize, fontWeight: '600' }}>
+                      {sub.description || sub.type || sub.provider}
+                    </Text>
+                    <Text numberOfLines={1} style={{ color: colors.textMuted, fontSize: typeScale.micro.fontSize }}>
+                      {sub.status} · {sub.toolCalls} tool calls
+                    </Text>
+                  </View>
+                  <Icon as={IconChevronRight} size="sm" tone="muted" />
+                </Pressable>
               ))}
             </View>
-          ) : null}
-        </View>
-      ) : null}
+          );
+        }
 
-      {/* Linked Sub-agent cards */}
-      {linkedSubs.length > 0 ? (
-        <View style={styles.subList}>
-          {linkedSubs.map((sub) => (
-            <Pressable
-              key={sub.id}
-              accessibilityRole="button"
-              onPress={() => onOpenSubagent?.(sub.id)}
-              style={[
-                styles.subCard,
-                { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md },
-              ]}>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text numberOfLines={1} style={{ color: colors.text, fontSize: typeScale.small.fontSize, fontWeight: '600' }}>
-                  {sub.description || sub.type || sub.provider}
-                </Text>
-                <Text numberOfLines={1} style={{ color: colors.textMuted, fontSize: typeScale.micro.fontSize }}>
-                  {sub.status} · {sub.toolCalls} tool calls
-                </Text>
-              </View>
-              <Icon as={IconChevronRight} size="sm" tone="muted" />
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
-
-      {/* Assistant prose */}
-      {prose ? (
-        <Pressable onPress={() => setFooterOpen((v) => !v)}>
-          <NativeMarkdown text={prose} />
-        </Pressable>
-      ) : null}
+        return (
+          <Pressable key={`text:${seg.at}:${segIdx}`} onPress={() => setFooterOpen((v) => !v)}>
+            <NativeMarkdown text={seg.text} />
+          </Pressable>
+        );
+      })}
 
       {turn.failed ? (
         <Text style={{ color: colors.danger, fontSize: typeScale.small.fontSize }}>Stopped</Text>
@@ -373,8 +395,9 @@ const styles = StyleSheet.create({
   foldTrigger: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 2 },
   foldBody: { borderLeftWidth: 2, paddingLeft: 10, marginLeft: 6 },
   toolList: { borderLeftWidth: 2, paddingLeft: 10, marginLeft: 6, gap: 6 },
-  toolRow: { borderWidth: 1, padding: 10, gap: 4 },
-  toolHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  toolRow: { borderWidth: 1, padding: 10, gap: 6 },
+  toolHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  toolDetail: { gap: 6, paddingTop: 4 },
   subList: { gap: 6 },
   subCard: {
     flexDirection: 'row',
