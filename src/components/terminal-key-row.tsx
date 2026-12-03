@@ -9,9 +9,10 @@ import { Pressable, ScrollView, View, type LayoutChangeEvent, type NativeScrollE
 import { Text } from 'tamagui';
 
 import { Icon } from '@/components/icon';
+import { Fade } from '@/components/motion';
 import { FN_ROW, isRepeatKey, KEY_ROW, type KeyDef, type ModState } from '@/lib/terminal-keys';
 import { IconChevronRight } from '@/theme/glyphs';
-import { colors, metrics, type as typeScale } from '@/theme/tokens';
+import { colors, metrics, motion, type as typeScale } from '@/theme/tokens';
 
 // A held repeat key types its first character this long after the finger lands; a quick tap types it on lift instead.
 const HOLD_MS = 140;
@@ -131,6 +132,8 @@ export function TerminalKeyRow({
                 alignItems: 'center',
                 justifyContent: 'center',
                 borderRadius: 12,
+                // A key gives under the finger: the one place a row of bare keys says "pressed".
+                transform: [{ scale: pressed ? motion.press : 1 }],
                 backgroundColor: locked ? colors.accent : armed ? colors.accentSoft : pressed ? colors.navIndicator : colors.surfaceRaised,
               })}>
               <Text color={locked ? colors.onAccent : armed ? colors.accentText : key.kind === 'toggle' ? colors.textMuted : colors.text} fontSize={typeScale.small.fontSize} lineHeight={18} fontWeight="500">
@@ -180,14 +183,16 @@ export function TerminalKeyRow({
         ) : null}
       </ScrollView>
       {more ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Show more keys"
-          hitSlop={6}
-          onPress={() => rowRef.current?.scrollTo({ x: scrollPos.current.x + scrollPos.current.view * 0.8, animated: true })}
-          style={({ pressed }) => ({ width: 24, height: metrics.touch, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: pressed ? colors.navIndicator : 'transparent' })}>
-          <Icon as={IconChevronRight} size="sm" tone="muted" />
-        </Pressable>
+        <Fade>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Show more keys"
+            hitSlop={6}
+            onPress={() => rowRef.current?.scrollTo({ x: scrollPos.current.x + scrollPos.current.view * 0.8, animated: true })}
+            style={({ pressed }) => ({ width: 24, height: metrics.touch, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: pressed ? colors.navIndicator : 'transparent' })}>
+            <Icon as={IconChevronRight} size="sm" tone="muted" />
+          </Pressable>
+        </Fade>
       ) : null}
       {mode ? (
         <>

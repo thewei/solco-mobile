@@ -1,7 +1,7 @@
 // [INPUT]: children / sizes; the system "reduce motion" setting (Reanimated honours it for layout animations,
 //          `useReducedMotion` for the loops here).
 // [OUTPUT]: Reveal (a block that eases in, out and to its new place), Fade, Spin (a turning glyph), Chevron (disclosure
-//           arrow), Skeleton (a pulsing placeholder block) and PulseRing (the soft halo of an attention dot).
+//           arrow), Skeleton (a pulsing placeholder block), PulseRing (the soft halo of an attention dot) and Flash (a one-shot accent wash that shows where the view just landed).
 // [POS]: The shared entrance, loading and attention motion. Durations and offsets come from theme/tokens
 //        (`motion`); screens never pick their own. Everything is a no-loop static under reduced motion.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -91,6 +91,23 @@ export function Skeleton({ width = '100%', height = 14, radius = radii.block }: 
   }, [reduced, level]);
   const style = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(level.get(), [0, 1], [colors.skeleton, colors.skeletonHigh]) }));
   return <Animated.View style={[{ width, height, borderRadius: radius }, style]} />;
+}
+
+/**
+ * A one-shot accent wash over its parent (which must be positioned and clip nothing it needs): it fades out in about a
+ * second, so a view that scrolled itself to a place shows where it landed. Nothing at all under reduced motion.
+ */
+export function Flash({ radius = radii.block }: { radius?: number }) {
+  const reduced = useReducedMotion();
+  const level = useSharedValue(1);
+  useEffect(() => {
+    if (reduced) return undefined;
+    level.set(withTiming(0, { duration: 1100, easing: Easing.out(Easing.quad) }));
+    return () => cancelAnimation(level);
+  }, [reduced, level]);
+  const style = useAnimatedStyle(() => ({ opacity: level.get() }));
+  if (reduced) return null;
+  return <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: radius, backgroundColor: colors.accentSoft }, style]} />;
 }
 
 /** A slow expanding ring behind a dot; `size` is the dot's diameter. */

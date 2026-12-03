@@ -14,15 +14,17 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
 import { Icon } from '@/components/icon';
+import { Fade, Skeleton } from '@/components/motion';
 import { OptionSheet } from '@/components/option-sheet';
 import { PillButton } from '@/components/pill-button';
 import type { ChatTurn, SubagentView } from '@/contracts/host-v3';
 import type { NativeChatController } from '@/features/chat/chat-controller';
 import type { ChatViewModel } from '@/features/chat/chat-view-model';
 import { IconArrowDown, IconSparkles } from '@/theme/glyphs';
-import { colors, spacing, type as typeScale } from '@/theme/tokens';
+import { colors, motion, spacing, type as typeScale } from '@/theme/tokens';
 
 import { NativeChatComposer } from './native-composer';
 import { NativeChatDock } from './native-dock';
@@ -158,10 +160,14 @@ export function NativeChatView({
     <View style={[styles.root, { backgroundColor: colors.canvas }]}>
       <View style={styles.listArea}>
         {state.loading && isEmpty ? (
-          <View style={styles.centerState}>
-            <ActivityIndicator size="small" color={colors.textMuted} />
-            <Text style={{ color: colors.textMuted, fontSize: typeScale.small.fontSize }}>Loading conversation…</Text>
-          </View>
+          <Fade style={styles.skeletonWrap}>
+            {/* Message-shaped blocks, not a spinner: the page keeps the layout the conversation will fill. */}
+            <Skeleton width="38%" height={14} />
+            <Skeleton width="86%" height={64} radius={14} />
+            <Skeleton width="62%" height={14} />
+            <Skeleton width="92%" height={96} radius={14} />
+            <Skeleton width="48%" height={14} />
+          </Fade>
         ) : isEmpty ? (
           <View style={styles.centerState}>
             {!state.draft ? (
@@ -198,6 +204,8 @@ export function NativeChatView({
         )}
 
         {!atBottom && state.turns.length > 0 ? (
+          // Fades in and out with the scroll position instead of blinking (Reanimated honours reduce-motion).
+          <Animated.View entering={FadeIn.duration(motion.enterMs)} exiting={FadeOut.duration(motion.exitMs)} style={styles.jumpWrap}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Jump to latest"
@@ -215,6 +223,7 @@ export function NativeChatView({
               </View>
             ) : null}
           </Pressable>
+          </Animated.View>
         ) : null}
       </View>
 
@@ -307,10 +316,9 @@ const styles = StyleSheet.create({
   listContent: { paddingHorizontal: spacing.screen, paddingTop: 10, paddingBottom: 16, gap: 6 },
   centerState: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 10 },
   olderWrap: { alignItems: 'center', paddingBottom: 12 },
+  skeletonWrap: { flex: 1, padding: spacing.screen, paddingTop: 16, gap: 12 },
+  jumpWrap: { position: 'absolute', right: 16, bottom: 14 },
   jumpBtn: {
-    position: 'absolute',
-    right: 16,
-    bottom: 14,
     width: 36,
     height: 36,
     borderRadius: 18,

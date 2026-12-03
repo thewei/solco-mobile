@@ -12,6 +12,7 @@ import { Pressable, Switch, View } from 'react-native';
 import { Text } from 'tamagui';
 
 import { Icon, type Glyph, type IconTone } from '@/components/icon';
+import { Fade } from '@/components/motion';
 import { Card, SectionLabel } from '@/components/section';
 import { IconCheck, IconChevronRight } from '@/theme/glyphs';
 import { colors, radii, spacing, type as typeScale } from '@/theme/tokens';
@@ -39,6 +40,7 @@ export function ListRow({
   label,
   description,
   detail,
+  detailFade = false,
   checked = false,
   danger = false,
   chevron = true,
@@ -54,6 +56,8 @@ export function ListRow({
   description?: string;
   /** The value on the right (a count, a branch), muted. */
   detail?: string;
+  /** The value arrives after the row (a count read by a query): let it fade in instead of popping. */
+  detailFade?: boolean;
   /** The current pick of a sheet: a check on the right instead of the chevron. */
   checked?: boolean;
   danger?: boolean;
@@ -86,9 +90,17 @@ export function ListRow({
         {description ? <Text color={colors.textMuted} fontSize={typeScale.label.fontSize} lineHeight={typeScale.label.lineHeight}>{description}</Text> : null}
       </View>
       {detail ? (
-        <Text color={colors.textMuted} fontSize={typeScale.label.fontSize} lineHeight={typeScale.label.lineHeight} maxWidth="40%" numberOfLines={1}>
-          {detail}
-        </Text>
+        detailFade ? (
+          <Fade style={{ maxWidth: '40%' }}>
+            <Text color={colors.textMuted} fontSize={typeScale.label.fontSize} lineHeight={typeScale.label.lineHeight} numberOfLines={1}>
+              {detail}
+            </Text>
+          </Fade>
+        ) : (
+          <Text color={colors.textMuted} fontSize={typeScale.label.fontSize} lineHeight={typeScale.label.lineHeight} maxWidth="40%" numberOfLines={1}>
+            {detail}
+          </Text>
+        )
       ) : null}
       {checked ? <Icon as={IconCheck} size="md" tone="accent" /> : chevron && onPress ? <Icon as={IconChevronRight} size="sm" tone="subtle" stroke={2.4} /> : null}
     </Pressable>

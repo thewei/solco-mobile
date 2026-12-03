@@ -46,19 +46,19 @@ export default function SettingsScreen() {
             {caps.personalAgent ? (
               <ListRow
                 icon={IconSparkles}
-                label="Assistants"
+                label="Assistants" detailFade
                 detail={assistants === undefined ? undefined : String(assistants)}
                 onPress={() => router.push('/assistants')}
               />
             ) : null}
-            {caps.feedback ? <ListRow icon={IconInbox} label="Feedback" detail={feedback.data && feedback.data.waiting > 0 ? `${feedback.data.waiting} waiting` : undefined} onPress={() => router.push('/feedback')} /> : null}
-            {caps.vault ? <ListRow icon={IconKey} label="Vault" detail={vault.data && vault.data.approvals.length > 0 ? `${vault.data.approvals.length} waiting` : undefined} onPress={() => router.push('/vault')} /> : null}
-            {caps.automations ? <ListRow icon={IconClock} label="Automations" detail={automations.data ? String(automations.data.automations.length) : undefined} onPress={() => router.push('/automations')} /> : null}
+            {caps.feedback ? <ListRow icon={IconInbox} label="Feedback" detailFade detail={feedback.data && feedback.data.waiting > 0 ? `${feedback.data.waiting} waiting` : undefined} onPress={() => router.push('/feedback')} /> : null}
+            {caps.vault ? <ListRow icon={IconKey} label="Vault" detailFade detail={vault.data && vault.data.approvals.length > 0 ? `${vault.data.approvals.length} waiting` : undefined} onPress={() => router.push('/vault')} /> : null}
+            {caps.automations ? <ListRow icon={IconClock} label="Automations" detailFade detail={automations.data ? String(automations.data.automations.length) : undefined} onPress={() => router.push('/automations')} /> : null}
           </Section>
         ) : null}
         {workspacesServed ? (
           <Section title="Code">
-            <ListRow icon={IconFolders} label="Workspaces" detail={workspaces === undefined ? undefined : String(workspaces)} onPress={() => router.push('/workspaces')} />
+            <ListRow icon={IconFolders} label="Workspaces" detailFade detail={workspaces === undefined ? undefined : String(workspaces)} onPress={() => router.push('/workspaces')} />
           </Section>
         ) : null}
         <Section title="App">

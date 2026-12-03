@@ -6,7 +6,6 @@
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   Pressable,
   RefreshControl,
@@ -21,8 +20,10 @@ import { Banner } from '@/components/banner';
 import { NativeMarkdown } from '@/components/chat/native-markdown';
 import { EmptyState } from '@/components/empty-state';
 import { Icon } from '@/components/icon';
+import { Flash } from '@/components/motion';
 import { PillButton } from '@/components/pill-button';
 import { SearchField } from '@/components/search-field';
+import { ListSkeleton } from '@/components/skeletons';
 import { askToShow } from '@/features/feedback/ask-focus';
 import type { FeedbackAnswer, FeedbackAsk, FeedbackContextRef, FeedbackThreadSummary } from '@/contracts/host-v3';
 import {
@@ -288,6 +289,8 @@ export function NativeFeedbackView({
   // The ask a notification named (with its thread), and the thread whose opening position has been set.
   const landing = useRef<{ thread: string; ask: string } | null>(null);
   const positioned = useRef('');
+  // The ask the thread just scrolled itself to: it flashes once so the eye knows where it landed.
+  const [landedAsk, setLandedAsk] = useState('');
 
   const load = useCallback(
     async (threadId: string, search: string, isManual = false) => {
@@ -328,6 +331,7 @@ export function NativeFeedbackView({
   // Opening a thread positions it again; leaving one forgets where it was.
   useEffect(() => {
     positioned.current = '';
+    setLandedAsk('');
   }, [selectedId]);
 
   // App-bar Back returns from thread detail to list
@@ -383,8 +387,8 @@ export function NativeFeedbackView({
 
   if (!view) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="small" color={colors.textMuted} />
+      <View style={{ flex: 1, paddingHorizontal: spacing.screen, paddingTop: 12 }}>
+        <ListSkeleton rows={4} />
       </View>
     );
   }
@@ -420,9 +424,7 @@ export function NativeFeedbackView({
         ) : null}
 
         {!detail ? (
-          <View style={styles.center}>
-            <ActivityIndicator size="small" color={colors.textMuted} />
-          </View>
+          <ListSkeleton rows={3} />
         ) : (
           <>
             <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md }]}>
@@ -444,6 +446,7 @@ export function NativeFeedbackView({
                     if (askToShow(detail.asks ?? [], named) !== ask.id) return;
                     positioned.current = selectedId;
                     scrollRef.current?.scrollTo({ y: Math.max(0, event.nativeEvent.layout.y - 12), animated: false });
+                    setLandedAsk(ask.id);
                   }}
                   style={[
                     styles.card,
@@ -453,6 +456,7 @@ export function NativeFeedbackView({
                       borderRadius: radii.md,
                     },
                   ]}>
+                  {landedAsk === ask.id ? <Flash radius={radii.md} /> : null}
                   <View style={styles.askHead}>
                     <Text
                       style={{
