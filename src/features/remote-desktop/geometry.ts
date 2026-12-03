@@ -39,6 +39,15 @@ export function containRect(view: Size, content: Size): Rect {
   return { x: (view.w - w) / 2, y: (view.h - h) / 2, w, h };
 }
 
+/**
+ * Mac points a finger's travel of one layout pixel stands for: the picture's width in Mac points over the width the picture
+ * takes on screen at this zoom. Scrolling by it makes the content follow the finger one to one; the picture's width is the
+ * display's only in whole-desktop mode (a fitted app window on the Stage is a few hundred points wide).
+ */
+export function pointsPerLayoutPixel(view: Size, content: Size, zoom: number, pointWidth: number): number {
+  return pointWidth / ((containRect(view, content).w || 1) * (zoom || 1));
+}
+
 /** Screen (view-local) → un-zoomed view coordinates. */
 export function unzoom(p: Pt, view: Size, vp: Viewport): Pt {
   const cx = view.w / 2;

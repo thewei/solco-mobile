@@ -19,7 +19,7 @@ import { Text } from 'tamagui';
 
 import { FULL_REGION, nextNativeRequest, nextRegionRequest, regionRenderTerms, type Region } from '@/features/remote-desktop/region';
 import { GestureEngine, type GestureMode, type Swipe3 } from '@/features/remote-desktop/gestures';
-import { containRect, fillHeightViewport, heightFill, IDENTITY_VIEWPORT, panBounds, settleViewport, SHORT_FILL, toNormalized, zoomAt, type Size, type Viewport } from '@/features/remote-desktop/geometry';
+import { containRect, fillHeightViewport, heightFill, IDENTITY_VIEWPORT, panBounds, pointsPerLayoutPixel, settleViewport, SHORT_FILL, toNormalized, zoomAt, type Size, type Viewport } from '@/features/remote-desktop/geometry';
 import type { RdSnapshot, RdSession } from '@/features/remote-desktop/session';
 import { RdVideo } from '@/lib/rd-native';
 import { colors } from '@/theme/tokens';
@@ -178,8 +178,8 @@ export function RemoteSurface({
   swipe.current = onSwipe3;
 
   // The engine reads the latest values through a ref, so it is built once per session.
-  const live = useRef({ view, content, gestureMode, control: snap.mode === 'full', macWidth: display?.width ?? 1440, flingOk, region, native });
-  live.current = { view, content, gestureMode, control: snap.mode === 'full', macWidth: display?.width ?? 1440, flingOk, region, native };
+  const live = useRef({ view, content, gestureMode, control: snap.mode === 'full', macWidth: snap.state?.pointWidth ?? display?.width ?? 1440, flingOk, region, native });
+  live.current = { view, content, gestureMode, control: snap.mode === 'full', macWidth: snap.state?.pointWidth ?? display?.width ?? 1440, flingOk, region, native };
   const report = useRef(onViewport);
   report.current = onViewport;
   const echo = useRef(viewport);
@@ -248,7 +248,7 @@ export function RemoteSurface({
           macFling: () => live.current.flingOk,
           pointsPerPixel: () => {
             const { view: v, content: c, macWidth } = live.current;
-            return macWidth / ((containRect(v, c).w || 1) * vp.current.zoom);
+            return pointsPerLayoutPixel(v, c, vp.current.zoom, macWidth);
           },
         },
         {

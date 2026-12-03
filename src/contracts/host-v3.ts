@@ -1670,6 +1670,8 @@ const rdStateFields = {
   /** The encoded frame's pixel size while `region` is set (the block's own pixels); absent = `width` × `height`. */
   frameWidth: z.number().int().optional(),
   frameHeight: z.number().int().optional(),
+  /** Width in Mac points of what the picture shows (the display, or the window's source rectangle): the scale of a scroll swipe. Absent on a Mac that predates it. */
+  pointWidth: z.number().optional(),
   /** The video is the whole picture at the Mac display's own pixels (`view.region` with `native`); `frameWidth`/`frameHeight` hold its size. */
   native: z.boolean().optional(),
   /** The Mac's pointer is drawn in the video. */

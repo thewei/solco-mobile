@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { toViewPoint, clampViewport, settleViewport, containRect, deltaToNormalized, fillHeightViewport, heightFill, IDENTITY_VIEWPORT, MAX_ZOOM, panBounds, SHORT_FILL, toNormalized, toNormalizedClamped, zoomAt } from './geometry';
+import { toViewPoint, clampViewport, settleViewport, containRect, deltaToNormalized, fillHeightViewport, heightFill, IDENTITY_VIEWPORT, MAX_ZOOM, panBounds, pointsPerLayoutPixel, SHORT_FILL, toNormalized, toNormalizedClamped, zoomAt } from './geometry';
 
 const view = { w: 800, h: 400 };
 const content = { w: 1600, h: 1000 }; // 16:10 on a wide view → pillarboxed
@@ -118,5 +118,17 @@ describe('geometry', () => {
     it('a picture that already fills the height stays at 1×', () => {
       expect(fillHeightViewport(phone, { w: 400, h: 800 })).toEqual(IDENTITY_VIEWPORT);
     });
+  });
+});
+
+describe('pointsPerLayoutPixel', () => {
+  it('is the picture width in Mac points over its width on screen, so a finger moves the content one to one', () => {
+    const view = { w: 420, h: 900 };
+    // a fitted app window 600 pt wide fills the 420 wide view: 600 / 420 points per layout pixel
+    expect(pointsPerLayoutPixel(view, { w: 1200, h: 2554 }, 1, 600)).toBeCloseTo(600 / 420, 6);
+    // zoomed in 2x the same finger travel covers half the points
+    expect(pointsPerLayoutPixel(view, { w: 1200, h: 2554 }, 2, 600)).toBeCloseTo(600 / 840, 6);
+    // the whole 1440 pt display letterboxed in the same view: 1440 / 420, not the window's scale
+    expect(pointsPerLayoutPixel(view, { w: 1728, h: 1080 }, 1, 1440)).toBeCloseTo(1440 / 420, 6);
   });
 });
