@@ -293,6 +293,19 @@ describe('RdSession seamless reconnect', () => {
     expect(second.control.map((t) => JSON.parse(t) as { type: string; tier?: string }).find((m) => m.type === 'quality.set')).toMatchObject({ tier: answer.state.tier });
   });
 
+  it('keeps the chosen tier on the first reconnect after a direct LAN link, and goes light after any other path', async () => {
+    const stats = (pathType: string) => JSON.stringify({ type: 'stats', bitrateKbps: 1, fps: 30, framesSent: 1, framesDropped: 0, keyframesSent: 1, keyframeRequests: 0, pathType, uptimeSeconds: 3 });
+    for (const [pathType, tier] of [['host', answer.state.tier], ['relay', 'smooth']] as const) {
+      const offers: { tier?: string }[] = [];
+      const r = rig({ remoteDesktopSession: async (o) => (offers.push(o as { tier?: string }), answer) });
+      const first = await live(r);
+      first.events.onControlText(stats(pathType));
+      first.events.onState('failed');
+      await flush();
+      expect(offers[1]?.tier, pathType).toBe(tier);
+    }
+  });
+
   it('60 fps is asked for again after a reconnect, with the tier, once the light link has held', async () => {
     const light = { ...answer, state: { ...answer.state, tier: 'smooth' as const, fps: 30 } };
     let n = 0;

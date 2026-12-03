@@ -7,7 +7,7 @@
 //        (the Mac still holds the dying session; it releases a phone's own stale session on the next offer),
 //        `internal`/`helper_failed` (a capture restart racing the takeover) — is retried for two minutes; only
 //        a refusal (denied, disabled, permission, protocol, display gone) is the Mac speaking and stops it.
-//        The first offer of an outage asks for the lightest tier (`RECONNECT_TIER`) so the link comes up before
+//        The first offer of an outage asks for the lightest tier (`RECONNECT_TIER`; kept at the chosen tier when the dead link was a direct LAN pair) so the link comes up before
 //        the picture is heavy; `RESTORE_AFTER_MS` later the user's own tier returns.
 // [PROTOCOL]: 变更时更新此头部
 

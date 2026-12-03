@@ -182,6 +182,8 @@ export class RdSession {
   private iconAsked = new Set<string>();
   private thumbAsked = new Set<string>();
   private lostAt = 0;
+  /** The link that just died was a direct LAN pair (`pathType: host`): it is likely to come straight back at full quality. */
+  private lastLinkLocal = false;
   private attemptN = 0;
   private attemptStarted = 0;
   /** The Mac answered this attempt's offer (the rest is ICE); a route change then leaves it alone. */
@@ -740,6 +742,7 @@ export class RdSession {
     this.attemptN = 0;
     this.clearRestore();
     this.restoreTier = this.snap.state?.tier ?? this.resume.tier ?? null;
+    this.lastLinkLocal = this.snap.stats?.pathType === 'host';
     this.fitSent = null; // the new link starts idle: what is fitted is settled again after the window is chosen
     this.set({ reconnecting: { attempt: 0, since: this.lostAt }, degraded: false });
     this.t('lost');
@@ -771,8 +774,11 @@ export class RdSession {
     this.attemptAnswered = false;
     this.armAttemptTimer(gen, SIGNAL_TIMEOUT_MS);
     try {
-      // a fresh link starts light so it comes up first; the chosen tier returns once it has held
-      const answer = await this.negotiate(gen, { ...params, tier: RECONNECT_TIER, idle: params.idle || this.wantWindow !== null });
+      // a fresh link starts light so it comes up first; the chosen tier returns once it has held. A first attempt after a
+      // direct LAN link keeps the chosen tier instead: the same Wi-Fi is usually still there, and 4 s of 720p is the blur
+      // the user sees. A second attempt means it was not that simple, and goes light.
+      const keepTier = this.lastLinkLocal && this.attemptN === 1 && this.restoreTier !== null;
+      const answer = await this.negotiate(gen, { ...params, tier: keepTier ? this.restoreTier ?? undefined : RECONNECT_TIER, idle: params.idle || this.wantWindow !== null });
       if (!answer) return;
       this.attemptAnswered = true;
       this.armAttemptTimer(gen, ATTEMPT_TIMEOUT_MS); // signalling is done: ICE gets the longer allowance
