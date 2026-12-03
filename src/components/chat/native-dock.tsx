@@ -4,7 +4,7 @@
 // [POS]: Native replacement for solco/frontend dock.tsx + queue-card.tsx on mobile.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Icon } from '@/components/icon';
 import { PillButton } from '@/components/pill-button';
@@ -256,37 +256,99 @@ export function NativeChatDock({
         </View>
       ) : null}
 
-      {showTasks && state.plan ? (
-        <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md }]}>
-          <Pressable onPress={() => setTasksOpen((v) => !v)} style={styles.cardHeader}>
-            <Icon as={tasksOpen ? IconChevronDown : IconChevronRight} size="sm" tone="muted" />
-            <Text style={{ color: colors.text, fontSize: typeScale.small.fontSize, fontWeight: '600', flex: 1 }}>
-              Tasks ({state.plan.items.filter((i) => i.status === 'completed' || i.status === 'done').length}/{state.plan.items.length})
-            </Text>
-          </Pressable>
-          {tasksOpen ? (
-            <View style={{ gap: 6 }}>
-              {state.plan.items.map((item, idx) => {
-                const done = item.status === 'completed' || item.status === 'done';
-                return (
-                  <View key={idx} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Icon as={done ? IconCircleCheck : IconCircle} size="sm" tone={done ? 'success' : 'muted'} />
-                    <Text
-                      style={{
-                        color: done ? colors.textMuted : colors.text,
-                        fontSize: typeScale.small.fontSize,
-                        textDecorationLine: done ? 'line-through' : 'none',
-                        flex: 1,
-                      }}>
-                      {item.text}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-          ) : null}
-        </View>
-      ) : null}
+      {showTasks && state.plan ? (() => {
+        const items = state.plan.items;
+        const doneCount = items.filter((i) => i.status === 'completed' || i.status === 'done').length;
+        const counted = items.filter((i) => i.status !== 'dropped').length;
+        const finished = counted > 0 && doneCount >= counted;
+        const activeItem = items.find((i) => i.status === 'active') ?? items.find((i) => i.status === 'pending');
+        const curLabel = finished ? 'All done' : (activeItem?.text ?? '');
+        let lastPhase = '';
+        return (
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderStrong, borderRadius: radii.md }]}>
+            <Pressable onPress={() => setTasksOpen((v) => !v)} style={styles.cardHeader}>
+              <Text style={{ color: colors.text, fontSize: typeScale.small.fontSize, fontWeight: '600' }}>Tasks</Text>
+              <Text style={{ color: colors.textMuted, fontSize: typeScale.micro.fontSize }}>
+                {doneCount}/{counted}
+              </Text>
+              {!tasksOpen && curLabel ? (
+                <Text
+                  numberOfLines={1}
+                  style={{ color: finished ? colors.textMuted : colors.text, fontSize: typeScale.micro.fontSize, flex: 1 }}>
+                  {curLabel}
+                </Text>
+              ) : (
+                <View style={{ flex: 1 }} />
+              )}
+              <Icon as={tasksOpen ? IconChevronDown : IconChevronRight} size="sm" tone="muted" />
+            </Pressable>
+            {tasksOpen ? (
+              <ScrollView style={{ maxHeight: 240 }} contentContainerStyle={{ gap: 6, paddingTop: 4 }}>
+                {items.map((item, idx) => {
+                  const showPhase = Boolean(item.phase && item.phase !== lastPhase);
+                  if (item.phase) lastPhase = item.phase;
+                  const isDone = item.status === 'completed' || item.status === 'done';
+                  const isActive = item.status === 'active';
+                  const isBlocked = item.status === 'blocked';
+                  const isDropped = item.status === 'dropped';
+                  return (
+                    <View key={idx} style={{ gap: 4 }}>
+                      {showPhase ? (
+                        <Text
+                          style={{
+                            color: colors.textMuted,
+                            fontSize: typeScale.micro.fontSize,
+                            fontWeight: '600',
+                            marginLeft: 26,
+                            marginTop: idx === 0 ? 0 : 4,
+                          }}>
+                          {item.phase}
+                        </Text>
+                      ) : null}
+                      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+                        <View style={{ width: 18, height: 20, alignItems: 'center', justifyContent: 'center' }}>
+                          {isDone ? (
+                            <Icon as={IconCircleCheck} size="sm" tone="muted" />
+                          ) : isActive ? (
+                            <View
+                              style={{
+                                width: 12,
+                                height: 12,
+                                borderRadius: 6,
+                                borderWidth: 1.5,
+                                borderColor: colors.text,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}>
+                              <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: colors.text }} />
+                            </View>
+                          ) : isBlocked ? (
+                            <Icon as={IconAlertCircle} size="sm" tone="attention" />
+                          ) : isDropped ? (
+                            <View style={{ width: 9, height: 1.5, backgroundColor: colors.textSubtle }} />
+                          ) : (
+                            <Icon as={IconCircle} size="sm" tone="muted" />
+                          )}
+                        </View>
+                        <Text
+                          style={{
+                            color: isDropped ? colors.textSubtle : isDone ? colors.textMuted : colors.text,
+                            fontSize: typeScale.small.fontSize,
+                            lineHeight: 20,
+                            textDecorationLine: isDropped ? 'line-through' : 'none',
+                            flex: 1,
+                          }}>
+                          {item.text}
+                        </Text>
+                      </View>
+                    </View>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
+          </View>
+        );
+      })() : null}
 
       {activeInteraction ? (
         <InteractionCard
