@@ -39,6 +39,8 @@ const TAP_MS = 350;
 const TAP_SLOP = 12;
 /** A zoom/pan must rest this long before a block is asked for: every change restarts the Mac's capture. */
 const REGION_SETTLE_MS = 280;
+/** While a drag is moving, a re-aim of the block (view near its edge) is sent at most this often. */
+const REGION_LEAD_GAP_MS = 300;
 const sameRequest = (a: Region | null | undefined, b: Region | null | undefined): boolean =>
   a === b || (!!a && !!b && Math.abs(a.x - b.x) < 1e-3 && Math.abs(a.y - b.y) < 1e-3 && Math.abs(a.w - b.w) < 1e-3 && Math.abs(a.h - b.h) < 1e-3);
 
@@ -131,12 +133,23 @@ export function RemoteSurface({
   useEffect(() => {
     lastAsked.current = undefined;
   }, [confirmedKey]);
+  const lastSentAt = useRef(0);
   useEffect(() => {
     if (!regionOk || !snap.state || view.w <= 0 || content.w <= 0) return;
+    // Mid-gesture: re-aim the block before the view runs off it (a black edge otherwise), at a bounded rate.
+    if (Date.now() - lastSentAt.current >= REGION_LEAD_GAP_MS) {
+      const lead = nextRegionRequest(live.current.view, live.current.content, vp.current, live.current.region, true);
+      if (lead && !sameRequest(lead, lastAsked.current)) {
+        lastAsked.current = lead;
+        lastSentAt.current = Date.now();
+        session.send.regionSet(lead);
+      }
+    }
     const timer = setTimeout(() => {
       const next = nextRegionRequest(live.current.view, live.current.content, vp.current, live.current.region);
       if (next === undefined || sameRequest(next, lastAsked.current)) return;
       lastAsked.current = next;
+      lastSentAt.current = Date.now();
       session.send.regionSet(next);
     }, REGION_SETTLE_MS);
     return () => clearTimeout(timer);

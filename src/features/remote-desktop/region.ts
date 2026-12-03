@@ -23,8 +23,14 @@ export const FULL_REGION: Region = { x: 0, y: 0, w: 1, h: 1 };
 export const REGION_MIN_ZOOM = 1.3;
 /** A block never shrinks below this share of the content on either axis. */
 export const REGION_MIN_SIZE = 0.15;
-/** Extra block asked for around the visible area, so a short pan does not expose an unfilled edge. */
-export const REGION_MARGIN = 1.12;
+/**
+ * Extra block asked for around the visible area, so a pan does not expose an unfilled (black) edge before the Mac has
+ * re-aimed. Free of sharpness while the block's own pixels stay within the tier's budget (the Mac never upscales); the
+ * 2026-12-03 phone test showed 1.12 left a black edge on every drag.
+ */
+export const REGION_MARGIN = 1.4;
+/** While a drag is still moving, the block is re-aimed once the view comes this close (share of the view) to an edge it can still extend. */
+export const REGION_LEAD = 0.1;
 /** Sizes snap up to this step so a pinch does not change the frame size (an encoder restart) on every frame. */
 export const REGION_SIZE_STEP = 0.05;
 
@@ -118,12 +124,34 @@ export function regionRenderViewport(vp: Viewport, view: Size, content: Size, re
 export const REGION_RESHARPEN = 0.04;
 
 /**
+ * Whether the view is about to run off the confirmed block: on some axis the room left before the block's edge is under
+ * `REGION_LEAD` of the view's own size, and that edge is not the content's own border (nothing more to reveal there).
+ */
+export function regionNearEdge(region: Region, view: Size, content: Size, vp: Viewport): boolean {
+  const v = visibleRect(view, content, vp);
+  const x0 = Math.max(0, v.x0);
+  const y0 = Math.max(0, v.y0);
+  const x1 = Math.min(1, v.x1);
+  const y1 = Math.min(1, v.y1);
+  const lead = (size: number) => size * REGION_LEAD;
+  const near = (lo: number, hi: number, r0: number, r1: number) =>
+    (r0 > 1e-9 && lo - r0 < lead(hi - lo)) || (r1 < 1 - 1e-9 && r1 - hi < lead(hi - lo));
+  return near(x0, x1, region.x, region.x + region.w) || near(y0, y1, region.y, region.y + region.h);
+}
+
+/**
  * Whether to send a region request now, and which: `undefined` = leave things as they are, `null` = ask for the whole
  * picture, a Region = ask for that block. `confirmed` is the block the Mac says it is capturing (null = the whole picture).
  * A block that still covers the view and is not much larger than needed is kept: every change restarts the capture.
  */
-export function nextRegionRequest(view: Size, content: Size, vp: Viewport, confirmed: Region | null): Region | null | undefined {
+export function nextRegionRequest(view: Size, content: Size, vp: Viewport, confirmed: Region | null, moving = false): Region | null | undefined {
   const wanted = requestRegion(view, content, vp);
+  if (moving) {
+    // A drag or pinch in progress: only follow it with a new block when the view is about to leave the current one
+    // (never switch to or from the whole picture mid-gesture; that waits for the hand to rest).
+    if (!confirmed || isFullRegion(confirmed) || !wanted) return undefined;
+    return regionNearEdge(confirmed, view, content, vp) || !regionCovers(confirmed, view, content, vp) ? wanted : undefined;
+  }
   if (wanted === null) return confirmed && !isFullRegion(confirmed) ? null : undefined;
   if (!confirmed || isFullRegion(confirmed)) return wanted;
   const covers = regionCovers(confirmed, view, content, vp);

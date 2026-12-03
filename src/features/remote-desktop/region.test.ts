@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { clampViewport, IDENTITY_VIEWPORT, toViewPoint, zoomAt, type Viewport } from './geometry';
-import { FULL_REGION, nextRegionRequest, regionCovers, regionRenderTerms, regionRenderViewport, REGION_MIN_ZOOM, requestRegion, visibleRegion, type Region } from './region';
+import { FULL_REGION, nextRegionRequest, regionCovers, regionNearEdge, regionRenderTerms, regionRenderViewport, REGION_MIN_ZOOM, requestRegion, visibleRegion, type Region } from './region';
 
 /** The frame the Mac would encode for a block: the block's pixel aspect, any scale. */
 const frameOf = (r: Region, k = 0.8) => ({ w: r.w * 1600 * k, h: r.h * 1000 * k });
@@ -50,8 +50,8 @@ describe('requestRegion', () => {
     const vp = clampViewport({ zoom: 3, panX: 0, panY: 0 }, view, content);
     const r = requestRegion(view, content, vp)!;
     expect(r).not.toBeNull();
-    expect(r.w).toBeLessThan(0.6);
-    expect(r.h).toBeLessThan(0.6);
+    expect(r.w).toBeLessThanOrEqual(0.6 + 1e-9);
+    expect(r.h).toBeLessThanOrEqual(0.6 + 1e-9);
     expect(r.w).toBeGreaterThan(visibleRegion(view, content, vp).w);
     expect(regionCovers(r, view, content, vp)).toBe(true);
     // a square inside the content
@@ -89,10 +89,12 @@ describe('requestRegion', () => {
     expect(b.h).toBe(a.h);
   });
 
-  it('is null when the block would be almost the whole picture', () => {
-    // 1.3× on a view that is only a little smaller than the content in both axes
-    expect(requestRegion({ w: 800, h: 800 }, { w: 800, h: 800 }, { zoom: 1.3, panX: 0, panY: 0 })).not.toBeNull();
-    expect(requestRegion({ w: 800, h: 800 }, { w: 800, h: 800 }, { zoom: 1.3, panX: 0, panY: 0 })!.w).toBeLessThan(1);
+  it('is null when the block (view plus margin) would be almost the whole picture, a real block once it is clearly smaller', () => {
+    const sq = { w: 800, h: 800 };
+    expect(requestRegion(sq, sq, { zoom: 1.3, panX: 0, panY: 0 })).toBeNull(); // 1/1.3 · 1.4 > 0.95
+    const r = requestRegion(sq, sq, { zoom: 2, panX: 0, panY: 0 })!;
+    expect(r).not.toBeNull();
+    expect(r.w).toBeLessThan(0.95);
   });
 
   it('on a portrait phone a wide picture asks for a tall narrow block, not a square', () => {
@@ -157,6 +159,42 @@ describe('nextRegionRequest', () => {
 
   it('turns a confirmed full-picture state into a request exactly like a missing one', () => {
     expect(nextRegionRequest(view, content, zoomed(3), FULL_REGION)).toEqual(nextRegionRequest(view, content, zoomed(3), null));
+  });
+});
+
+describe('nextRegionRequest while the view is moving', () => {
+  const zoomed = (z: number, panX = 0, panY = 0) => clampViewport({ zoom: z, panX, panY }, view, content);
+
+  it('leaves the block alone while the view is well inside it', () => {
+    const confirmed = requestRegion(view, content, zoomed(4))!;
+    expect(regionNearEdge(confirmed, view, content, zoomed(4))).toBe(false);
+    expect(nextRegionRequest(view, content, zoomed(4, 10, 0), confirmed, true)).toBeUndefined();
+  });
+
+  it('re-aims the block before the view runs off it, with the view still covered', () => {
+    const confirmed = requestRegion(view, content, zoomed(4))!;
+    // pan until the view is just short of the block's edge: still covered, but almost out of room
+    let pan = 0;
+    while (regionCovers(confirmed, view, content, zoomed(4, pan + 4, 0)) && !regionNearEdge(confirmed, view, content, zoomed(4, pan, 0))) pan += 4;
+    const vp = zoomed(4, pan, 0);
+    expect(regionCovers(confirmed, view, content, vp, -0.01)).toBe(true); // still strictly inside: the lead fires before the edge, not at it
+    expect(regionNearEdge(confirmed, view, content, vp)).toBe(true);
+    const next = nextRegionRequest(view, content, vp, confirmed, true);
+    expect(next).toBeTruthy();
+    expect(regionNearEdge(next!, view, content, vp)).toBe(false);
+  });
+
+  it('does not count the content border as an edge to run off', () => {
+    const vp = zoomed(4, 100000, 0); // clamped onto the picture's left border
+    const confirmed = requestRegion(view, content, vp)!;
+    expect(confirmed.x).toBe(0);
+    expect(regionNearEdge(confirmed, view, content, vp)).toBe(false);
+  });
+
+  it('never switches to or from the whole picture mid-gesture', () => {
+    const confirmed = requestRegion(view, content, zoomed(3))!;
+    expect(nextRegionRequest(view, content, IDENTITY_VIEWPORT, confirmed, true)).toBeUndefined();
+    expect(nextRegionRequest(view, content, zoomed(3), null, true)).toBeUndefined();
   });
 });
 
