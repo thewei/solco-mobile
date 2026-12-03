@@ -17,6 +17,7 @@ import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withDecay,
 import { scheduleOnRN } from 'react-native-worklets';
 import { Text } from 'tamagui';
 
+import { FULL_REGION, nextRegionRequest, regionRenderTerms, type Region } from '@/features/remote-desktop/region';
 import { GestureEngine, type GestureMode, type Swipe3 } from '@/features/remote-desktop/gestures';
 import { containRect, fillHeightViewport, heightFill, IDENTITY_VIEWPORT, panBounds, settleViewport, SHORT_FILL, toNormalized, zoomAt, type Size, type Viewport } from '@/features/remote-desktop/geometry';
 import type { RdSnapshot, RdSession } from '@/features/remote-desktop/session';
@@ -36,6 +37,10 @@ const DOUBLE_TAP_ZOOM = 2.5;
 const SPRING = { damping: 26, stiffness: 260, mass: 1 } as const;
 const TAP_MS = 350;
 const TAP_SLOP = 12;
+/** A zoom/pan must rest this long before a block is asked for: every change restarts the Mac's capture. */
+const REGION_SETTLE_MS = 280;
+const sameRequest = (a: Region | null | undefined, b: Region | null | undefined): boolean =>
+  a === b || (!!a && !!b && Math.abs(a.x - b.x) < 1e-3 && Math.abs(a.y - b.y) < 1e-3 && Math.abs(a.w - b.w) < 1e-3 && Math.abs(a.h - b.h) < 1e-3);
 
 export function RemoteSurface({
   session,
@@ -49,6 +54,7 @@ export function RemoteSurface({
   onBackdropTap,
   onSwipe3,
   flingOk = false,
+  regionOk = false,
 }: {
   session: RdSession;
   snap: RdSnapshot;
@@ -67,6 +73,8 @@ export function RemoteSurface({
   onSwipe3: (dir: Swipe3) => void;
   /** The Mac runs the glide after a flick and keeps scroll in order (`Info.capabilities.scrollFling`). */
   flingOk?: boolean;
+  /** The Mac captures just the zoomed-in block on request (`Info.capabilities.region`). */
+  regionOk?: boolean;
 }) {
   const [view, setView] = useState<Size>({ w: 0, h: 0 });
   // The viewport the touch handler works on; the `viewport` prop is only its (throttled) echo.
@@ -86,13 +94,27 @@ export function RemoteSurface({
   const fitYSV = useSharedValue(0);
   const fitWSV = useSharedValue(1);
   const fitHSV = useSharedValue(1);
+  // Region capture: the frame holds a block of the picture; these three numbers place it (see features/remote-desktop/region.ts).
+  const kzSV = useSharedValue(1);
+  const qxSV = useSharedValue(0);
+  const qySV = useSharedValue(0);
   const content: Size = snap.state ? { w: snap.state.width, h: snap.state.height } : FALLBACK_CONTENT;
   const display = snap.state?.displays.find((d) => d.id === snap.state?.displayId);
   // The surface box: the frame's own pixel size in layout units, so its buffer is the source frame. The
   // transform below shrinks it to the letterbox at zoom 1.
   const fit = containRect(view, content);
-  const box: Size = snap.state ? { w: snap.state.width / PixelRatio.get(), h: snap.state.height / PixelRatio.get() } : { w: fit.w, h: fit.h };
-  const baseScale = box.w > 0 ? fit.w / box.w : 1;
+  // The frame the video really is: the whole picture's size, or — while the Mac captures a block — that block's own pixels.
+  const region: Region | null = snap.state?.region ?? null;
+  const frame: Size = snap.state?.frameWidth && snap.state.frameHeight ? { w: snap.state.frameWidth, h: snap.state.frameHeight } : content;
+  const frameFit = containRect(view, frame);
+  const box: Size = snap.state ? { w: frame.w / PixelRatio.get(), h: frame.h / PixelRatio.get() } : { w: fit.w, h: fit.h };
+  const baseScale = box.w > 0 ? frameFit.w / box.w : 1;
+  const terms = regionRenderTerms(view, content, region ?? FULL_REGION, frame);
+  useEffect(() => {
+    kzSV.value = terms.kz;
+    qxSV.value = terms.qx;
+    qySV.value = terms.qy;
+  }, [terms.kz, terms.qx, terms.qy, kzSV, qxSV, qySV]);
   useEffect(() => {
     baseSV.value = baseScale;
     viewWSV.value = view.w;
@@ -102,12 +124,30 @@ export function RemoteSurface({
     fitWSV.value = fit.w;
     fitHSV.value = fit.h;
   }, [baseScale, baseSV, view.w, view.h, fit.x, fit.y, fit.w, fit.h, viewWSV, viewHSV, fitXSV, fitYSV, fitWSV, fitHSV]);
+  // Zoomed in and at rest: ask the Mac for just the block on screen, so the pixels are real instead of stretched. What the Mac
+  // confirms (`state.region`) decides the next ask; an answer that never comes is not asked again until the state changes.
+  const lastAsked = useRef<Region | null | undefined>(undefined);
+  const confirmedKey = `${snap.state?.region?.x}|${snap.state?.region?.y}|${snap.state?.region?.w}|${snap.state?.region?.h}|${snap.state?.displayId}|${snap.state?.target}|${content.w}x${content.h}`;
+  useEffect(() => {
+    lastAsked.current = undefined;
+  }, [confirmedKey]);
+  useEffect(() => {
+    if (!regionOk || !snap.state || view.w <= 0 || content.w <= 0) return;
+    const timer = setTimeout(() => {
+      const next = nextRegionRequest(live.current.view, live.current.content, vp.current, live.current.region);
+      if (next === undefined || sameRequest(next, lastAsked.current)) return;
+      lastAsked.current = next;
+      session.send.regionSet(next);
+    }, REGION_SETTLE_MS);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the timer reads the latest layout through refs
+  }, [regionOk, viewport.zoom, viewport.panX, viewport.panY, confirmedKey, view.w, view.h, session]);
   const swipe = useRef(onSwipe3);
   swipe.current = onSwipe3;
 
   // The engine reads the latest values through a ref, so it is built once per session.
-  const live = useRef({ view, content, gestureMode, control: snap.mode === 'full', macWidth: display?.width ?? 1440, flingOk });
-  live.current = { view, content, gestureMode, control: snap.mode === 'full', macWidth: display?.width ?? 1440, flingOk };
+  const live = useRef({ view, content, gestureMode, control: snap.mode === 'full', macWidth: display?.width ?? 1440, flingOk, region });
+  live.current = { view, content, gestureMode, control: snap.mode === 'full', macWidth: display?.width ?? 1440, flingOk, region };
   const report = useRef(onViewport);
   report.current = onViewport;
   const echo = useRef(viewport);
@@ -324,7 +364,11 @@ export function RemoteSurface({
   };
 
   const boxStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: panXSV.value }, { translateY: panYSV.value }, { scale: baseSV.value * zoomSV.value }],
+    transform: [
+      { translateX: panXSV.value + zoomSV.value * qxSV.value },
+      { translateY: panYSV.value + zoomSV.value * qySV.value },
+      { scale: baseSV.value * zoomSV.value * kzSV.value },
+    ],
   }));
   const cursorStyle = useAnimatedStyle(() => {
     const vw = viewWSV.value;

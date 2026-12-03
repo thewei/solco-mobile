@@ -1585,7 +1585,7 @@ export const rdInfoSchema = z.object({
   requireApproval: z.boolean(),
   tiers: z.array(rdTierSchema),
   /** Optional features of this Mac; absent on a Mac that predates them. */
-  capabilities: z.object({ windows: z.boolean().optional(), stage: z.boolean().optional(), clipboardMedia: z.boolean().optional(), scrollFling: z.boolean().optional() }).optional(),
+  capabilities: z.object({ windows: z.boolean().optional(), stage: z.boolean().optional(), clipboardMedia: z.boolean().optional(), scrollFling: z.boolean().optional(), region: z.boolean().optional() }).optional(),
 });
 export type RdInfo = z.infer<typeof rdInfoSchema>;
 
@@ -1652,6 +1652,10 @@ export const rdMenuItemSchema: z.ZodType<RdMenuItem> = z.lazy(() =>
   z.object({ title: z.string(), enabled: z.boolean(), checked: z.boolean().optional(), separator: z.boolean().optional(), shortcut: z.string().optional(), children: z.array(rdMenuItemSchema).optional() }),
 );
 
+/** A block of the full picture in 0…1 (the Mac's `protocol.Region`): region capture (2026-12-03). */
+export const rdRegionSchema = z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() });
+export type RdRegion = z.infer<typeof rdRegionSchema>;
+
 const rdStateFields = {
   mode: rdModeSchema,
   displayId: z.string(),
@@ -1661,6 +1665,11 @@ const rdStateFields = {
   height: z.number().int(),
   fps: z.number().int(),
   hardware: z.boolean(),
+  /** The block of the picture the video holds right now (absent = the whole picture); `width`/`height` stay the whole picture's. */
+  region: rdRegionSchema.optional(),
+  /** The encoded frame's pixel size while `region` is set (the block's own pixels); absent = `width` × `height`. */
+  frameWidth: z.number().int().optional(),
+  frameHeight: z.number().int().optional(),
   /** The Mac's pointer is drawn in the video. */
   cursor: z.boolean(),
   /** The Mac's own screens are blacked out (anti-peek); the picture here is unchanged. */
@@ -1784,6 +1793,8 @@ export const rdPhoneMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('clipboard.get') }),
   z.object({ type: z.literal('display.select'), displayId: z.string() }),
   z.object({ type: z.literal('quality.set'), tier: rdTierSchema, fps: z.union([z.literal(30), z.literal(60)]).optional() }),
+  /** Zoomed in: capture just this block (null = the whole picture again). Only sent to a Mac that lists `capabilities.region`. */
+  z.object({ type: z.literal('view.region'), region: rdRegionSchema.nullable() }),
   z.object({ type: z.literal('cursor.set'), visible: z.boolean() }),
   z.object({ type: z.literal('privacy.set'), on: z.boolean() }),
   z.object({ type: z.literal('unlock.request') }),

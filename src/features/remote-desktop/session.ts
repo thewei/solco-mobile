@@ -137,7 +137,7 @@ export const DEAD_MS = 10_000;
 const INITIAL: RdSnapshot = { status: 'idle', mode: null, state: null, streamURL: null, stats: null, rttMs: null, degraded: false, reconnecting: null, error: null, notice: null, clipboardIn: null, windows: EMPTY_CATALOG, fit: { wanted: true, blocked: false, size: DEFAULT_DISPLAY_SIZE }, menu: EMPTY_MENU, transfer: null };
 
 /** Messages that still make sense without control (everything else would only earn a `view_only` error). */
-const VIEW_SAFE = new Set(['ping', 'display.select', 'quality.set', 'keyframe.request', 'session.end', 'stats.request', 'clipboard.get', 'windows.list', 'apps.list', 'app.icon.get', 'window.thumb.get', 'target.select', 'window.menu.get']);
+const VIEW_SAFE = new Set(['ping', 'display.select', 'quality.set', 'view.region', 'keyframe.request', 'session.end', 'stats.request', 'clipboard.get', 'windows.list', 'apps.list', 'app.icon.get', 'window.thumb.get', 'target.select', 'window.menu.get']);
 
 export interface RdSessionOptions {
   host: RdHost;

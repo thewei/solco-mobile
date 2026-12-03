@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { clampViewport, IDENTITY_VIEWPORT, toViewPoint, zoomAt, type Viewport } from './geometry';
-import { FULL_REGION, regionCovers, regionRenderViewport, REGION_MIN_ZOOM, requestRegion, visibleRegion, type Region } from './region';
+import { FULL_REGION, nextRegionRequest, regionCovers, regionRenderTerms, regionRenderViewport, REGION_MIN_ZOOM, requestRegion, visibleRegion, type Region } from './region';
 
 /** The frame the Mac would encode for a block: the block's pixel aspect, any scale. */
 const frameOf = (r: Region, k = 0.8) => ({ w: r.w * 1600 * k, h: r.h * 1000 * k });
@@ -114,5 +114,62 @@ describe('regionCovers', () => {
 
   it('is true for the full region at any zoom', () => {
     expect(regionCovers(FULL_REGION, view, content, { zoom: 5, panX: 100, panY: -50 })).toBe(true);
+  });
+});
+
+describe('nextRegionRequest', () => {
+  const zoomed = (z: number, panX = 0, panY = 0, size = view) => clampViewport({ zoom: z, panX, panY }, size, content);
+
+  it('asks for a block when zoomed in on the whole picture, and leaves a zoomed-out picture alone', () => {
+    expect(nextRegionRequest(view, content, IDENTITY_VIEWPORT, null)).toBeUndefined();
+    const r = nextRegionRequest(view, content, zoomed(3), null);
+    expect(r).not.toBeNull();
+    expect(r).not.toBeUndefined();
+  });
+
+  it('asks for the whole picture again once the zoom falls below the threshold', () => {
+    const confirmed = requestRegion(view, content, zoomed(3))!;
+    expect(nextRegionRequest(view, content, IDENTITY_VIEWPORT, confirmed)).toBeNull();
+  });
+
+  it('keeps the confirmed block while it still covers the view and is about the right size', () => {
+    const vp = zoomed(3);
+    const confirmed = requestRegion(view, content, vp)!;
+    expect(nextRegionRequest(view, content, vp, confirmed)).toBeUndefined();
+    // a tiny pan inside the margin
+    expect(nextRegionRequest(view, content, zoomed(3, 6, 0), confirmed)).toBeUndefined();
+  });
+
+  it('asks for a new block when a pan leaves the confirmed one', () => {
+    const confirmed = requestRegion(view, content, zoomed(4))!;
+    const next = nextRegionRequest(view, content, zoomed(4, 260, 0), confirmed);
+    expect(next).toBeTruthy();
+    expect(regionCovers(next!, view, content, zoomed(4, 260, 0))).toBe(true);
+  });
+
+  it('asks for a smaller block when the picture is zoomed in much further, but not for a slight zoom-out', () => {
+    const confirmed = requestRegion(view, content, zoomed(2))!;
+    const deeper = nextRegionRequest(view, content, zoomed(4), confirmed);
+    expect(deeper).toBeTruthy();
+    expect(deeper!.w).toBeLessThan(confirmed.w);
+    expect(nextRegionRequest(view, content, zoomed(1.95), confirmed)).toBeUndefined();
+  });
+
+  it('turns a confirmed full-picture state into a request exactly like a missing one', () => {
+    expect(nextRegionRequest(view, content, zoomed(3), FULL_REGION)).toEqual(nextRegionRequest(view, content, zoomed(3), null));
+  });
+});
+
+describe('regionRenderTerms', () => {
+  it('is the identity for the full region and agrees with regionRenderViewport otherwise', () => {
+    expect(regionRenderTerms(view, content, FULL_REGION, content)).toEqual({ kz: 1, qx: 0, qy: 0 });
+    const region = { x: 0.2, y: 0.1, w: 0.5, h: 0.6 };
+    const frame = frameOf(region);
+    const vp = { zoom: 3, panX: 40, panY: -20 };
+    const t = regionRenderTerms(view, content, region, frame);
+    const v = regionRenderViewport(vp, view, content, region, frame);
+    near(v.zoom, vp.zoom * t.kz);
+    near(v.panX, vp.panX + vp.zoom * t.qx);
+    near(v.panY, vp.panY + vp.zoom * t.qy);
   });
 });

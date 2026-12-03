@@ -90,20 +90,43 @@ export function regionCovers(region: Region, view: Size, content: Size, vp: View
 }
 
 /**
+ * The three numbers that turn a Viewport into the transform of the frame holding `region`: the zoom is multiplied by `kz`
+ * and the pan moves by `zoom · (qx, qy)`. They depend on the layout and the block only, so the surface computes them once
+ * per layout/block and the per-frame (UI thread) maths is two multiplications. The full region is (1, 0, 0).
+ */
+export function regionRenderTerms(view: Size, content: Size, region: Region, frame: Size): { kz: number; qx: number; qy: number } {
+  if (isFullRegion(region) || frame.w <= 0 || frame.h <= 0) return { kz: 1, qx: 0, qy: 0 };
+  const r = containRect(view, content);
+  const f = containRect(view, frame);
+  const cx = view.w / 2;
+  const cy = view.h / 2;
+  const kz = (region.w * r.w) / (f.w || 1);
+  return { kz, qx: r.x - cx + region.x * r.w - kz * (f.x - cx), qy: r.y - cy + region.y * r.h - kz * (f.y - cy) };
+}
+
+/**
  * The viewport that draws the frame holding `region` (a `frame`-pixel picture, contain-fitted like the full content) so
  * that every point lands where the full content's `vp` would put it. With the full region it is `vp` itself. The frame's
  * pixel aspect is the block's, so one uniform scale serves both axes.
  */
 export function regionRenderViewport(vp: Viewport, view: Size, content: Size, region: Region, frame: Size): Viewport {
-  if (isFullRegion(region) || frame.w <= 0 || frame.h <= 0) return vp;
-  const r = containRect(view, content);
-  const f = containRect(view, frame);
-  const cx = view.w / 2;
-  const cy = view.h / 2;
-  const zoom = (vp.zoom * region.w * r.w) / (f.w || 1);
-  return {
-    zoom,
-    panX: vp.panX + vp.zoom * (r.x - cx + region.x * r.w) - zoom * (f.x - cx),
-    panY: vp.panY + vp.zoom * (r.y - cy + region.y * r.h) - zoom * (f.y - cy),
-  };
+  const { kz, qx, qy } = regionRenderTerms(view, content, region, frame);
+  return { zoom: vp.zoom * kz, panX: vp.panX + vp.zoom * qx, panY: vp.panY + vp.zoom * qy };
+}
+
+/** How much smaller than the confirmed block a wanted one must be before it is worth another capture restart. */
+export const REGION_RESHARPEN = 0.04;
+
+/**
+ * Whether to send a region request now, and which: `undefined` = leave things as they are, `null` = ask for the whole
+ * picture, a Region = ask for that block. `confirmed` is the block the Mac says it is capturing (null = the whole picture).
+ * A block that still covers the view and is not much larger than needed is kept: every change restarts the capture.
+ */
+export function nextRegionRequest(view: Size, content: Size, vp: Viewport, confirmed: Region | null): Region | null | undefined {
+  const wanted = requestRegion(view, content, vp);
+  if (wanted === null) return confirmed && !isFullRegion(confirmed) ? null : undefined;
+  if (!confirmed || isFullRegion(confirmed)) return wanted;
+  const covers = regionCovers(confirmed, view, content, vp);
+  const muchLarger = confirmed.w > wanted.w + REGION_RESHARPEN || confirmed.h > wanted.h + REGION_RESHARPEN;
+  return covers && !muchLarger ? undefined : wanted;
 }

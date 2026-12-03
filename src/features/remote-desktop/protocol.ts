@@ -3,7 +3,7 @@
 //           what the Mac would drop — and `parseMacMessage`.
 // [POS]: The one place a control message is composed or decoded; screens and gestures never hand-write JSON.
 // [PROTOCOL]: 变更时更新此头部，然后检查 ../CLAUDE.md（如存在）与 contracts/host-v3.ts
-import { RD_LIMITS, rdMacMessageSchema, type RdButton, type RdMacMessage, type RdPhoneMessage, type RdTier, type RdTransferKind, type RdViewport } from '@/contracts/host-v3';
+import { RD_LIMITS, rdMacMessageSchema, type RdButton, type RdMacMessage, type RdPhoneMessage, type RdRegion, type RdTier, type RdTransferKind, type RdViewport } from '@/contracts/host-v3';
 
 export type RdChannelName = 'control' | 'pointer';
 
@@ -91,6 +91,10 @@ export function createSender(emit: (out: Outgoing) => void, displayId?: () => st
     /** The resolution tier, and the frame rate (30 | 60) when it is named; a Mac that predates `fps` keeps its 30. */
     qualitySet(tier: RdTier, fps?: 30 | 60) {
       control(fps ? { type: 'quality.set', tier, fps } : { type: 'quality.set', tier });
+    },
+    /** Zoomed in: capture just this block of the picture (null = the whole picture again). Only for a Mac that lists `capabilities.region`. */
+    regionSet(region: RdRegion | null) {
+      control({ type: 'view.region', region });
     },
     cursorSet(visible: boolean) {
       control({ type: 'cursor.set', visible });

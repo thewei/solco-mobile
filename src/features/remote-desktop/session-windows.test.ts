@@ -136,6 +136,13 @@ describe('window mode', () => {
     expect(r.peer.sent().map((m) => m.type)).toEqual(['windows.list', 'apps.list', 'target.select']);
   });
 
+  it('a view-only session may still ask for the zoomed-in block (it is a view, not input)', async () => {
+    const r = await rig('view');
+    r.session.send.regionSet({ x: 0.2, y: 0.2, w: 0.4, h: 0.4 });
+    r.session.send.regionSet(null);
+    expect(r.peer.sent().map((m) => m.type)).toEqual(['view.region', 'view.region']);
+  });
+
   it('after a lost link the new (idle) link shows the same window again', async () => {
     const r = await rig();
     r.mac(windowState);

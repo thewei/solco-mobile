@@ -36,6 +36,8 @@ describe('sender', () => {
     send.clipboardGet();
     send.displaySelect('2');
     send.qualitySet('high');
+    send.regionSet({ x: 0.1, y: 0.2, w: 0.5, h: 0.4 });
+    send.regionSet(null);
     send.keyframeRequest();
     send.ping(1);
     send.releaseAll();
