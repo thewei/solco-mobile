@@ -6,14 +6,17 @@ import { z } from 'zod';
 
 export interface ChatPrefs {
   chatOutline: boolean;
+  showAssistants: boolean;
 }
 
 export const DEFAULT_CHAT_PREFS: ChatPrefs = {
   chatOutline: false,
+  showAssistants: false,
 };
 
 const ChatPrefsSchema = z.object({
   chatOutline: z.boolean().catch(false),
+  showAssistants: z.boolean().catch(false),
 });
 
 export function parseChatPrefs(raw: string | null | undefined): ChatPrefs {

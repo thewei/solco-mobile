@@ -38,6 +38,7 @@ import type { RouteLabel } from '@/lib/route-optimizer';
 import { useBackHandler } from '@/lib/use-back-handler';
 import { usePhoneNetwork } from '@/lib/use-phone-network';
 import { useNow } from '@/lib/use-now';
+import { useChatPrefsStore } from '@/state/chat-prefs-store';
 import { IconEdit, IconFilter, IconInbox, IconFilterFilled, IconMessageCircle, IconSearch, IconSparkles, IconWifiOff } from '@/theme/glyphs';
 import { colors, type as typeScale } from '@/theme/tokens';
 
@@ -136,8 +137,9 @@ export default function ChatsScreen() {
   const now = useNow();
   const network = usePhoneNetwork();
   const fab = useFabCollapse();
+  const showAssistants = useChatPrefsStore((state) => state.showAssistants);
   const caps = bootstrap.data?.capabilities;
-  const overview = usePersonalAgentOverview(caps?.personalAgent === true);
+  const overview = usePersonalAgentOverview(showAssistants && caps?.personalAgent === true);
   // The one Feedback line of Chats: only while an Agent's question waits for an answer (zero resident space otherwise).
   const feedbackWaiting = useHostFeedback(caps?.feedback === true).data?.waiting ?? 0;
   // Answers pressed Send on while the Mac was unreachable, still on this phone: one line until they are delivered.
@@ -181,8 +183,8 @@ export default function ChatsScreen() {
   const filtered = workspaceId !== undefined || query.trim() !== '';
 
   // The Primary Assistant is pinned first (Assistants live in their own page since 2026-11-07); a workspace filter hides it, a search keeps it when its name matches.
-  const primary = overview.data?.assistants.find((row) => row.primary === true);
-  const showPrimary = primary !== undefined && workspaceId === undefined && (query.trim() === '' || threadMatch(primary.name, query) !== null);
+  const primary = showAssistants ? overview.data?.assistants.find((row) => row.primary === true) : undefined;
+  const showPrimary = showAssistants && primary !== undefined && workspaceId === undefined && (query.trim() === '' || threadMatch(primary.name, query) !== null);
   const asking = primary ? primary.needsYou + primary.approvals : 0;
 
   const open = (pane: FlatPane['pane']) => {

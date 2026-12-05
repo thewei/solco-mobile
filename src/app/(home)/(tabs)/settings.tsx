@@ -7,23 +7,26 @@
 import { useRouter } from 'expo-router';
 import { Platform, ScrollView } from 'react-native';
 
-import { ListRow, Section } from '@/components/list-group';
+import { ListRow, Section, SwitchRow } from '@/components/list-group';
 import { Screen } from '@/components/screen';
 import { useKnownCapabilities } from '@/features/host/known-capabilities';
 import { useHostAutomations, useHostFeedback, useHostInstance, usePersonalAgentOverview, useTreeV3 } from '@/features/host/queries-v3';
 import { APPEARANCE_LABEL } from '@/lib/appearance';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { useAppearanceStore } from '@/state/appearance-store';
+import { useChatPrefsStore } from '@/state/chat-prefs-store';
 import { IconBell, IconClock, IconDeviceDesktop, IconDeviceLaptop, IconFolders, IconInbox, IconPalette, IconSparkles } from '@/theme/glyphs';
 
 export default function SettingsScreen() {
   const router = useRouter();
   const appearance = useAppearanceStore((state) => state.appearance);
+  const showAssistants = useChatPrefsStore((state) => state.showAssistants);
+  const setShowAssistants = useChatPrefsStore((state) => state.setShowAssistants);
   const { hosts, activeId } = useHostV3();
   const { bootstrap, instance } = useHostInstance();
   // The rows a Mac serves are drawn from its last answer until the live one arrives (no pop-in at launch).
   const caps = useKnownCapabilities(bootstrap.data?.capabilities, activeId ? `${activeId}|${instance ?? ''}` : '');
-  const overview = usePersonalAgentOverview(caps?.personalAgent === true);
+  const overview = usePersonalAgentOverview(showAssistants && caps?.personalAgent === true);
   const automations = useHostAutomations(caps?.automations === true);
   const feedback = useHostFeedback(caps?.feedback === true);
   const tree = useTreeV3(instance);
@@ -43,6 +46,15 @@ export default function SettingsScreen() {
         {caps?.personalAgent || caps?.automations || caps?.feedback ? (
           <Section title="Agents">
             {caps.personalAgent ? (
+              <SwitchRow
+                icon={IconSparkles}
+                label="Show Assistants"
+                description="Show Assistants in Chats and Settings"
+                value={showAssistants}
+                onValueChange={setShowAssistants}
+              />
+            ) : null}
+            {caps.personalAgent && showAssistants ? (
               <ListRow
                 icon={IconSparkles}
                 label="Assistants" detailFade
