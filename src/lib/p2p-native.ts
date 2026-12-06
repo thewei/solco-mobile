@@ -8,7 +8,7 @@
 //        that already works. A transient `disconnected` is given a few
 //        seconds to recover before the link is declared dead and the phone falls back to the relay.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { waitForUsableOffer } from '@/lib/ice-gather';
+import { pruneIceServers, waitForUsableOffer } from '@/lib/ice-gather';
 import type { CreatePeer, P2PPeer } from '@/lib/p2p-session';
 
 const GATHER_TIMEOUT_MS = 6_000;
@@ -63,7 +63,7 @@ export function getCreatePeer(): CreatePeer | null {
   if (RTCPeerConnection === undefined) return null;
   return (iceServers): P2PPeer => {
     const pc = new RTCPeerConnection({
-      iceServers: iceServers.map((server) => ({ urls: server.urls, username: server.username, credential: server.credential })),
+      iceServers: pruneIceServers(iceServers).map((server) => ({ urls: server.urls, username: server.username, credential: server.credential })),
     });
     let channel: RTCDataChannelLike | null = null;
     return {

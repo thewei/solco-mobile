@@ -13,7 +13,7 @@ import type { StyleProp, ViewStyle } from 'react-native';
 
 import { RD_CHANNEL_CONTROL, RD_CHANNEL_POINTER, RD_CHANNEL_TRANSFER } from '@/contracts/host-v3';
 import type { PeerEvents, RdPeer, RdPeerFactory } from '@/features/remote-desktop/session';
-import { waitForUsableOffer } from '@/lib/ice-gather';
+import { pruneIceServers, waitForUsableOffer } from '@/lib/ice-gather';
 
 const GATHER_TIMEOUT_MS = 4_000;
 const GATHER_SRFLX_GRACE_MS = 1_000;
@@ -86,7 +86,8 @@ export function getRdPeerFactory(): RdPeerFactory | null {
   const PC = webrtc?.RTCPeerConnection;
   if (!webrtc || !PC) return null;
   return (iceServers, events: PeerEvents): RdPeer => {
-    const pc = new PC({ iceServers: iceServers.map((s) => ({ urls: s.urls, username: s.username, credential: s.credential })) });
+    const pruned = pruneIceServers(iceServers);
+    const pc = new PC({ iceServers: pruned.map((s) => ({ urls: s.urls, username: s.username, credential: s.credential })) });
     let control: ChannelLike | null = null;
     let pointer: ChannelLike | null = null;
     let transfer: ChannelLike | null = null;

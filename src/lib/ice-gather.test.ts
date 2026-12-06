@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { waitForUsableOffer, type GatheringPeer } from './ice-gather';
+import { pruneIceServers, waitForUsableOffer, type GatheringPeer } from './ice-gather';
 
 const options = { timeoutMs: 6000, graceMs: 1500 };
 
@@ -75,5 +75,18 @@ describe('waitForUsableOffer', () => {
     expect(await settled(wait)).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(await settled(wait)).toBe(true);
+  });
+});
+
+describe('pruneIceServers', () => {
+  it('caps STUN to 2 distinct hosts and TURN to 1 UDP + 1 TCP/TLS while preserving order', () => {
+    const out = pruneIceServers([
+      { urls: ['stun:a.example:3478', 'stun:a.example:5349', 'stun:b.example:3478', 'stun:c.example:3478'] },
+      { urls: ['turn:t1.example:3478?transport=udp', 'turn:t2.example:3478', 'turn:t1.example:443?transport=tcp', 'turns:t2.example:443'], username: 'u', credential: 'p' },
+    ]);
+    expect(out).toEqual([
+      { urls: ['stun:a.example:3478', 'stun:b.example:3478'], username: undefined, credential: undefined },
+      { urls: ['turn:t1.example:3478?transport=udp', 'turn:t1.example:443?transport=tcp'], username: 'u', credential: 'p' },
+    ]);
   });
 });
