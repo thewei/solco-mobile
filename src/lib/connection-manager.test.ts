@@ -758,6 +758,69 @@ describe('the launch race (the app opens on a Mac)', () => {
         const who = address.host === LAN.host ? 'lan' : 'ts';
         direct.push({ who, at: Date.now() - started, timeoutMs });
         return answer(who === 'lan' ? (init.lan ?? 40) : (init.ts ?? 'fail'), timeoutMs);
+
+describe('cellular LAN pruning', () => {
+  it('skips RFC1918 LAN probes on cellular so relay settles immediately, while keeping Tailscale reachable', async () => {
+    const probed: string[] = [];
+    const applied: Decision[] = [];
+    const manager = createConnectionManager({
+      ...clock,
+      view: () => ({
+        id: 'mac',
+        route: 'direct',
+        direct: [
+          { host: '192.168.1.5', port: 8756 },
+          { host: '100.64.0.9', port: 8756 },
+        ],
+        hasRelay: true,
+        hasTailcat: false,
+        phoneNetwork: 'cellular',
+      }),
+      probeDirect: (addr) => {
+        probed.push(addr.host);
+        return answer(addr.host === '100.64.0.9' ? 60 : 'hang');
+      },
+      probeRelay: () => answer(120),
+      probeTailcat: () => answer('fail'),
+      apply: async (_id, decision) => {
+        applied.push(decision);
+      },
+      refresh: () => undefined,
+    });
+    manager.signal({ t: 'network', network: 'cellular' });
+    await vi.advanceTimersByTimeAsync(NETWORK_DEBOUNCE_MS + 200);
+    expect(probed).toEqual(['100.64.0.9']);
+    expect(applied[0]).toEqual({ route: 'direct', address: { host: '100.64.0.9', port: 8756 } });
+    manager.dispose();
+  });
+
+  it('does not schedule periodic LAN upgrade polls on cellular when only RFC1918 addresses exist', async () => {
+    let directProbes = 0;
+    const manager = createConnectionManager({
+      ...clock,
+      view: () => ({
+        id: 'mac',
+        route: 'relay',
+        direct: [{ host: '192.168.1.5', port: 8756 }],
+        hasRelay: true,
+        hasTailcat: false,
+        phoneNetwork: 'cellular',
+      }),
+      probeDirect: () => {
+        directProbes += 1;
+        return answer('hang');
+      },
+      probeRelay: () => answer(90),
+      probeTailcat: () => answer('fail'),
+      apply: async () => undefined,
+      refresh: () => undefined,
+    });
+    manager.signal({ t: 'network', network: 'cellular' });
+    await vi.advanceTimersByTimeAsync(NETWORK_DEBOUNCE_MS + UPGRADE_LADDER_MS[0] + 5_000);
+    expect(directProbes).toBe(0);
+    manager.dispose();
+  });
+});
       },
       probeRelay: (timeoutMs) => {
         relayProbes += 1;

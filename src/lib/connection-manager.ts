@@ -36,10 +36,17 @@ export interface ManagerView {
   hasTailcat: boolean;
   /** True while a P2P DataChannel overlay is live over the fallback route. */
   p2pActive?: boolean;
+  /** Current phone network kind when known; 'cellular' prunes unreachable RFC1918 LAN probes. */
+  phoneNetwork?: 'wifi' | 'cellular' | 'other' | 'unknown';
 }
 
 export type Reason = 'network' | 'failure' | 'foreground' | 'launch' | 'retry' | 'degrade' | 'upgrade';
-export type Signal = { t: 'network' } | { t: 'failure' } | { t: 'alive' } | { t: 'foreground' } | { t: 'background' };
+export type Signal =
+  | { t: 'network'; network?: 'wifi' | 'cellular' | 'other' | 'unknown' }
+  | { t: 'failure' }
+  | { t: 'alive' }
+  | { t: 'foreground' }
+  | { t: 'background' };
 export type Decision = { route: 'direct'; address: DirectAddress } | { route: 'relay' } | { route: 'tailcat' };
 
 export interface ManagerState {
@@ -456,16 +463,23 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
   const retryDelay = (): number =>
     failures >= RETRY_IDLE_AFTER ? RETRY_IDLE_MS : (RETRY_LADDER_MS[Math.min(failures - 1, RETRY_LADDER_MS.length - 1)] ?? RETRY_IDLE_MS);
 
+  /** Direct addresses worth probing on the current phone network (prunes unreachable RFC1918 LAN on cellular). */
+  const reachableDirect = (view: ManagerView): DirectAddress[] =>
+    view.phoneNetwork === 'cellular'
+      ? view.direct.filter((a) => classifyDirectHost(a.host) !== 'lan')
+      : view.direct;
+
   const hasLocalLanCandidate = (view: ManagerView): boolean =>
-    view.direct.some((a) => directTierRank(a.host) === 0);
+    reachableDirect(view).some((a) => directTierRank(a.host) === 0);
 
   const scheduleUpgrade = (view: ManagerView, decision: Decision) => {
+    const reachable = reachableDirect(view);
     const onFallback = decision.route === 'relay' || decision.route === 'tailcat';
     const onTailscaleWithLan =
       decision.route === 'direct' &&
       classifyDirectHost(decision.address.host) === 'tailscale' &&
       hasLocalLanCandidate(view);
-    if ((onFallback || onTailscaleWithLan) && view.direct.length > 0) {
+    if ((onFallback || onTailscaleWithLan) && reachable.length > 0) {
       schedule('upgrade', UPGRADE_LADDER_MS[Math.min(upgradeStep, UPGRADE_LADDER_MS.length - 1)] ?? UPGRADE_LADDER_MS[0]);
       upgradeStep += 1;
     } else upgradeStep = 0;
@@ -527,10 +541,12 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
         deps.resetDirectConnections?.();
       }
 
+      const directPool = reachableDirect(view);
+
       // While on direct (Tailscale) with LAN candidates, background upgrade scans ONLY Tier-0 LAN/USB
       // and never disturbs Tailscale or wastes fallback probes.
       if (reason === 'upgrade' && view.route === 'direct') {
-        const lanCandidates = view.direct.filter((a) => directTierRank(a.host) === 0);
+        const lanCandidates = directPool.filter((a) => directTierRank(a.host) === 0);
         if (lanCandidates.length === 0) return;
         const result = await raceRoutes(
           lanCandidates.map((address): RouteProbe => ({ kind: 'direct', address, run: () => deps.probeDirect(address, PROBE_TIMEOUT_MS) })),
@@ -552,11 +568,11 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
       // When upgrading from fallback, skip direct candidates currently inside flap cooldown.
       const candidateDirect =
         reason === 'upgrade'
-          ? view.direct.filter((a) => {
+          ? directPool.filter((a) => {
               const flap = flaps.get(addressKey(a));
               return !flap || now >= flap.holdUntil;
             })
-          : view.direct;
+          : directPool;
 
       if (reason === 'upgrade' && view.p2pActive && candidateDirect.length === 0) {
         if (view.route === 'relay' || view.route === 'tailcat') scheduleUpgrade(view, { route: view.route });

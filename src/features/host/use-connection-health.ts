@@ -35,7 +35,16 @@ export function useConnectionHealth(): void {
         if (stopped) return;
         // Going offline is not a cue to race (nothing can answer); coming back on a network is.
         netSub = Network.addNetworkStateListener((state) => {
-          if (state.isConnected !== false) signal({ t: 'network' });
+          if (state.isConnected === false) return;
+          const network =
+            state.type === Network.NetworkStateType.WIFI
+              ? 'wifi'
+              : state.type === Network.NetworkStateType.CELLULAR
+                ? 'cellular'
+                : state.type === Network.NetworkStateType.NONE || state.type === Network.NetworkStateType.UNKNOWN || state.type === undefined
+                  ? 'unknown'
+                  : 'other';
+          signal({ t: 'network', network });
         });
       })
       .catch(() => undefined);

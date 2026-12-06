@@ -57,6 +57,7 @@ import { getCreatePeer } from '@/lib/p2p-native';
 import { openP2PRoute, type OpenP2PRoute } from '@/lib/p2p-session';
 import { useRouteNotice } from '@/state/route-notice-store';
 import { forgetFeedbackCache } from '@/lib/local-stores';
+import { ICE_TTL_MS, sharedIceCache } from '@/features/remote-desktop/ice-source';
 import { readPhoneNetwork } from '@/lib/phone-network';
 import { getPinnedTransport } from '@/lib/pinned-transport-native';
 import { useSessionStore } from '@/state/session-store';
@@ -452,6 +453,16 @@ export function HostV3Provider({ children }: PropsWithChildren) {
     [commit],
   );
   const lastTunnelRebuild = useRef(0);
+  const phoneNetworkRef = useRef<PhoneNetwork>('unknown');
+  useEffect(() => {
+    let live = true;
+    void readPhoneNetwork().then((net) => {
+      if (live) phoneNetworkRef.current = net;
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
   const managerDeps = useRef({ transport, tunnelTransport, queryClient, applyDecision, leaveP2PAfterTrouble, answered, noteNet });
   managerDeps.current = { transport, tunnelTransport, queryClient, applyDecision, leaveP2PAfterTrouble, answered, noteNet };
   if (managerRef.current === null) {
@@ -475,6 +486,7 @@ export function HostV3Provider({ children }: PropsWithChildren) {
           hasRelay: Boolean(target.relay),
           hasTailcat: Boolean(target.tailcat) && managerDeps.current.tunnelTransport !== null,
           p2pActive: p2pRef.current !== null && p2pRef.current.id === hostId(target),
+          phoneNetwork: phoneNetworkRef.current,
         };
       },
       probeTailcat: async (timeoutMs) => {
@@ -517,6 +529,7 @@ export function HostV3Provider({ children }: PropsWithChildren) {
     });
   }
   const signal = useCallback((next: Signal) => {
+    if (next.t === 'network' && next.network) phoneNetworkRef.current = next.network;
     managerRef.current?.signal(next);
   }, []);
   const recordRtt = useCallback((rttMs: number) => {
@@ -567,7 +580,25 @@ export function HostV3Provider({ children }: PropsWithChildren) {
         const signallingTransport = activeVia === 'tailcat' ? tunnelTransport : transport;
         if (!signallingTransport && activeVia === 'tailcat') return 'skip' as const;
         const targetConn = toConnection(target);
-        const route = await openP2PRoute(createHostClientV3(signallingTransport, targetConn), createPeer);
+        const signallingClient = createHostClientV3(signallingTransport, targetConn);
+        const cachedSignalling = {
+          p2pSession: (sdp: string) => signallingClient.p2pSession(sdp),
+          p2pIce: async () => {
+            const hit = sharedIceCache.get(id);
+            const refresh = signallingClient
+              .p2pIce()
+              .then((list) => {
+                if (list.length > 0) sharedIceCache.set(id, { list, at: Date.now() });
+                return list;
+              });
+            if (hit && Date.now() - hit.at < ICE_TTL_MS) {
+              void refresh.catch(() => undefined);
+              return hit.list;
+            }
+            return refresh;
+          },
+        };
+        const route = await openP2PRoute(cachedSignalling, createPeer);
         const current = bookRef.current.hosts.find((host) => hostId(host) === id);
         if (bookRef.current.activeId !== id || (current?.lastRoute !== 'relay' && current?.lastRoute !== 'tailcat')) {
           route.close(); // the Mac moved to a direct address while P2P was connecting
