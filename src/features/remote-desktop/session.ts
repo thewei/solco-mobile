@@ -132,6 +132,24 @@ function viewportsClose(a: RdViewport, b: RdViewport): boolean {
   return a.scale === b.scale && near(a.w, b.w) && near(a.h, b.h) && near(a.insets.top, b.insets.top) && near(a.insets.bottom, b.insets.bottom) && near(a.insets.left, b.insets.left) && near(a.insets.right, b.insets.right);
 }
 
+function sameWindows(a: RdWindow[] | null, b: RdWindow[]): boolean {
+  if (!a || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!, y = b[i]!;
+    if (x.id !== y.id || x.app !== y.app || x.bundleId !== y.bundleId || x.title !== y.title || x.x !== y.x || x.y !== y.y || x.width !== y.width || x.height !== y.height || x.onScreen !== y.onScreen || x.minimized !== y.minimized) return false;
+  }
+  return true;
+}
+
+function sameApps(a: RdApp[] | null, b: RdApp[]): boolean {
+  if (!a || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!, y = b[i]!;
+    if (x.bundleId !== y.bundleId || x.name !== y.name || x.running !== y.running || x.pinyin !== y.pinyin || x.initials !== y.initials) return false;
+  }
+  return true;
+}
+
 export const FIT_DEBOUNCE_MS = 300;
 /** How long Fit waits for the Mac to say a window it was asked to give back is back. */
 export const FIT_OFF_WAIT_MS = 3_000;
@@ -648,10 +666,14 @@ export class RdSession {
         this.set({ clipboardIn: { text: m.text, n: ++this.clipboardN } });
         break;
       case 'windows.snapshot':
-        this.set({ windows: { ...this.snap.windows, windows: m.windows } });
+        if (!sameWindows(this.snap.windows.windows, m.windows)) {
+          this.set({ windows: { ...this.snap.windows, windows: m.windows } });
+        }
         break;
       case 'apps.snapshot':
-        this.set({ windows: { ...this.snap.windows, apps: m.apps } });
+        if (!sameApps(this.snap.windows.apps, m.apps)) {
+          this.set({ windows: { ...this.snap.windows, apps: m.apps } });
+        }
         break;
       case 'app.icon':
         this.opts.iconCache?.set(m.bundleId, m.png);

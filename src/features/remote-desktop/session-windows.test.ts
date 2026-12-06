@@ -79,6 +79,18 @@ describe('window mode', () => {
     expect(w.thumbs['4210']).toBeTruthy();
   });
 
+  it('skips notifying subscribers when repeated windows or apps snapshots are unchanged', async () => {
+    const r = await rig();
+    r.mac(frame('windows-snapshot'));
+    r.mac(frame('apps-snapshot'));
+    let emits = 0;
+    const unsub = r.session.subscribe(() => { emits++; });
+    r.mac(frame('windows-snapshot'));
+    r.mac(frame('apps-snapshot'));
+    unsub();
+    expect(emits).toBe(0);
+  });
+
   it('drops a thumbnail when its row scrolls away, and ignores one that arrives afterwards', async () => {
     const r = await rig();
     r.session.requestThumb('4210');

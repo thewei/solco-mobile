@@ -89,6 +89,18 @@ describe('requestRegion', () => {
     expect(b.h).toBe(a.h);
   });
 
+  it('biases the margin ahead of pan velocity while still covering the visible viewport', () => {
+    const vp = clampViewport({ zoom: 3, panX: 0, panY: 0 }, view, content);
+    const sym = requestRegion(view, content, vp)!;
+    // Negative panX moves the picture left, revealing content to the right (+x).
+    const aheadRight = requestRegion(view, content, vp, { x: -0.6, y: 0 })!;
+    expect(aheadRight.x).toBeGreaterThan(sym.x);
+    expect(regionCovers(aheadRight, view, content, vp)).toBe(true);
+    const aheadLeft = requestRegion(view, content, vp, { x: 0.6, y: 0 })!;
+    expect(aheadLeft.x).toBeLessThan(sym.x);
+    expect(regionCovers(aheadLeft, view, content, vp)).toBe(true);
+  });
+
   it('is null when the block (view plus margin) would be almost the whole picture, a real block once it is clearly smaller', () => {
     const sq = { w: 800, h: 800 };
     expect(requestRegion(sq, sq, { zoom: 1.3, panX: 0, panY: 0 })).toBeNull(); // 1/1.3 · 1.4 > 0.95
