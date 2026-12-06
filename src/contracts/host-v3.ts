@@ -103,6 +103,8 @@ export const treePaneSchema = z.object({
   label: z.string().optional(),
   cwd: z.string().optional(),
   agent: treeAgentSchema.optional(),
+  /** What a pane with no agent serves (kind `service`, e.g. a dev server in a plain terminal); an agent pane's list is `agent.background`. Absent from older Hosts. */
+  background: z.array(treeBackgroundSchema).optional(),
 });
 export type TreePane = z.infer<typeof treePaneSchema>;
 

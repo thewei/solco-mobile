@@ -1,6 +1,8 @@
-// [INPUT]: visibility, the Workspaces of the Mac the phone is looking at, the chosen Workspace (undefined = all) and handlers.
-// [OUTPUT]: ChatsFilterMenu — the Chats filter popover: a main view with Host › and Workspace ›, and the two submenus
-//           (a back row, then check rows). Host switches where the phone is looking (HostChoices); Workspace narrows the list.
+// [INPUT]: visibility, the Workspaces of the Mac the phone is looking at, the chosen Workspace (undefined = all), the chosen
+//          Type (Agents / Terminal / Service) and handlers.
+// [OUTPUT]: ChatsFilterMenu — the Chats filter popover: a main view with Type ›, Host › and Workspace ›, and the three submenus
+//           (a back row, then check rows). Type chooses what the list shows; Host switches where the phone is looking
+//           (HostChoices); Workspace narrows the list.
 // [POS]: The popover under the Chats bar's filter button (designs/mobile-t3-redesign `chats-filter`). The filter button
 //        shows its filled glyph while a Workspace is chosen. The menu always opens on its main view.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -9,9 +11,10 @@ import { useEffect, useState } from 'react';
 import { HostChoices } from '@/components/host-choices';
 import { Menu, MenuItem } from '@/components/menu';
 import type { TreeWorkspace } from '@/contracts/host-v3';
+import { HOME_KINDS, HOME_KIND_LABEL, type HomeKind } from '@/features/host/home-kind';
 import { IconChevronLeft, IconChevronRight } from '@/theme/glyphs';
 
-type View = 'main' | 'host' | 'workspace';
+type View = 'main' | 'type' | 'host' | 'workspace';
 
 export function ChatsFilterMenu({
   visible,
@@ -19,12 +22,16 @@ export function ChatsFilterMenu({
   workspaces,
   workspaceId,
   onWorkspace,
+  kind,
+  onKind,
 }: {
   visible: boolean;
   onClose: () => void;
   workspaces: readonly TreeWorkspace[];
   workspaceId: string | undefined;
   onWorkspace: (id: string | undefined) => void;
+  kind: HomeKind;
+  onKind: (kind: HomeKind) => void;
 }) {
   const [view, setView] = useState<View>('main');
   useEffect(() => {
@@ -38,8 +45,25 @@ export function ChatsFilterMenu({
     <Menu visible={visible} onClose={onClose}>
       {view === 'main' ? (
         <>
+          <MenuItem label="Type" trailing={IconChevronRight} onPress={() => setView('type')} />
           <MenuItem label="Host" trailing={IconChevronRight} onPress={() => setView('host')} />
           <MenuItem label="Workspace" trailing={IconChevronRight} onPress={() => setView('workspace')} />
+        </>
+      ) : null}
+      {view === 'type' ? (
+        <>
+          <MenuItem muted leading={IconChevronLeft} label="Type" onPress={() => setView('main')} />
+          {HOME_KINDS.map((id) => (
+            <MenuItem
+              key={id}
+              label={HOME_KIND_LABEL[id]}
+              checked={kind === id}
+              onPress={() => {
+                onKind(id);
+                onClose();
+              }}
+            />
+          ))}
         </>
       ) : null}
       {view === 'host' ? (

@@ -77,6 +77,7 @@ export { default as IconRefresh } from '@tabler/icons-react-native/IconRefresh';
 export { default as IconRoute } from '@tabler/icons-react-native/IconRoute';
 export { default as IconSearch } from '@tabler/icons-react-native/IconSearch';
 export { default as IconSend } from '@tabler/icons-react-native/IconSend';
+export { default as IconServer } from '@tabler/icons-react-native/IconServer';
 export { default as IconSettings } from '@tabler/icons-react-native/IconSettings';
 export { default as IconSettingsFilled } from '@tabler/icons-react-native/IconSettingsFilled';
 export { default as IconShare } from '@tabler/icons-react-native/IconShare';

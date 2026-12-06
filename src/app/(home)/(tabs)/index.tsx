@@ -2,7 +2,8 @@
 //          row) and the client-local search words and Workspace filter.
 // [OUTPUT]: Chats — the home tab: the bar (wordmark, search, filter) over the list in three groups: the pinned Primary Assistant and
 //           what needs you (two-line card rows), `Working` (cards) and `Earlier` (one-line rows, six first; a chat that never ran a turn leads it, marked `New`), with the search
-//           hit marked in the title, the Host / Workspace filter, the extended "New chat" FAB, and the loading / empty / offline /
+//           hit marked in the title, the Type / Host / Workspace filter (Type swaps the list for the plain terminals or the services, the phone's twin of
+//           the desktop sidebar's Agents / Terminal / Services views), the extended "New chat" FAB, and the loading / empty / offline /
 //           no-match states of designs/mobile-t3-redesign. An agent row opens its Chat (when the Host serves it), any other its terminal.
 // [POS]: The Chats tab of the bottom bar and the mobile root screen. Navigation is client-local and never moves the Mac's focus.
 //        The old Home's connection line, peek previews, sub-agent fold and inline composer are gone: the FAB opens the New chat
@@ -32,6 +33,7 @@ import { agentAge, flattenPanes, paneRoute, paneTitle, reportsAges, workingAge, 
 import { formatAgoShort } from '@/lib/format-time';
 import { useHostFeedback, useHostInstance, usePersonalAgentOverview, useTreeV3 } from '@/features/host/queries-v3';
 import { threadMatch, threadSections } from '@/features/host/thread-model';
+import { HOME_KIND_LABEL, kindEmptyText, serviceRows, terminalRows, type HomeKind } from '@/features/host/home-kind';
 import { HostV3Error } from '@/lib/host-client-v3';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import type { RouteLabel } from '@/lib/route-optimizer';
@@ -39,7 +41,7 @@ import { useBackHandler } from '@/lib/use-back-handler';
 import { usePhoneNetwork } from '@/lib/use-phone-network';
 import { useNow } from '@/lib/use-now';
 import { useChatPrefsStore } from '@/state/chat-prefs-store';
-import { IconEdit, IconFilter, IconInbox, IconFilterFilled, IconMessageCircle, IconSearch, IconSparkles, IconWifiOff } from '@/theme/glyphs';
+import { IconEdit, IconFilter, IconInbox, IconFilterFilled, IconMessageCircle, IconSearch, IconServer, IconSparkles, IconTerminal2, IconWifiOff } from '@/theme/glyphs';
 import { colors, type as typeScale } from '@/theme/tokens';
 
 /** How many settled chats the `Earlier` shelf shows before "Show more", and how many each tap adds. */
@@ -148,6 +150,7 @@ export default function ChatsScreen() {
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   const [filterOpen, setFilterOpen] = useState(false);
+  const [kind, setKind] = useState<HomeKind>('agents');
   const [chosenWorkspace, setWorkspaceId] = useState<string | undefined>(undefined);
   const [earlierShown, setEarlierShown] = useState(EARLIER_PAGE);
   // Pull-to-refresh owns the visible spinner; event-driven background refetches stay silent.
@@ -178,6 +181,8 @@ export default function ChatsScreen() {
   const panes = useMemo(() => flattenPanes(workspaces), [workspaces]);
   const agesKnown = useMemo(() => reportsAges(panes), [panes]);
   const sections = useMemo(() => threadSections(panes, { workspaceId, query }), [panes, workspaceId, query]);
+  const terminals = useMemo(() => terminalRows(panes, { workspaceId, query }), [panes, workspaceId, query]);
+  const services = useMemo(() => serviceRows(panes, { workspaceId, query }), [panes, workspaceId, query]);
   const chatServed = caps?.chat === true;
   const launchKinds = caps?.launch ? (bootstrap.data?.launchKinds ?? []) : [];
   const filtered = workspaceId !== undefined || query.trim() !== '';
@@ -198,7 +203,7 @@ export default function ChatsScreen() {
 
   const topCount = (showPrimary ? 1 : 0) + sections.needsYou.length;
   const total = topCount + sections.working.length + sections.earlier.length;
-  const empty = !loading && !blocked && panes.every((item) => !item.pane.agent) && primary === undefined;
+  const empty = kind === 'agents' && !loading && !blocked && panes.every((item) => !item.pane.agent) && primary === undefined;
   const earlier = filtered ? sections.earlier : sections.earlier.slice(0, earlierShown);
   const hidden = sections.earlier.length - earlier.length;
 
@@ -216,7 +221,68 @@ export default function ChatsScreen() {
     />
   );
 
-  const filter = { icon: workspaceId === undefined ? IconFilter : IconFilterFilled, label: 'Filter chats', onPress: () => setFilterOpen(true) };
+  const filter = { icon: workspaceId === undefined && kind === 'agents' ? IconFilter : IconFilterFilled, label: 'Filter chats', onPress: () => setFilterOpen(true) };
+
+  const banners = (
+    <>
+      {feedbackWaiting > 0 && !blocked ? (
+        <Banner icon={IconInbox} text={feedbackWaiting === 1 ? 'An Agent is waiting for your reply.' : `${feedbackWaiting} Agent questions are waiting for you.`} action="Answer" onAction={() => router.push('/feedback')} />
+      ) : null}
+      {answersQueued > 0 ? (
+        <Banner icon={IconInbox} text={answersQueued === 1 ? 'An answer is waiting to be sent to your Mac.' : `${answersQueued} answers are waiting to be sent to your Mac.`} action="View" onAction={() => router.push('/feedback')} />
+      ) : null}
+      {blocked ? <Banner text={`Can’t reach ${hostName}. Showing the last list from ${agoLabel(tree.dataUpdatedAt, now)}.`} action="Retry" onAction={retry} /> : null}
+    </>
+  );
+  const scroller = (children: React.ReactNode, tail: number) => (
+    <ScrollView
+      style={{ flex: 1 }}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ flexGrow: 1, paddingBottom: tail }}
+      scrollEventThrottle={16}
+      onScroll={fab.onScroll}
+      refreshControl={pullRefresh(refreshing, refresh)}>
+      {banners}
+      {children}
+    </ScrollView>
+  );
+  // Terminal and Service rows open the pane's terminal (a service lives in a shell, an agent pane's too): never its Chat.
+  const openTerminal = (pane: FlatPane['pane']) => {
+    if (instance) router.push(paneRoute(pane, instance, false));
+  };
+  const kindList = (): React.ReactNode => {
+    const rows = kind === 'terminal' ? terminals : services;
+    if (rows.length === 0) {
+      const text = kindEmptyText(kind, filtered);
+      return <EmptyState flush icon={kind === 'terminal' ? IconTerminal2 : IconServer} title={text.title} text={text.text} />;
+    }
+    return (
+      <Fade>
+        {kind === 'terminal'
+          ? terminals.map((item) => (
+              <ThreadRow
+                key={item.pane.paneId}
+                workspace={item.workspace.label}
+                title={paneTitle(item.pane)}
+                caption={item.pane.cwd ?? item.workspace.label}
+                query={query}
+                onPress={() => openTerminal(item.pane)}
+              />
+            ))
+          : services.map(({ item, service }) => (
+              <ThreadRow
+                key={service.id}
+                workspace={item.workspace.label}
+                title={service.title}
+                status="running"
+                caption={[service.detail, item.workspace.label].filter(Boolean).join(' · ')}
+                query={query}
+                onPress={() => openTerminal(item.pane)}
+              />
+            ))}
+      </Fade>
+    );
+  };
 
   let body: React.ReactNode;
   if (loading) {
@@ -227,6 +293,8 @@ export default function ChatsScreen() {
     );
   } else if (blocked && !hasData) {
     body = <EmptyState icon={IconWifiOff} title={failureView?.title ?? 'Can’t reach your computer'} text={failureView ? `${failureView.hint} (${failureView.detail})` : 'Check the connection and try again.'} action="Try again" onAction={retry} />;
+  } else if (kind !== 'agents') {
+    body = scroller(kindList(), 24);
   } else if (empty) {
     body = (
       <EmptyState
@@ -239,21 +307,8 @@ export default function ChatsScreen() {
       />
     );
   } else {
-    body = (
-      <ScrollView
-        style={{ flex: 1 }}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ flexGrow: 1, paddingBottom: launchKinds.length > 0 ? FAB_TAIL : 24 }}
-        scrollEventThrottle={16}
-        onScroll={fab.onScroll}
-        refreshControl={pullRefresh(refreshing, refresh)}>
-        {feedbackWaiting > 0 && !blocked ? (
-          <Banner icon={IconInbox} text={feedbackWaiting === 1 ? 'An Agent is waiting for your reply.' : `${feedbackWaiting} Agent questions are waiting for you.`} action="Answer" onAction={() => router.push('/feedback')} />
-        ) : null}
-        {answersQueued > 0 ? (
-          <Banner icon={IconInbox} text={answersQueued === 1 ? 'An answer is waiting to be sent to your Mac.' : `${answersQueued} answers are waiting to be sent to your Mac.`} action="View" onAction={() => router.push('/feedback')} />
-        ) : null}
-        {blocked ? <Banner text={`Can’t reach ${hostName}. Showing the last list from ${agoLabel(tree.dataUpdatedAt, now)}.`} action="Retry" onAction={retry} /> : null}
+    body = scroller(
+      <>
         {total === 0 ? (
           <EmptyState flush icon={IconSearch} title="No chats match" text="Try another word, or clear the workspace filter." />
         ) : (
@@ -300,7 +355,8 @@ export default function ChatsScreen() {
             ) : null}
           </Fade>
         )}
-      </ScrollView>
+      </>,
+      launchKinds.length > 0 ? FAB_TAIL : 24,
     );
   }
 
@@ -309,7 +365,7 @@ export default function ChatsScreen() {
       back={searching ? closeSearch : undefined}
       bar={
         searching ? (
-          <SearchField value={query} onChangeText={setQuery} placeholder="Search chats" />
+          <SearchField value={query} onChangeText={setQuery} placeholder={kind === 'agents' ? 'Search chats' : `Search ${HOME_KIND_LABEL[kind].toLowerCase()}s`} />
         ) : (
           <Wordmark
             connecting={status === 'loading' || connectionState.connecting}
@@ -320,10 +376,10 @@ export default function ChatsScreen() {
       }
       actions={searching ? [filter] : [{ icon: IconSearch, label: 'Search chats', onPress: () => setSearching(true) }, filter]}>
       {body}
-      {instance && launchKinds.length > 0 && !loading && !empty && !(blocked && !hasData) ? (
+      {kind === 'agents' && instance && launchKinds.length > 0 && !loading && !empty && !(blocked && !hasData) ? (
         <Fab label="New chat" icon={IconEdit} collapsed={fab.collapsed} onPress={() => router.push('/compose')} />
       ) : null}
-      <ChatsFilterMenu visible={filterOpen} onClose={() => setFilterOpen(false)} workspaces={workspaces} workspaceId={workspaceId} onWorkspace={setWorkspaceId} />
+      <ChatsFilterMenu visible={filterOpen} onClose={() => setFilterOpen(false)} workspaces={workspaces} workspaceId={workspaceId} onWorkspace={setWorkspaceId} kind={kind} onKind={setKind} />
     </Screen>
   );
 }

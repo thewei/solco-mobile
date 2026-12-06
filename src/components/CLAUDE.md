@@ -19,7 +19,7 @@ Frame and chrome (designs/mobile-t3-redesign `kit.mjs` is the visual source; eve
 
 Threads, hosts and workspaces:
 - `thread-row.tsx` — `ThreadRow` (two-line `card` for an active chat with host + agent, one-line `slim` for a settled one), `WorkspaceBadge`, `ProviderBadge`, `StatusLabel`, `ProviderMark`: the one row of every thread list (Chats, Sessions, Workspace). `agent-groups.tsx` — `AgentGroups`, Needs you / Working / Idle as a `Shelf` over `ThreadRow`s: the "choose an agent" list of Share to Solco.
-- `chats-filter-menu.tsx` — `ChatsFilterMenu`, the filter popover (main view with Host › and Workspace ›). `host-choices.tsx` — `HostChoices`, the Host submenu's rows: COMPUTERS (paired Macs), HERDR SESSIONS and DEVICES; "Host" means where the phone is looking.
+- `chats-filter-menu.tsx` — `ChatsFilterMenu`, the filter popover (main view with Type › (Agents / Terminal / Service — what the Chats list shows), Host › and Workspace ›). `host-choices.tsx` — `HostChoices`, the Host submenu's rows: COMPUTERS (paired Macs), HERDR SESSIONS and DEVICES; "Host" means where the phone is looking.
 - `host-card.tsx` — `HostCard`, the Mac's grouped card on the Hosts page (tile, name, live status, one chip per route; a tap opens the page's host sheet — switch / reconnect / forget — the card itself carries no buttons) and `toneColor` (status tone → token color).
 - `keep-alive-card.tsx` — the Android-only keep-alive card (allow notifications, 5 s test alert on the agent channel, skip battery optimization); renders null on Web/iOS. Both cards now live on Settings → Notifications (`app/notifications.tsx`).
 
