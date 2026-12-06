@@ -32,8 +32,8 @@ import { agoLabel } from '@/features/host/host-card-model';
 import { agentAge, flattenPanes, paneRoute, paneTitle, reportsAges, workingAge, type FlatPane } from '@/features/host/pane-model';
 import { formatAgoShort } from '@/lib/format-time';
 import { useHostFeedback, useHostInstance, useHostSessions, usePersonalAgentOverview, useTreeV3 } from '@/features/host/queries-v3';
-import { sessionAgentName, sessionTitle } from '@/features/host/sessions-model';
-import { earlierEntries, threadMatch, threadSections } from '@/features/host/thread-model';
+import { sessionTitle } from '@/features/host/sessions-model';
+import { earlierEntries, earlierWorkspace, threadMatch, threadSections } from '@/features/host/thread-model';
 import { groupByWorkspace, HOME_KIND_LABEL, kindEmptyText, serviceRows, terminalRows, type HomeKind, type ServiceRow } from '@/features/host/home-kind';
 import { HostV3Error } from '@/lib/host-client-v3';
 import { useHostV3 } from '@/lib/host-v3-provider';
@@ -366,11 +366,15 @@ export default function ChatsScreen() {
             {earlier.length > 0 ? (
               <View>
                 <Shelf label="Earlier" after={blocked && topCount === 0 && sections.working.length === 0 ? 'banner' : undefined} />
-                {earlier.map((entry) =>
-                  'pane' in entry ? (
+                {earlier.map((entry, index) => {
+                  const label = earlierWorkspace(entry);
+                  const previous = earlier[index - 1];
+                  const same = previous !== undefined && earlierWorkspace(previous) === label;
+                  return 'pane' in entry ? (
                     <ThreadRow
                       key={entry.key}
                       slim
+                      sameWorkspace={same}
                       workspace={entry.pane.workspace.label}
                       title={paneTitle(entry.pane.pane)}
                       time={agentAge(entry.pane.pane, now, agesKnown)}
@@ -381,14 +385,15 @@ export default function ChatsScreen() {
                     <ThreadRow
                       key={entry.key}
                       slim
-                      workspace={entry.session.project ?? sessionAgentName(entry.session.agent)}
+                      sameWorkspace={same}
+                      workspace={label}
                       title={sessionTitle(entry.session)}
                       time={entry.session.updatedMs ? formatAgoShort(entry.session.updatedMs, now) : undefined}
                       query={query}
                       onPress={() => router.push({ pathname: '/session/[id]', params: { id: entry.session.id, title: sessionTitle(entry.session), agent: entry.session.agent, ...(entry.session.project ? { project: entry.session.project } : {}) } })}
                     />
-                  ),
-                )}
+                  );
+                })}
                 {hidden > 0 ? <MoreButton label="Show more" onPress={() => setEarlierShown((count) => count + EARLIER_STEP)} /> : null}
               </View>
             ) : null}

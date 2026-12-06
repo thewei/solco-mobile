@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { SessionRow, TreePane, TreeWorkspace } from '@/contracts/host-v3';
 import type { FlatPane } from '@/features/host/pane-model';
-import { earlierEntries, providerMark, threadMatch, threadSections, workspaceMark } from '@/features/host/thread-model';
+import { earlierEntries, earlierWorkspace, providerMark, threadMatch, threadSections, workspaceMark } from '@/features/host/thread-model';
 
 const workspace = (id: string, label: string): TreeWorkspace => ({ id, label, status: 'idle', tabs: [] });
 const flat = (ws: TreeWorkspace, paneId: string, title: string, status: string, lastActiveMs: number): FlatPane => {
@@ -126,5 +126,12 @@ describe('earlierEntries', () => {
     const entries = earlierEntries([...threadSections(panes).earlier, fresh], [{ id: 'undated', agent: 'codex', title: 'undated' }]);
     expect(entries[0]?.key).toBe('new');
     expect(entries.at(-1)?.key).toBe('session:undated');
+  });
+
+  it('names the badge of a row by its Workspace, else the session project, else the agent', () => {
+    const [pane, withProject, bare] = earlierEntries([threadSections(panes).earlier[0]!], [row('p', 1), { id: 'q', agent: 'codex', title: 'q', project: 'herdr', updatedMs: 0 }]);
+    expect(earlierWorkspace(pane!)).toBe('solco-mobile');
+    expect(earlierWorkspace(withProject!)).toBe('Claude Code');
+    expect(earlierWorkspace(bare!)).toBe('herdr');
   });
 });

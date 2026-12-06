@@ -1,5 +1,5 @@
 // [INPUT]: v3 tree panes (flattened with their Workspace), the chosen Workspace filter and the search words.
-// [OUTPUT]: earlierEntries (the `Earlier` shelf: settled panes and ended sessions, newest first), workspaceMark (the two letters and the hue of a Workspace's badge), providerMark (the agent's two-letter
+// [OUTPUT]: earlierEntries (the `Earlier` shelf: settled panes and ended sessions, newest first), earlierWorkspace (the badge name of one of its rows), workspaceMark (the two letters and the hue of a Workspace's badge), providerMark (the agent's two-letter
 //           mark), threadSections (the Chats list: needs-you, working, earlier — filtered and searched) and
 //           threadMatch (where a search hit sits inside a title).
 // [POS]: Pure presentation model of the Chats tab (designs/mobile-t3-redesign `chats`): what is a card row and what is a
@@ -7,6 +7,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import type { SessionRow } from '@/contracts/host-v3';
 import { comparePanes, paneTitle, type FlatPane } from '@/features/host/pane-model';
+import { sessionAgentName } from '@/features/host/sessions-model';
 
 /** A stable hue (0–359) from the Workspace's name, so one Workspace keeps one color on every screen and device. */
 function hueOf(name: string): number {
@@ -89,3 +90,6 @@ export function earlierEntries(panes: readonly FlatPane[], sessions: readonly Se
   // Stable: equal times keep the panes (tree order) ahead of the catalog's rows.
   return entries.sort((a, b) => (a.at === b.at ? 0 : b.at > a.at ? 1 : -1));
 }
+
+/** The Workspace name an Earlier row wears (its badge): the pane's Workspace, or the session's project (else its agent). */
+export const earlierWorkspace = (entry: EarlierEntry): string => ('pane' in entry ? entry.pane.workspace.label : (entry.session.project ?? sessionAgentName(entry.session.agent)));

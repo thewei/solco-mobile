@@ -117,6 +117,7 @@ export function ThreadRow({
   pinned = false,
   slim = false,
   quiet = false,
+  sameWorkspace = false,
   query,
   onPress,
   onLongPress,
@@ -142,6 +143,8 @@ export function ThreadRow({
   slim?: boolean;
   /** Regular weight (a settled card). */
   quiet?: boolean;
+  /** The row above is the same Workspace: its badge is not repeated (an empty tile keeps the titles aligned). */
+  sameWorkspace?: boolean;
   /** The search words to mark inside the title. */
   query?: string;
   onPress: () => void;
@@ -149,7 +152,7 @@ export function ThreadRow({
   onLongPress?: () => void;
   accessibilityLabel?: string;
 }) {
-  const lead = badge ?? (workspace ? <WorkspaceBadge name={workspace} muted={slim} /> : null);
+  const lead = badge ?? (workspace ? sameWorkspace ? <View style={{ width: 20, height: 20 }} /> : <WorkspaceBadge name={workspace} muted={slim} /> : null);
   const trail = (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: slim ? 0 : 24 }}>
       {pinned ? <Icon as={IconPointFilled} size="dot" tone="muted" /> : null}
