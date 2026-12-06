@@ -71,9 +71,10 @@ describe('isOffLan', () => {
     expect(isOffLan(route)).toBe(false);
   });
 
-  it('treats direct Tailscale IP as local direct (offLan=false)', () => {
+  it('treats Tailscale overlay as off-LAN (offLan=true) so WebRTC gathers STUN/TURN + Trickle ICE', () => {
     const route: RouteLabel = { route: 'direct', via: 'Tailscale', address: '100.101.102.1' };
-    expect(isOffLan(route)).toBe(false);
+    expect(isOffLan(route)).toBe(true);
+    expect(isOffLan(null, { host: '100.101.102.1' })).toBe(true);
   });
 
   it('treats direct USB as local direct (offLan=false)', () => {

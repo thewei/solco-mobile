@@ -91,9 +91,11 @@ export function describeRouteChange(from: RouteLabel, to: RouteLabel, ms?: numbe
 }
 
 /**
- * Judge whether a connection route is off-LAN (cellular / internet / tunnel / relay / p2p), where STUN/TURN
- * ICE candidates must be gathered for WebRTC, or local direct (LAN, Tailscale IP, USB) where host candidates
- * connect immediately without waiting.
+ * Judge whether a connection route is off-LAN (cellular / internet / Tailscale overlay / tunnel / relay / p2p),
+ * where STUN/TURN + Trickle ICE must be gathered for WebRTC, vs. true local direct (LAN, USB) where host
+ * candidates connect immediately without STUN/TURN.
+ * Note: Android WebRTC over 4G/5G + Tailscale VPN frequently cannot complete host-only ICE (tun0/Fake-IP
+ * candidates stall for 30 s), so Tailscale must include STUN/TURN + Trickle ICE alongside host candidates.
  */
 export function isOffLan(
   route: RouteLabel | null | undefined,
@@ -101,9 +103,10 @@ export function isOffLan(
   p2pActive = false,
 ): boolean {
   if (route) {
-    const isDirectLocal = route.route === 'direct' && (route.via === 'LAN' || route.via === 'Tailscale' || route.via === 'USB');
+    const isDirectLocal = route.route === 'direct' && (route.via === 'LAN' || route.via === 'USB');
     return !isDirectLocal;
   }
+  if (connection?.host && classifyDirectHost(connection.host) === 'tailscale') return true;
   return Boolean(connection?.relay) || Boolean(connection?.tailcat) || p2pActive;
 }
 
