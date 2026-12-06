@@ -59,6 +59,7 @@ import { useRouteNotice } from '@/state/route-notice-store';
 import { forgetFeedbackCache } from '@/lib/local-stores';
 import { ICE_TTL_MS, sharedIceCache } from '@/features/remote-desktop/ice-source';
 import { HOST_PROBE_TIMEOUT_MS, raceHostProbe } from '@/lib/host-probe';
+import type { PhoneNetwork } from '@/lib/host-book';
 import { readPhoneNetwork } from '@/lib/phone-network';
 import { classifyDirectHost } from '@/lib/route-optimizer';
 import { getPinnedTransport } from '@/lib/pinned-transport-native';
