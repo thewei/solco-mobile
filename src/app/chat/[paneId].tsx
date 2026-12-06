@@ -44,6 +44,7 @@ import { Screen } from '@/components/screen';
 import { createNativeChatController, type ChatOps } from '@/features/chat/chat-controller';
 import type { ChatViewModel } from '@/features/chat/chat-view-model';
 import { COORDINATOR_CHAT_PREFIX, coordinatorHistoryFrame, isCoordinatorChatId } from '@/features/chat/coordinator-history';
+import { useClosePane } from '@/features/host/use-close-pane';
 import { chatOpMode } from '@/features/chat/op-mode';
 import { NOT_CONNECTED, opsThrough, paneChatOps, sentence } from '@/features/chat/pane-chat-ops';
 import { workspaceRelativePath } from '@/features/host/files-model';
@@ -61,7 +62,6 @@ import {
 import { flattenPanes, paneRoute, paneTitle } from '@/features/host/pane-model';
 import { adoptableCoordinatorPane, CancelledError, COORDINATOR_AGENT_UNAVAILABLE, conversationWord, coordinatorStartAgent, sendWhenReady, waitForCoordinatorPane } from '@/features/host/personal-agent-model';
 import { useAssistantDetail, useChatStream, useCoordinatorChat, useGitStatus, useHostInstance, useTreeV3 } from '@/features/host/queries-v3';
-import { confirmAction, showNotice } from '@/lib/confirm-action';
 import { pickAttachment } from '@/lib/pick-attachment';
 import { useAfterTransition } from '@/lib/use-after-transition';
 import { useHostV3 } from '@/lib/host-v3-provider';
@@ -149,7 +149,6 @@ export default function ChatScreen() {
   const terminalId = adopted?.terminalId ?? first(params.terminalId);
 
   const attachServed = bootstrap.data?.capabilities.attachments === true;
-  const closeServed = bootstrap.data?.capabilities.paneClose === true;
   // Dictation records in the WebView (getUserMedia) and the Mac transcribes: native hosts only, never the Web/PWA twin.
   const voiceServed = bootstrap.data?.capabilities.voice === true && Platform.OS !== 'web';
   const queueServed = bootstrap.data?.capabilities.queue === true;
@@ -214,26 +213,14 @@ export default function ChatScreen() {
   }, [router, terminalId, instance, title, headerWorkspace]);
 
   // Close agent: Herdr closes the pane, so the agent process ends (the session stays in Sessions); asked first, never undone.
+  const { served: closeServed, close } = useClosePane();
   const closeAgent = useCallback(() => {
-    if (!client || !instance || !pane) return;
-    confirmAction({
-      title: 'Close this agent?',
-      message: 'The agent stops and its pane closes on your computer. The conversation stays in Sessions.',
-      confirmLabel: 'Close',
-      destructive: true,
-      onConfirm: () => {
-        void client
-          .closePane(instance, pane)
-          .then(() => {
-            void queryClient.invalidateQueries({ queryKey: ['v3', 'tree', instance] });
-            void queryClient.invalidateQueries({ queryKey: ['v3', 'sessions'] });
-            if (router.canGoBack()) router.back();
-            else router.replace('/');
-          })
-          .catch((error: unknown) => showNotice('Couldn’t close the agent', error instanceof Error ? error.message : 'Try again.'));
-      },
+    if (!instance || !pane) return;
+    close(instance, pane, () => {
+      if (router.canGoBack()) router.back();
+      else router.replace('/');
     });
-  }, [client, instance, pane, queryClient, router]);
+  }, [close, instance, pane, router]);
 
   // The pane's Workspace folder, read-only (Files view; a file there can be attached back to an agent's draft).
   const filesWorkspace = filesServed && pane ? (located?.workspace ?? null) : null;
