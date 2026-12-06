@@ -166,7 +166,7 @@ export function activeScheme(): Scheme {
 /**
  * The live palette. Same names and same call sites as the dark-only era: each property reads the active scheme at the
  * moment it is used, so a value must be read inside a component or a function, never frozen into a module-level
- * constant (use `themed` for a lookup table). The root layout remounts the tree when the scheme changes.
+ * constant (use `themed` for a lookup table). A mounted component does not repaint by itself on a scheme change (React Compiler caches it): screens are remounted by `SchemeBoundary` (see `scheme-context.tsx`).
  */
 export const colors: ColorSet = Object.defineProperties(
   {},

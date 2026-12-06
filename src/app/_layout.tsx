@@ -31,8 +31,8 @@ import { hydrateChatPrefs } from '@/state/chat-prefs-store';
 import { hydrateResultsSeen } from '@/state/results-store';
 import { hydrateLaunchPick } from '@/state/session-store';
 import { useAppFonts } from '@/theme/fonts';
-import { SchemeContext } from '@/theme/scheme-context';
-import { colors, setActiveScheme, type Scheme } from '@/theme/tokens';
+import { SchemeBoundary, SchemeContext } from '@/theme/scheme-context';
+import { palettes, setActiveScheme, type Scheme } from '@/theme/tokens';
 import { tamaguiConfig } from '../../tamagui.config';
 
 // The splash stays up until DM Sans has loaded, so no frame is ever drawn in the system font.
@@ -62,7 +62,7 @@ const appTree = (scheme: Scheme) => (
                     <ShareBridge />
                     <FeedbackOutboxBridge />
                     <FeedbackPrefetchBridge />
-                    <RouteNotice />
+                    <RouteNotice key={scheme} />
                   </BottomSheetModalProvider>
                 </Theme>
               </TamaguiProvider>
@@ -99,7 +99,7 @@ export default function RootLayout() {
   }, [ready]);
   if (!ready) return null;
   return (
-    <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.chrome }}>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: palettes[scheme].chrome }}>
       {appTree(scheme)}
     </GestureHandlerRootView>
   );
@@ -122,11 +122,13 @@ function AppNavigator({ scheme }: { scheme: Scheme }) {
     <>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <Stack
+        // `(home)` hosts the tab navigator: keying it would reset the selected tab, so the tabs key their own scenes.
+        screenLayout={({ route, children }) => (route.name === '(home)' ? children : <SchemeBoundary>{children}</SchemeBoundary>)}
         screenOptions={{
           // Every page draws its own bar (components/screen): the chrome band and the rounded content card are
           // one surface that a native header cannot share, so no route shows one.
           headerShown: false,
-          contentStyle: { backgroundColor: colors.chrome },
+          contentStyle: { backgroundColor: palettes[scheme].chrome },
           // One platform-native push: iOS slides, Android fades up (the default fade_from_bottom is abrupt on
           // long screens); sheets carry their own springs. The Chat and New-chat screens cross-fade instead — the
           // WebView page paints late, and a fade hides that warm-up where a horizontal slide would show it.

@@ -230,6 +230,23 @@ describe('colors are read where they are drawn', () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  // React Compiler caches the JSX and styles of a component whose inputs did not change, and `colors.x` is not an input, so
+  // a mounted component keeps the old palette across a scheme change (2026-12-06: pages and the tab bar stayed in the
+  // previous scheme on a phone whose system flipped at dusk; verified on the emulator, 60-99 % of pixels differed from a cold
+  // start). Remounting is the only repaint: screens through SchemeBoundary, the rest keyed by the scheme where it is known.
+  it('every mounted surface is remounted or reads the scheme explicitly when the scheme changes', () => {
+    const text = (rel: string) => files.find((f) => f.rel === rel)?.text ?? '';
+    const root = text('app/_layout.tsx');
+    const tabs = text('app/(home)/(tabs)/_layout.tsx');
+    expect(root).toMatch(/screenLayout=\{[\s\S]{0,120}SchemeBoundary/);
+    expect(tabs).toMatch(/screenLayout=\{[\s\S]{0,120}SchemeBoundary/);
+    expect(tabs).toContain('<BottomNav key={scheme}');
+    expect(root).toContain('<RouteNotice key={scheme}');
+    // The navigators' own backgrounds are memoized with their inputs: they take the scheme's palette, never `colors`.
+    expect(root).not.toMatch(/\bcolors\./);
+    expect(tabs).not.toMatch(/\bcolors\./);
+  });
 });
 
 describe('shared design language', () => {

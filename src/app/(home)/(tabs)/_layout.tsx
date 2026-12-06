@@ -11,9 +11,11 @@ import { Tabs } from 'expo-router';
 import { BottomNav } from '@/components/bottom-nav';
 import { summarize } from '@/features/host/pane-model';
 import { useHostInstance, useTreeV3 } from '@/features/host/queries-v3';
-import { colors } from '@/theme/tokens';
+import { SchemeBoundary, useScheme } from '@/theme/scheme-context';
+import { palettes } from '@/theme/tokens';
 
 export default function TabsLayout() {
+  const scheme = useScheme();
   const { bootstrap, instance } = useHostInstance();
   const tree = useTreeV3(instance);
   const capabilities = bootstrap.data?.capabilities;
@@ -21,8 +23,9 @@ export default function TabsLayout() {
   const hidden = [capabilities?.sessions ? null : 'sessions', capabilities?.quota ? null : 'quota'].filter((name): name is string => name !== null);
   return (
     <Tabs
-      tabBar={(props) => <BottomNav {...props} hidden={hidden} badge={needsYou} />}
-      screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.chrome } }}>
+      screenLayout={({ children }) => <SchemeBoundary>{children}</SchemeBoundary>}
+      tabBar={(props) => <BottomNav key={scheme} {...props} hidden={hidden} badge={needsYou} />}
+      screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: palettes[scheme].chrome } }}>
       <Tabs.Screen name="index" options={{ title: 'Chats' }} />
       <Tabs.Screen name="sessions" options={{ title: 'Sessions', href: capabilities?.sessions ? undefined : null }} />
       <Tabs.Screen name="quota" options={{ title: 'Usage', href: capabilities?.quota ? undefined : null }} />
