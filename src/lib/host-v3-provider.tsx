@@ -58,7 +58,9 @@ import { openP2PRoute, type OpenP2PRoute } from '@/lib/p2p-session';
 import { useRouteNotice } from '@/state/route-notice-store';
 import { forgetFeedbackCache } from '@/lib/local-stores';
 import { ICE_TTL_MS, sharedIceCache } from '@/features/remote-desktop/ice-source';
+import { HOST_PROBE_TIMEOUT_MS, raceHostProbe } from '@/lib/host-probe';
 import { readPhoneNetwork } from '@/lib/phone-network';
+import { classifyDirectHost } from '@/lib/route-optimizer';
 import { getPinnedTransport } from '@/lib/pinned-transport-native';
 import { useSessionStore } from '@/state/session-store';
 
@@ -367,13 +369,31 @@ export function HostV3Provider({ children }: PropsWithChildren) {
         throw new HostV3Error('transport', 'This computer is not paired on this phone.');
       }
       const targetConnection = toConnection(target);
-      // Without a pinned transport only a Mac whose own tunnel or relay endpoint is reachable qualifies.
-      const tunnel = target.tailcat && target.lastRoute === 'tailcat' ? await getTailcatTransport(targetConnection) : null;
-      if (!transport && !tunnel && !(target.relay && target.lastRoute === 'relay')) {
+      const probes: (() => Promise<void>)[] = [];
+      if (transport) {
+        const directAddrs = [{ host: target.host, port: target.port }, ...fallbackAddresses(target)].filter(
+          (addr) => phoneNetworkRef.current !== 'cellular' || classifyDirectHost(addr.host) !== 'lan',
+        );
+        for (const addr of directAddrs) {
+          const directConn = { ...targetConnection, relay: undefined, host: addr.host, port: addr.port };
+          probes.push(() => createHostClientV3(transport, directConn).ping());
+        }
+      }
+      if (target.relay) {
+        const relayConn = { ...targetConnection, relay: target.relay };
+        probes.push(() => createHostClientV3(transport, relayConn).ping());
+      }
+      if (target.tailcat) {
+        probes.push(async () => {
+          const tunnel = await getTailcatTransport(targetConnection);
+          if (!tunnel) throw new HostV3Error('transport', 'no tunnel');
+          await createHostClientV3(tunnel, targetConnection).ping();
+        });
+      }
+      if (probes.length === 0) {
         throw new HostV3Error('transport', 'This computer is not paired on this phone.');
       }
-      const route = target.tailcat && target.lastRoute === 'tailcat' ? tunnel : transport;
-      await createHostClientV3(route, targetConnection).bootstrap();
+      await raceHostProbe(probes, HOST_PROBE_TIMEOUT_MS);
     },
     [transport],
   );
