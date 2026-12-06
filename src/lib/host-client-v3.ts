@@ -622,7 +622,7 @@ export interface HostClientV3 {
   /** Transcribes one recorded clip with the Mac's own Voice source (needs `capabilities.voice`); refusals as HostV3Error.code (see VOICE_REFUSALS). */
   transcribe(request: VoiceRequest): Promise<VoiceResponse>;
   /** The Mac's session catalog (needs `capabilities.sessions`): metadata only, searched on the Mac, running sessions first. */
-  sessions(search?: string): Promise<Sessions>;
+  sessions(search?: string, limit?: number): Promise<Sessions>;
   /** A past session's conversation, read-only (needs `capabilities.sessionConversation`); `limit` widens the window. Refusals as HostV3Error.code (`unknown_session`, `no_conversation`). */
   sessionConversation(sessionId: string, limit?: number): Promise<SessionConversation>;
   /** Moves one cataloged session into the Mac's Sessions Trash (needs `capabilities.sessionTrash`); refusals as HostV3Error.code (see SESSION_TRASH_REFUSALS). Resolves with the Trash entry — the key to put it back. */
@@ -1038,7 +1038,10 @@ export function createHostClientV3(transport: PinnedTransport | null, connection
       ).approval,
     sessionConversation: (sessionId, limit) =>
       get(`/sessions/${q(sessionId)}/conversation${limit && limit > 0 ? `?limit=${limit}` : ''}`, sessionConversationSchema, 'sessions'),
-    sessions: (search) => get(`/sessions${search?.trim() ? `?q=${q(search.trim())}` : ''}`, sessionsSchema, 'sessions'),
+    sessions: (search, limit) => {
+      const parts = [search?.trim() ? `q=${q(search.trim())}` : '', limit && limit > 0 ? `limit=${limit}` : ''].filter(Boolean);
+      return get(`/sessions${parts.length > 0 ? `?${parts.join('&')}` : ''}`, sessionsSchema, 'sessions');
+    },
     openEvents(instance, handlers) {
       const socket = openSocket(`${wsBase}${V3_API_PREFIX}/events?instance=${q(instance)}`, {
         onText(text) {

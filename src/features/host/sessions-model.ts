@@ -1,5 +1,5 @@
 // [INPUT]: the Host's read-only SessionRow / TrashEntry DTOs and a clock.
-// [OUTPUT]: sessionTitle, sessionTap, sessionAgentName, runningStatus, sessionCaption, sessionShelves, sessionAgents, continueFailureMessage, trashCaption,
+// [OUTPUT]: SESSIONS_PAGE, nextSessionsLimit, sessionTitle, sessionTap, sessionAgentName, runningStatus, sessionCaption, sessionShelves, sessionAgents, continueFailureMessage, trashCaption,
 //           trashFailureMessage.
 // [POS]: Pure presentation model behind the phone's Sessions screen; no IO, no state. The Mac owns every
 //        fact — what exists, what matches a search, and which session an Agent is running (the
@@ -18,6 +18,19 @@ const AGENT_NAMES: Record<string, string> = {
   cursor: 'Cursor Agent',
   antigravity: 'Antigravity',
 };
+
+/** The Host's default window of the catalog, how much each Show more adds, and its ceiling (the Host clamps there). */
+export const SESSIONS_PAGE = 50;
+const SESSIONS_CAP = 300;
+
+/**
+ * The window to ask for after a Show more, or null when the Host has nothing more to give: it answered fewer rows than asked
+ * (the catalog is exhausted) or the ceiling is reached.
+ */
+export function nextSessionsLimit(asked: number | undefined, got: number): number | null {
+  const current = asked ?? SESSIONS_PAGE;
+  return got >= current && current < SESSIONS_CAP ? Math.min(SESSIONS_CAP, current + SESSIONS_PAGE) : null;
+}
 
 /** A session's title as every list shows it: tidied, or `Untitled session` when it has none. */
 export function sessionTitle(row: Pick<SessionRow, 'title'>): string {

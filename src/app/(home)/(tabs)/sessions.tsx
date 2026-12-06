@@ -20,7 +20,7 @@ import { Text } from 'tamagui';
 
 import { Banner } from '@/components/banner';
 import { EmptyState } from '@/components/empty-state';
-import { ListRow, Shelf } from '@/components/list-group';
+import { ListRow, MoreButton, Shelf } from '@/components/list-group';
 import { Menu, MenuItem } from '@/components/menu';
 import { Fade } from '@/components/motion';
 import { OptionSheet } from '@/components/option-sheet';
@@ -43,6 +43,7 @@ import {
   sessionAgentName,
   sessionAgents,
   sessionCaption,
+  nextSessionsLimit,
   sessionShelves,
   sessionTap,
   sessionTitle,
@@ -93,7 +94,8 @@ export default function SessionsScreen() {
 
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
-  const sessions = useHostSessions(true, useDebounced(query));
+  const [limit, setLimit] = useState<number | undefined>(undefined);
+  const sessions = useHostSessions(true, useDebounced(query), limit);
   const [view, setView] = useState<'history' | 'trash'>('history');
   const inTrash = view === 'trash' && trashServed;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -110,6 +112,8 @@ export default function SessionsScreen() {
   const agentId = agents.some((item) => item.id === agent) ? agent : undefined;
   const shown = useMemo(() => (agentId ? rows.filter((row) => row.agent === agentId) : rows), [rows, agentId]);
   const entries = useMemo(() => entriesOf(shown, now), [shown, now]);
+  // The Mac answers a window of the catalog; a full one means there may be more.
+  const widerLimit = nextSessionsLimit(limit, rows.length);
   const trashEntries = trash.data?.entries ?? [];
 
   const failure = sessions.error instanceof HostV3Error ? sessions.error : sessions.error ? new HostV3Error('transport', String(sessions.error)) : null;
@@ -241,6 +245,7 @@ export default function SessionsScreen() {
           contentContainerStyle={{ paddingBottom: 24, flexGrow: 1 }}
           refreshControl={pullRefresh(refreshing, () => void sessions.refetch())}
           ListHeaderComponent={failure ? <Banner text={`Can’t reach ${hostName}.${lastListAge ? ` Showing the list from ${lastListAge}.` : ''}`} action="Retry" onAction={() => void sessions.refetch()} /> : null}
+          ListFooterComponent={widerLimit !== null ? <MoreButton label="Show more" onPress={() => setLimit(widerLimit)} /> : null}
           ListEmptyComponent={<EmptyState icon={IconSearch} title="No session matches" />}
           renderItem={({ item, index }) => {
             if ('shelf' in item) return <Shelf label={item.shelf} after={index === 0 && failure !== null ? 'banner' : undefined} />;

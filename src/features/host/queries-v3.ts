@@ -1028,11 +1028,11 @@ export function useChatStream(instance: string | null, paneId: string | null, li
  * keeps the Running badge honest when the screen is reopened; the tree's own events already move
  * the Home list, this list is read on demand, never polled.
  */
-export function useHostSessions(enabled: boolean, search: string) {
+export function useHostSessions(enabled: boolean, search: string, limit?: number) {
   const { client } = useHostV3();
   const query = useQuery({
-    queryKey: ['v3', 'sessions', search.trim()],
-    queryFn: () => client!.sessions(search),
+    queryKey: ['v3', 'sessions', search.trim(), limit ?? 0],
+    queryFn: () => client!.sessions(search, limit),
     enabled: client !== null && enabled,
     staleTime: 10_000,
     gcTime: 60_000,

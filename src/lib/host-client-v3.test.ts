@@ -153,6 +153,14 @@ describe('chat', () => {
     expect(requests[0]!.body).toBeUndefined();
   });
 
+  it('asks the catalog for a wider window with limit, next to the search words', async () => {
+    const { transport, requests } = fakeTransport(() => ok(fixture('sessions.json')));
+    const client = createHostClientV3(transport, connection);
+    await client.sessions('tests', 100);
+    await client.sessions(undefined, 150);
+    expect(requests.map((r) => r.url)).toEqual(['https://192.168.1.20:7788/api/v3/sessions?q=tests&limit=100', 'https://192.168.1.20:7788/api/v3/sessions?limit=150']);
+  });
+
   it('reads a past session conversation, widening the window with limit', async () => {
     const { transport, requests } = fakeTransport(() => ok(fixture('session-conversation.json')));
     const client = createHostClientV3(transport, connection);

@@ -32,7 +32,7 @@ import { agoLabel } from '@/features/host/host-card-model';
 import { agentAge, flattenPanes, paneRoute, paneTitle, reportsAges, workingAge, type FlatPane } from '@/features/host/pane-model';
 import { formatAgoShort } from '@/lib/format-time';
 import { useHostFeedback, useHostInstance, useHostSessions, usePersonalAgentOverview, useTreeV3 } from '@/features/host/queries-v3';
-import { sessionTitle } from '@/features/host/sessions-model';
+import { nextSessionsLimit, sessionTitle } from '@/features/host/sessions-model';
 import { earlierEntries, earlierWorkspace, threadMatch, threadSections } from '@/features/host/thread-model';
 import { groupByWorkspace, HOME_KIND_LABEL, kindEmptyText, serviceRows, terminalRows, type HomeKind, type ServiceRow } from '@/features/host/home-kind';
 import { HostV3Error } from '@/lib/host-client-v3';
@@ -164,7 +164,8 @@ export default function ChatsScreen() {
   const [earlierShown, setEarlierShown] = useState(EARLIER_PAGE);
   // Ended sessions (no pane any more) join the Earlier shelf, as the desktop sidebar's History rows do; read on demand, never polled.
   const historyServed = caps?.sessions === true && caps?.sessionConversation === true && kind === 'agents';
-  const sessionList = useHostSessions(historyServed, useDebounced(query));
+  const [sessionLimit, setSessionLimit] = useState<number | undefined>(undefined);
+  const sessionList = useHostSessions(historyServed, useDebounced(query), sessionLimit);
   // Pull-to-refresh owns the visible spinner; event-driven background refetches stay silent.
   const [refreshing, setRefreshing] = useState(false);
   const refresh = () => {
@@ -219,6 +220,12 @@ export default function ChatsScreen() {
   const earlierAll = useMemo(() => earlierEntries(sections.earlier, history), [sections.earlier, history]);
   const earlier = filtered ? earlierAll : earlierAll.slice(0, earlierShown);
   const hidden = earlierAll.length - earlier.length;
+  // Show more also widens the Mac's window once the rows already fetched are on screen.
+  const widerLimit = historyServed ? nextSessionsLimit(sessionLimit, sessionList.data?.sessions.length ?? 0) : null;
+  const showMore = () => {
+    setEarlierShown((count) => count + EARLIER_STEP);
+    if (widerLimit !== null && hidden <= EARLIER_STEP) setSessionLimit(widerLimit);
+  };
   const total = topCount + sections.working.length + earlierAll.length;
   const empty = kind === 'agents' && !loading && !blocked && panes.every((item) => !item.pane.agent) && primary === undefined && earlierAll.length === 0;
 
@@ -394,7 +401,7 @@ export default function ChatsScreen() {
                     />
                   );
                 })}
-                {hidden > 0 ? <MoreButton label="Show more" onPress={() => setEarlierShown((count) => count + EARLIER_STEP)} /> : null}
+                {hidden > 0 || widerLimit !== null ? <MoreButton label="Show more" onPress={showMore} /> : null}
               </View>
             ) : null}
           </Fade>

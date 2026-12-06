@@ -4,7 +4,7 @@ import type { SessionRow } from '@/contracts/host-v3';
 
 import { HostV3Error } from '@/lib/host-client-v3';
 
-import { continueFailureMessage, runningStatus, sessionAgentName, sessionAgents, sessionCaption, sessionShelves, sessionTap, trashCaption, trashFailureMessage } from './sessions-model';
+import { continueFailureMessage, runningStatus, sessionAgentName, sessionAgents, sessionCaption, sessionShelves, nextSessionsLimit, sessionTap, trashCaption, trashFailureMessage } from './sessions-model';
 
 const row = (over: Partial<SessionRow> = {}): SessionRow => ({ id: 's1', agent: 'claude-code', title: 'Fix it', ...over });
 
@@ -83,6 +83,16 @@ describe('what a tap on a session row does', () => {
     expect(sessionTap({}, { ...all, conversation: false })).toBe('sheet');
     expect(sessionTap({}, { chat: true, conversation: false, continue: false, trash: false })).toBe('none');
     expect(sessionTap(running, { ...all, chat: false })).toBe('none');
+  });
+});
+
+describe('paging the catalog', () => {
+  it('asks for one more page while the Host fills the window, and stops when it does not or at the ceiling', () => {
+    expect(nextSessionsLimit(undefined, 50)).toBe(100);
+    expect(nextSessionsLimit(100, 100)).toBe(150);
+    expect(nextSessionsLimit(100, 73)).toBeNull();
+    expect(nextSessionsLimit(250, 250)).toBe(300);
+    expect(nextSessionsLimit(300, 300)).toBeNull();
   });
 });
 
