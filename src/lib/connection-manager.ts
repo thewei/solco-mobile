@@ -91,11 +91,11 @@ export const UPGRADE_FIRST_MS = 3_000;
 export const PROBE_TIMEOUT_MS = 5_000;
 /**
  * The launch race (the app opened on a Mac): LAN/USB answers in tens of ms or not at all, so a probe that has not
- * answered by now is a "not home"; a cold Tailscale path needs its handshake or a re-discovery, so it gets longer
- * — but not the full probe timeout, which would hold every trouble signal behind the launch race.
+ * answered by now is a "not home"; a cold Tailscale path over 4G/5G needs WireGuard + DERP wakeup, so it gets the
+ * full 5 s probe budget while Relay still settles the UI immediately (late Tailscale replies promote via onLateDirect).
  */
 export const LAUNCH_LAN_PROBE_TIMEOUT_MS = 1_500;
-export const LAUNCH_DIRECT_PROBE_TIMEOUT_MS = 3_000;
+export const LAUNCH_DIRECT_PROBE_TIMEOUT_MS = 5_000;
 /** The most the first read waits for the launch race (the provider's gate); past it the stored route serves. */
 export const LAUNCH_GATE_MS = 300;
 /** The relay's TLS handshake through a proxy can take seconds (the desktop's dial cap is 8 s for the same reason): the probe gets the same headroom. */
@@ -150,6 +150,11 @@ export interface RaceOptions {
   directWaitMs?: number;
   /** Max extra wait for pending Tier-0 LAN/USB probes after a non-LAN direct probe answers quickly. */
   lanWaitMs?: number;
+  /**
+   * Called if a direct probe (e.g. cold Tailscale over 4G/5G) resolves AFTER the race already settled on a fallback.
+   * Lets ConnectionManager promote immediately without waiting for the upgrade ladder.
+   */
+  onLateDirect?: (candidate: { address: DirectAddress; rtt: number }) => void;
 }
 
 interface RaceClock {
@@ -226,6 +231,7 @@ export function raceRoutes(
     let done = false;
     let timer: unknown = null;
     let fallbackAnsweredAt: number | null = null;
+    let lateDirectNotified = false;
     const directCandidates: { address: DirectAddress; rtt: number }[] = [];
     let relay: RaceResult['relay'] = null;
     let tailcat: RaceResult['tailcat'] = null;
@@ -257,7 +263,18 @@ export function raceRoutes(
     };
 
     const answered = (probe: RouteProbe) => {
-      if (done) return;
+      if (done) {
+        if (
+          probe.kind === 'direct' &&
+          probe.address &&
+          directCandidates.length === 0 &&
+          !lateDirectNotified
+        ) {
+          lateDirectNotified = true;
+          options.onLateDirect?.({ address: probe.address, rtt: clock.now() - start });
+        }
+        return;
+      }
       const rtt = clock.now() - start;
       if (probe.kind === 'direct') {
         directCandidates.push({ address: probe.address!, rtt });
@@ -386,6 +403,7 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
   let backgroundedAt: number | null = null;
   let inflight = false;
   let queued: Reason | null = null;
+  let raceGen = 0;
   let timer: unknown = null;
   let timerAt = Number.POSITIVE_INFINITY;
   let timerReason: Reason = 'upgrade';
@@ -497,7 +515,7 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
   const hasLocalLanCandidate = (view: ManagerView): boolean =>
     reachableDirect(view).some((a) => directTierRank(a.host) === 0);
 
-  const scheduleUpgrade = (view: ManagerView, decision: Decision) => {
+  const scheduleUpgrade = (view: ManagerView, decision: Decision, fastTailscaleRetry = false) => {
     const reachable = reachableDirect(view);
     const onFallback = decision.route === 'relay' || decision.route === 'tailcat';
     const onTailscaleWithLan =
@@ -505,7 +523,12 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
       classifyDirectHost(decision.address.host) === 'tailscale' &&
       hasLocalLanCandidate(view);
     if ((onFallback || onTailscaleWithLan) && reachable.length > 0) {
-      schedule('upgrade', UPGRADE_LADDER_MS[Math.min(upgradeStep, UPGRADE_LADDER_MS.length - 1)] ?? UPGRADE_LADDER_MS[0]);
+      const hasTailscale = reachable.some((a) => directTierRank(a.host) === 1);
+      const delay =
+        fastTailscaleRetry && onFallback && hasTailscale && upgradeStep === 0
+          ? UPGRADE_FIRST_MS
+          : (UPGRADE_LADDER_MS[Math.min(upgradeStep, UPGRADE_LADDER_MS.length - 1)] ?? UPGRADE_LADDER_MS[0]);
+      schedule('upgrade', delay);
       upgradeStep += 1;
     } else upgradeStep = 0;
   };
@@ -560,9 +583,9 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
     lastRaceAt = deps.now();
     try {
       const now = deps.now();
-      // Only evict pooled direct sockets upfront when we are NOT currently serving over direct,
-      // so a transient signal on an active direct route never kills healthy sockets before probing.
-      if (view.route !== 'direct' && (reason === 'failure' || reason === 'network' || reason === 'foreground')) {
+      // Evict pooled direct sockets upfront on any OS network change (old Wi-Fi/cellular sockets are dead
+      // and would hang Tailscale probes until timeout), or when recovering off a non-direct route.
+      if (reason === 'network' || (view.route !== 'direct' && (reason === 'failure' || reason === 'foreground'))) {
         deps.resetDirectConnections?.();
       }
 
@@ -646,7 +669,36 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
           ? hist.host
           : view.direct[0]?.host;
 
-      const result = await raceRoutes(probes, deps, { preferredDirectHost, directWaitMs });
+      const myRaceGen = ++raceGen;
+      const lanWaitMs = view.phoneNetwork === 'other' ? 150 : 300;
+      const promoteLateDirect = async (candidate: { address: DirectAddress; rtt: number }) => {
+        if (disposed || !foreground || myRaceGen !== raceGen || inflight) return;
+        const cur = deps.view();
+        if (!cur || cur.id !== view.id || cur.route === 'direct') return;
+        const flap = flaps.get(addressKey(candidate.address));
+        if (flap && deps.now() < flap.holdUntil) return;
+        const isTailscale = classifyDirectHost(candidate.address.host) === 'tailscale';
+        if (!isTailscale && candidate.rtt > DIRECT_USABLE_MS) return;
+        const decision: Decision = { route: 'direct', address: candidate.address };
+        failures = 0;
+        degradedSince = null;
+        recordRtt(candidate.rtt);
+        writeHistory(cur, decision, candidate.rtt, deps.now());
+        await deps.apply(cur.id, decision, { reason: 'upgrade', from: cur.route, took: candidate.rtt });
+        if (disposed) return;
+        directPromotedAt = deps.now();
+        directPromotedKey = addressKey(candidate.address);
+        scheduleUpgrade(cur, decision);
+      };
+
+      const result = await raceRoutes(probes, deps, {
+        preferredDirectHost,
+        directWaitMs,
+        lanWaitMs,
+        onLateDirect: (candidate) => {
+          void promoteLateDirect(candidate);
+        },
+      });
       if (disposed) return;
 
       // Nothing direct answered while a fallback serves: not a failure and nothing to change. Look again soon
@@ -812,7 +864,7 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
         reason !== 'launch' &&
         (view.route !== 'direct' || reason === 'failure' || directConfirmedAfterFailure);
       if (shouldRefresh) deps.refresh();
-      scheduleUpgrade(view, decision);
+      scheduleUpgrade(view, decision, reason === 'network');
     } catch {
       failures += 1;
       schedule('retry', retryDelay());
@@ -873,6 +925,7 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
       }
     },
     reset() {
+      raceGen += 1;
       failures = 0;
       upgradeStep = 0;
       degradedSince = null;

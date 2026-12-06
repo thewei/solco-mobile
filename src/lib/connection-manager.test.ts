@@ -1019,4 +1019,78 @@ describe('cellular LAN pruning', () => {
     expect(applied[1]!.took).toBeLessThanOrEqual(450);
     manager.dispose();
   });
+
+  it('promotes a cold Tailscale path immediately via onLateDirect after Relay settles first on 4G/5G', async () => {
+    let view: ManagerView = {
+      id: 'h-ts-late',
+      route: 'relay',
+      direct: [LAN, TS],
+      hasRelay: true,
+      hasTailcat: false,
+      phoneNetwork: 'cellular',
+    };
+    const applied: Array<{ decision: Decision; reason: string; took: number }> = [];
+    const manager = createConnectionManager({
+      now: () => Date.now(),
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
+      view: () => view,
+      // Tailscale wakes up over 4G/5G in 1.6s (after Relay settled the race at ~950ms)
+      probeDirect: (addr) =>
+        addr.host === TS.host
+          ? new Promise((res) => setTimeout(res, 1_600))
+          : Promise.reject(new Error('lan unreachable')),
+      probeRelay: () => new Promise((res) => setTimeout(res, 150)),
+      probeTailcat: () => Promise.reject(new Error('none')),
+      apply: async (_id, decision, meta) => {
+        applied.push({ decision, reason: meta.reason, took: meta.took });
+        view = { ...view, route: decision.route };
+        return true;
+      },
+      refresh: () => {},
+    });
+
+    // Network switch to cellular: Relay settles first so UI stays responsive (~950ms)
+    manager.signal({ t: 'network', network: 'cellular' });
+    await vi.advanceTimersByTimeAsync(NETWORK_DEBOUNCE_MS + 1_100);
+    expect(applied).toHaveLength(1);
+    expect(applied[0]?.decision.route).toBe('relay');
+
+    // 600ms later (well before UPGRADE_LADDER_MS[0] = 4s), the in-flight Tailscale probe completes -> instant promotion!
+    await vi.advanceTimersByTimeAsync(700);
+    expect(applied).toHaveLength(2);
+    expect(applied[1]?.decision).toEqual({ route: 'direct', address: TS });
+    expect(applied[1]?.reason).toBe('upgrade');
+    manager.dispose();
+  });
+
+  it('evicts stale pooled direct sockets on OS network switch even when previously on direct', async () => {
+    let resets = 0;
+    const manager = createConnectionManager({
+      now: () => Date.now(),
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
+      view: () => ({
+        id: 'h-net-reset',
+        route: 'direct',
+        direct: [LAN, TS],
+        hasRelay: true,
+        hasTailcat: false,
+        phoneNetwork: 'cellular',
+      }),
+      probeDirect: () => Promise.resolve(),
+      probeRelay: () => Promise.resolve(),
+      probeTailcat: () => Promise.reject(new Error('none')),
+      resetDirectConnections: () => {
+        resets += 1;
+      },
+      apply: async () => false,
+      refresh: () => {},
+    });
+
+    manager.signal({ t: 'network', network: 'cellular' });
+    await vi.advanceTimersByTimeAsync(NETWORK_DEBOUNCE_MS + 200);
+    expect(resets).toBe(1);
+    manager.dispose();
+  });
 });
