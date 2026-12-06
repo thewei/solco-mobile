@@ -36,6 +36,7 @@ import { agoLabel } from '@/features/host/host-card-model';
 import { flattenPanes, paneRoute } from '@/features/host/pane-model';
 import { formatAgoShort } from '@/lib/format-time';
 import { useHostInstance, useHostSessions, useHostSessionTrash, useTreeV3 } from '@/features/host/queries-v3';
+import { cleanTitle } from '@/features/host/title-model';
 import { useContinueSession } from '@/features/host/use-continue-session';
 import {
   runningStatus,
@@ -44,6 +45,7 @@ import {
   sessionCaption,
   sessionShelves,
   sessionTap,
+  sessionTitle,
   trashCaption,
   trashFailureMessage,
   type SessionShelfLabel,
@@ -67,7 +69,7 @@ function TrashRow({ entry, now, busy, disabled, onPutBack }: { entry: TrashEntry
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 8.75, paddingLeft: 17.5, paddingRight: 12 }}>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text color={colors.text} fontSize={typeScale.body.fontSize} lineHeight={typeScale.body.lineHeight} numberOfLines={1}>{entry.title.trim() || 'Untitled session'}</Text>
+        <Text color={colors.text} fontSize={typeScale.body.fontSize} lineHeight={typeScale.body.lineHeight} numberOfLines={1}>{cleanTitle(entry.title) || 'Untitled session'}</Text>
         <Text marginTop={3.5} color={colors.textMuted} fontSize={typeScale.small.fontSize} lineHeight={typeScale.small.lineHeight} numberOfLines={1}>{trashCaption(entry, now)}</Text>
       </View>
       <PillButton tone="tonal" label={busy ? 'Putting back…' : 'Put back'} accessibilityLabel={`Put back ${entry.title}`} disabled={disabled} onPress={onPutBack} />
@@ -125,7 +127,7 @@ export default function SessionsScreen() {
     const target = row.running;
     if (!target || !chatServed) return;
     const pane = tree.data?.instance === target.instance ? flattenPanes(tree.data.workspaces).find((item) => item.pane.paneId === target.paneId)?.pane : undefined;
-    router.push(pane ? paneRoute(pane, target.instance, true) : { pathname: '/chat/[paneId]', params: { paneId: target.paneId, instance: target.instance, title: row.title } });
+    router.push(pane ? paneRoute(pane, target.instance, true) : { pathname: '/chat/[paneId]', params: { paneId: target.paneId, instance: target.instance, title: sessionTitle(row) } });
   };
 
   const refreshLists = () => {
@@ -180,7 +182,7 @@ export default function SessionsScreen() {
       case 'chat':
         return open(row);
       case 'history':
-        return router.push({ pathname: '/session/[id]', params: { id: row.id, title: row.title, agent: row.agent, ...(row.project ? { project: row.project } : {}) } });
+        return router.push({ pathname: '/session/[id]', params: { id: row.id, title: sessionTitle(row), agent: row.agent, ...(row.project ? { project: row.project } : {}) } });
       case 'sheet':
         return setChosen(row);
       default:
@@ -247,7 +249,7 @@ export default function SessionsScreen() {
             return (
               <ThreadRow
                 workspace={row.project ?? sessionAgentName(row.agent)}
-                title={row.title.trim() || 'Untitled session'}
+                title={sessionTitle(row)}
                 caption={sessionCaption(row)}
                 status={status}
                 time={!status && row.updatedMs ? formatAgoShort(row.updatedMs, now) : undefined}
@@ -332,7 +334,7 @@ export default function SessionsScreen() {
         )}
       </Menu>
 
-      <OptionSheet visible={chosen !== null} title={chosen?.title.trim() || 'Untitled session'} onClose={() => setChosen(null)}>
+      <OptionSheet visible={chosen !== null} title={chosen ? sessionTitle(chosen) : 'Untitled session'} onClose={() => setChosen(null)}>
         {chosen?.running && chatServed ? (
           <ListRow
             icon={IconMessage}

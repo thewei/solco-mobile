@@ -1,11 +1,12 @@
 // [INPUT]: the Host's read-only SessionRow / TrashEntry DTOs and a clock.
-// [OUTPUT]: sessionTap, sessionAgentName, runningStatus, sessionCaption, sessionShelves, sessionAgents, continueFailureMessage, trashCaption,
+// [OUTPUT]: sessionTitle, sessionTap, sessionAgentName, runningStatus, sessionCaption, sessionShelves, sessionAgents, continueFailureMessage, trashCaption,
 //           trashFailureMessage.
 // [POS]: Pure presentation model behind the phone's Sessions screen; no IO, no state. The Mac owns every
 //        fact — what exists, what matches a search, and which session an Agent is running (the
 //        desktop's exact-identity rule); this only words and groups them (Today / Yesterday / Earlier, as the draft's shelves).
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import type { SessionRow, TrashEntry } from '@/contracts/host-v3';
+import { cleanTitle } from '@/features/host/title-model';
 import { formatAgoShort } from '@/lib/format-time';
 import { HostV3Error } from '@/lib/host-client-v3';
 
@@ -17,6 +18,11 @@ const AGENT_NAMES: Record<string, string> = {
   cursor: 'Cursor Agent',
   antigravity: 'Antigravity',
 };
+
+/** A session's title as every list shows it: tidied, or `Untitled session` when it has none. */
+export function sessionTitle(row: Pick<SessionRow, 'title'>): string {
+  return cleanTitle(row.title) || 'Untitled session';
+}
 
 /** A new Host id still renders by its id. */
 export function sessionAgentName(id: string): string {

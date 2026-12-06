@@ -6,6 +6,7 @@
 // [POS]: Pure presentation model shared by Chats, Sessions and the Workspace page; no IO, no state.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import type { TreeBackground, TreePane, TreeWorkspace } from '@/contracts/host-v3';
+import { cleanTitle } from '@/features/host/title-model';
 import { formatAgoShort } from '@/lib/format-time';
 
 const cwdLeaf = (pane: TreePane): string | undefined => pane.cwd?.split('/').filter(Boolean).pop();
@@ -16,7 +17,7 @@ const cwdLeaf = (pane: TreePane): string | undefined => pane.cwd?.split('/').fil
  * and the raw provider stand in; a plain pane keeps its Herdr label.
  */
 export function paneTitle(pane: TreePane): string {
-  if (pane.agent) return pane.agent.title?.trim() || pane.label?.trim() || pane.agent.provider || cwdLeaf(pane) || 'Terminal';
+  if (pane.agent) return (pane.agent.title ? cleanTitle(pane.agent.title) : '') || pane.label?.trim() || pane.agent.provider || cwdLeaf(pane) || 'Terminal';
   return pane.label?.trim() || cwdLeaf(pane) || 'Terminal';
 }
 

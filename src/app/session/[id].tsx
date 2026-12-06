@@ -24,7 +24,7 @@ import type { ChatViewModel } from '@/features/chat/chat-view-model';
 import { asSessionHistory, nextSessionLimit, sessionChatId, sessionHistoryFrame, sessionHistoryOps } from '@/features/chat/session-history';
 import { flattenPanes, paneRoute } from '@/features/host/pane-model';
 import { useHostInstance, useHostSessions, useSessionConversation, useTreeV3 } from '@/features/host/queries-v3';
-import { sessionAgentName, trashFailureMessage } from '@/features/host/sessions-model';
+import { sessionAgentName, sessionTitle, trashFailureMessage } from '@/features/host/sessions-model';
 import { useContinueSession } from '@/features/host/use-continue-session';
 import { confirmAction, showNotice } from '@/lib/confirm-action';
 import { HostV3Error } from '@/lib/host-client-v3';
@@ -49,7 +49,7 @@ export default function SessionHistoryScreen() {
   // The list answers "does an Agent run it now" (the desktop's exact-identity match); it is shared with the Sessions tab's cache.
   const listed = useHostSessions(true, '').data?.sessions.find((row) => row.id === id);
   const running = listed?.running;
-  const title = (listed?.title ?? params.title ?? '').trim() || 'Untitled session';
+  const title = sessionTitle({ title: listed?.title ?? params.title ?? '' });
   const agent = listed?.agent ?? params.agent ?? '';
   const project = listed?.project ?? params.project;
 

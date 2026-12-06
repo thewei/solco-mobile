@@ -32,7 +32,7 @@ import { agoLabel } from '@/features/host/host-card-model';
 import { agentAge, flattenPanes, paneRoute, paneTitle, reportsAges, workingAge, type FlatPane } from '@/features/host/pane-model';
 import { formatAgoShort } from '@/lib/format-time';
 import { useHostFeedback, useHostInstance, useHostSessions, usePersonalAgentOverview, useTreeV3 } from '@/features/host/queries-v3';
-import { sessionAgentName } from '@/features/host/sessions-model';
+import { sessionAgentName, sessionTitle } from '@/features/host/sessions-model';
 import { earlierEntries, threadMatch, threadSections } from '@/features/host/thread-model';
 import { groupByWorkspace, HOME_KIND_LABEL, kindEmptyText, serviceRows, terminalRows, type HomeKind, type ServiceRow } from '@/features/host/home-kind';
 import { HostV3Error } from '@/lib/host-client-v3';
@@ -382,10 +382,10 @@ export default function ChatsScreen() {
                       key={entry.key}
                       slim
                       workspace={entry.session.project ?? sessionAgentName(entry.session.agent)}
-                      title={entry.session.title.trim() || 'Untitled session'}
+                      title={sessionTitle(entry.session)}
                       time={entry.session.updatedMs ? formatAgoShort(entry.session.updatedMs, now) : undefined}
                       query={query}
-                      onPress={() => router.push({ pathname: '/session/[id]', params: { id: entry.session.id, title: entry.session.title, agent: entry.session.agent, ...(entry.session.project ? { project: entry.session.project } : {}) } })}
+                      onPress={() => router.push({ pathname: '/session/[id]', params: { id: entry.session.id, title: sessionTitle(entry.session), agent: entry.session.agent, ...(entry.session.project ? { project: entry.session.project } : {}) } })}
                     />
                   ),
                 )}
