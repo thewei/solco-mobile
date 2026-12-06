@@ -15,7 +15,7 @@ import { isConnectivityFailure } from '@/features/host/connect-failure';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { nextP2PDelayMs, withTimeout } from '@/lib/route-optimizer';
 
-const P2P_SETTLE_DELAY_MS = 3_500;
+const P2P_SETTLE_DELAY_MS = 800;
 const TELEMETRY_DIRECT_SAMPLE_MS = 4_000;
 const TELEMETRY_FALLBACK_SAMPLE_MS = 12_000;
 const TELEMETRY_TIMEOUT_MS = 3_500;

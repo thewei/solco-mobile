@@ -636,14 +636,20 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
 
       let decision: Decision = rawDecision;
       const activeDirect = view.route === 'direct' ? view.direct[0] : undefined;
+      const activeDirectPruned =
+        activeDirect !== undefined &&
+        view.phoneNetwork === 'cellular' &&
+        classifyDirectHost(activeDirect.host) === 'lan';
       let directConfirmedAfterFailure = false;
 
       // Confirm-before-downgrade: on an active direct route, a single transient hiccup (e.g. Tailscale
       // wakeup or half-open socket) must pass a quick pool-evicted confirm probe before falling back.
+      // Never re-probe an RFC1918 LAN address that was just pruned because the phone moved to cellular.
       if (
         (reason === 'failure' || reason === 'foreground' || reason === 'network' || reason === 'degrade') &&
         view.route === 'direct' &&
         activeDirect !== undefined &&
+        !activeDirectPruned &&
         result.direct === null &&
         decision.route !== 'direct'
       ) {
@@ -657,11 +663,13 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
       // Sustained-degradation guard: do NOT switch away from an active direct route on a single
       // latency spike or transient failure. Require degradation to persist across DEGRADE_WINDOW_MS
       // with a verified, already-connected faster alternative before switching.
-      // (`launch` is cold-start discovery, and `network` where confirmDirect also failed means OS network changed.)
+      // (`launch` is cold-start discovery, `network` where confirmDirect also failed means OS network changed,
+      // and an active LAN address pruned on cellular cannot possibly recover.)
       let heldByDegradeWindow = false;
       if (
         view.route === 'direct' &&
         activeDirect !== undefined &&
+        !activeDirectPruned &&
         decision.route !== 'direct' &&
         reason !== 'launch' &&
         !(reason === 'network' && result.direct === null)

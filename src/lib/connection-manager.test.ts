@@ -821,6 +821,38 @@ describe('cellular LAN pruning', () => {
     expect(directProbes).toBe(0);
     manager.dispose();
   });
+
+  it('switches off an active LAN route immediately on cellular failure without confirmDirect or 5s degrade hold', async () => {
+    let directProbes = 0;
+    const applied: Decision[] = [];
+    const manager = createConnectionManager({
+      ...clock,
+      view: () => ({
+        id: 'mac',
+        route: 'direct',
+        direct: [{ host: '192.168.5.110', port: 7788 }],
+        hasRelay: true,
+        hasTailcat: false,
+        phoneNetwork: 'cellular',
+      }),
+      probeDirect: () => {
+        directProbes += 1;
+        return answer('hang');
+      },
+      probeRelay: () => answer(80),
+      probeTailcat: () => answer('fail'),
+      apply: async (_id, decision) => {
+        applied.push(decision);
+        return true;
+      },
+      refresh: () => undefined,
+    });
+    manager.signal({ t: 'failure' });
+    await vi.advanceTimersByTimeAsync(150);
+    expect(directProbes).toBe(0);
+    expect(applied[0]).toEqual({ route: 'relay' });
+    manager.dispose();
+  });
 });
       },
       probeRelay: (timeoutMs) => {
