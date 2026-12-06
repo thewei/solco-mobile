@@ -3,7 +3,7 @@
 //          running pane's terminal), a clock, and `capabilities.sessionConversation` for the history page a tap opens.
 // [OUTPUT]: Sessions — the Mac's agent-conversation history as Today / Yesterday / Earlier shelves of two-line rows (agent · project, age on the
 //           right; a session an Agent runs wears its status), a search in the bar, a ⋮ menu (Trash with its count, Filter by agent),
-//           a row sheet on long-press (Open chat · Continue · Move to Trash), the Trash view with Put back, a toast with Undo,
+//           select mode (long-press → Select, tick rows, Move to Trash in the bar, one Undo for all), a row sheet on long-press (Open chat · Continue · Move to Trash), the Trash view with Put back, a toast with Undo,
 //           and the loading / empty / error states of designs/mobile-t3-redesign.
 // [POS]: The Sessions tab of the bottom bar and the second client of the desktop Sessions page. Search runs on the Mac; "running" is the
 //        desktop's exact-identity match, so this status and the desktop pill never disagree. A tap does what the desktop sidebar's Agent row
@@ -29,7 +29,7 @@ import { pullRefresh } from '@/components/pull-refresh';
 import { Screen, type BarAction } from '@/components/screen';
 import { SearchField } from '@/components/search-field';
 import { ListSkeleton } from '@/components/skeletons';
-import { ThreadRow } from '@/components/thread-row';
+import { GlyphBadge, ThreadRow } from '@/components/thread-row';
 import { useToast } from '@/components/toast';
 import type { SessionRow, TrashEntry } from '@/contracts/host-v3';
 import { agoLabel } from '@/features/host/host-card-model';
@@ -56,7 +56,7 @@ import { useHostV3 } from '@/lib/host-v3-provider';
 import { useBackHandler } from '@/lib/use-back-handler';
 import { useDebounced } from '@/lib/use-debounced';
 import { useNow } from '@/lib/use-now';
-import { IconChevronLeft, IconChevronRight, IconDotsVertical, IconHistory, IconMessage, IconPlayerPlay, IconSearch, IconTrash, IconWifiOff } from '@/theme/glyphs';
+import { IconChevronLeft, IconChevronRight, IconCircle, IconCircleCheck, IconDotsVertical, IconHistory, IconMessage, IconPlayerPlay, IconSearch, IconTrash, IconWifiOff } from '@/theme/glyphs';
 import { colors, type as typeScale } from '@/theme/tokens';
 
 /** The list is virtualized: a shelf label or one row, flattened in display order. */
@@ -103,6 +103,9 @@ export default function SessionsScreen() {
   const [agent, setAgent] = useState<string | undefined>(undefined);
   const [chosen, setChosen] = useState<SessionRow | null>(null);
   const [working, setWorking] = useState<string | null>(null);
+  // Select mode (the long-press sheet's Select): tap rows to tick them, then Move to Trash in the bar. null = not selecting.
+  const [selected, setSelected] = useState<ReadonlySet<string> | null>(null);
+  const selecting = selected !== null;
   const { served: continueServed, continuing, resume } = useContinueSession(show, () => setChosen(null));
   const trash = useHostSessionTrash(trashServed && (menuOpen || inTrash));
 
@@ -123,7 +126,7 @@ export default function SessionsScreen() {
     setSearching(false);
     setQuery('');
   };
-  useBackHandler(searching || inTrash, () => (inTrash ? setView('history') : closeSearch()));
+  useBackHandler(searching || inTrash || selecting, () => (selecting ? setSelected(null) : inTrash ? setView('history') : closeSearch()));
 
   // A running row opens its pane's Chat: the tree (when it is the same Herdr session) supplies the
   // terminal for the Chat's menu; without it the Chat still opens, minus that entry.
@@ -177,6 +180,40 @@ export default function SessionsScreen() {
       refreshLists();
     }
   };
+
+  // Bulk Move to Trash: the Mac decides each (a running or just-written session stays); Undo puts back every one that moved.
+  const trashSelected = async () => {
+    if (!client || working || !selected || selected.size === 0) return;
+    const picked = rows.filter((row) => selected.has(row.id) && !row.running);
+    const moved: { id: string; agent: string }[] = [];
+    let failed: unknown = null;
+    try {
+      for (const row of picked) {
+        setWorking(row.id);
+        try {
+          const { entry } = await client.trashSession(row.id);
+          moved.push({ id: entry, agent: row.agent });
+        } catch (cause) {
+          failed ??= cause;
+        }
+      }
+    } finally {
+      setWorking(null);
+      setSelected(null);
+      refreshLists();
+    }
+    const word = `Moved ${moved.length} session${moved.length === 1 ? '' : 's'} to Trash`;
+    if (moved.length === 0) show(failed ? trashFailureMessage(failed) : 'Nothing to move');
+    else show(failed ? `${word}. ${trashFailureMessage(failed)}` : word, { label: 'Undo', onPress: () => void putBack(moved) });
+  };
+
+  const toggle = (id: string) =>
+    setSelected((prev) => {
+      if (!prev) return prev;
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
 
   // The sheet is the confirmation: the move is reversible (Undo, or Put back from the Trash).
   const served = { chat: chatServed, conversation: conversationServed, continue: continueServed, trash: trashServed };
@@ -236,7 +273,7 @@ export default function SessionsScreen() {
           style={{ flex: 1 }}
           data={entries}
           keyExtractor={(entry) => entry.key}
-          extraData={[now, query]}
+          extraData={[now, query, selected]}
           initialNumToRender={10}
           maxToRenderPerBatch={8}
           windowSize={7}
@@ -260,8 +297,9 @@ export default function SessionsScreen() {
                 time={!status && row.updatedMs ? formatAgoShort(row.updatedMs, now) : undefined}
                 quiet={!row.running}
                 query={searchWords}
-                onPress={() => tap(row)}
-                onLongPress={hasSheet(row) ? () => setChosen(row) : undefined}
+                badge={selecting ? <GlyphBadge glyph={selected.has(row.id) ? IconCircleCheck : IconCircle} /> : undefined}
+                onPress={() => (selecting ? (row.running ? undefined : toggle(row.id)) : tap(row))}
+                onLongPress={!selecting && hasSheet(row) ? () => setChosen(row) : undefined}
               />
             );
           }}
@@ -271,7 +309,9 @@ export default function SessionsScreen() {
   }
 
   const actions: BarAction[] = [];
-  if (!inTrash) {
+  if (selecting) {
+    actions.push({ icon: IconTrash, label: 'Move to Trash', tone: 'danger', onPress: () => void trashSelected() });
+  } else if (!inTrash) {
     if (!searching) actions.push({ icon: IconSearch, label: 'Search sessions', onPress: () => setSearching(true) });
     if (trashServed || agents.length > 0) {
       actions.push({
@@ -290,9 +330,9 @@ export default function SessionsScreen() {
 
   return (
     <Screen
-      back={inTrash ? () => setView('history') : searching ? closeSearch : undefined}
-      title={inTrash ? 'Trash' : 'Sessions'}
-      subtitle={subtitle}
+      back={selecting ? () => setSelected(null) : inTrash ? () => setView('history') : searching ? closeSearch : undefined}
+      title={selecting ? `${selected.size} selected` : inTrash ? 'Trash' : 'Sessions'}
+      subtitle={selecting ? undefined : subtitle}
       bar={searching && !inTrash ? <SearchField value={query} onChangeText={setQuery} placeholder="Search sessions" /> : undefined}
       actions={actions}>
       {body}
@@ -360,6 +400,19 @@ export default function SessionsScreen() {
             chevron={false}
             disabled={continuing !== null}
             onPress={() => void resume(chosen)}
+          />
+        ) : null}
+        {chosen && !chosen.running && trashServed ? (
+          <ListRow
+            icon={IconCircleCheck}
+            label="Select"
+            chevron={false}
+            disabled={continuing !== null || working !== null}
+            onPress={() => {
+              const row = chosen;
+              setChosen(null);
+              setSelected(new Set([row.id]));
+            }}
           />
         ) : null}
         {chosen && !chosen.running && trashServed ? (
