@@ -1,7 +1,7 @@
 // [INPUT]: the paired Go Host's tree (events-hinted through BackgroundBridge's shared socket), the Assistants overview (the Primary
 //          row) and the client-local search words and Workspace filter.
 // [OUTPUT]: Chats — the home tab: the bar (wordmark, search, filter) over the list in three groups: the pinned Primary Assistant and
-//           what needs you (two-line card rows), `Working` (cards) and `Earlier` (one-line rows, six first; a chat that never ran a turn leads it, marked `New`; it also lists the sessions that ended with no pane left, newest first among the open ones, a tap opening their history page), with the search
+//           what needs you (two-line card rows), `Working` (cards) and `Earlier` (one-line rows, fifteen first, the desktop sidebar's own first page; a chat that never ran a turn leads it, marked `New`; it also lists the sessions that ended with no pane left, newest first among the open ones, a tap opening their history page), with the search
 //           hit marked in the title, the Type / Host / Workspace filter (Type swaps the list for the plain terminals or the services, the phone's twin of
 //           the desktop sidebar's Agents / Terminal / Services views), the extended "New chat" FAB, and the loading / empty / offline /
 //           no-match states of designs/mobile-t3-redesign. An agent row opens its Chat (when the Host serves it), any other its terminal.
@@ -47,7 +47,7 @@ import { IconEdit, IconFilter, IconInbox, IconFilterFilled, IconMessageCircle, I
 import { colors, type as typeScale } from '@/theme/tokens';
 
 /** How many settled chats the `Earlier` shelf shows before "Show more", and how many each tap adds. */
-const EARLIER_PAGE = 6;
+const EARLIER_PAGE = 15;
 const EARLIER_STEP = 20;
 /** The list keeps this much clear under its last row so the FAB never covers it. */
 const FAB_TAIL = 96;
