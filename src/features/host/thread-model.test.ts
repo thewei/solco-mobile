@@ -4,9 +4,9 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 import { describe, expect, it } from 'vitest';
 
-import type { TreePane, TreeWorkspace } from '@/contracts/host-v3';
+import type { SessionRow, TreePane, TreeWorkspace } from '@/contracts/host-v3';
 import type { FlatPane } from '@/features/host/pane-model';
-import { providerMark, threadMatch, threadSections, workspaceMark } from '@/features/host/thread-model';
+import { earlierEntries, providerMark, threadMatch, threadSections, workspaceMark } from '@/features/host/thread-model';
 
 const workspace = (id: string, label: string): TreeWorkspace => ({ id, label, status: 'idle', tabs: [] });
 const flat = (ws: TreeWorkspace, paneId: string, title: string, status: string, lastActiveMs: number): FlatPane => {
@@ -104,5 +104,27 @@ describe('badges', () => {
     expect(providerMark('omp')).toBe('OM');
     expect(providerMark('pi')).toBe('PI');
     expect(providerMark('some-new-agent')).toBe('SO');
+  });
+});
+
+describe('earlierEntries', () => {
+  const row = (id: string, updatedMs: number, running = false): SessionRow => ({ id, agent: 'claude-code', title: id, updatedMs, ...(running ? { running: { instance: 'default', paneId: 'x', state: 'idle' } } : {}) });
+
+  it('puts ended sessions among the open settled panes, newest first (2026-12-06, user-reported: today\'s sessions were missing)', () => {
+    const earlier = threadSections(panes).earlier; // d@7, c@3
+    const entries = earlierEntries(earlier, [row('today', 9), row('old', 1), row('between', 5)]);
+    expect(entries.map((e) => e.key)).toEqual(['session:today', 'd', 'session:between', 'c', 'session:old']);
+  });
+
+  it('never lists a running session twice: its pane is its row', () => {
+    const entries = earlierEntries(threadSections(panes).earlier, [row('live', 100, true), row('gone', 2)]);
+    expect(entries.map((e) => e.key)).toEqual(['d', 'c', 'session:gone']);
+  });
+
+  it('keeps a chat that never ran a turn first, and a session with no time last', () => {
+    const fresh: FlatPane = { pane: { paneId: 'new', terminalId: 't-new', agent: { provider: 'omp', status: 'idle', title: 'Oh My Pi' } }, workspace: mobile, tabLabel: 'main' };
+    const entries = earlierEntries([...threadSections(panes).earlier, fresh], [{ id: 'undated', agent: 'codex', title: 'undated' }]);
+    expect(entries[0]?.key).toBe('new');
+    expect(entries.at(-1)?.key).toBe('session:undated');
   });
 });

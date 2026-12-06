@@ -1,7 +1,7 @@
 // [INPUT]: the paired Go Host's tree (events-hinted through BackgroundBridge's shared socket), the Assistants overview (the Primary
 //          row) and the client-local search words and Workspace filter.
 // [OUTPUT]: Chats — the home tab: the bar (wordmark, search, filter) over the list in three groups: the pinned Primary Assistant and
-//           what needs you (two-line card rows), `Working` (cards) and `Earlier` (one-line rows, six first; a chat that never ran a turn leads it, marked `New`), with the search
+//           what needs you (two-line card rows), `Working` (cards) and `Earlier` (one-line rows, six first; a chat that never ran a turn leads it, marked `New`; it also lists the sessions that ended with no pane left, newest first among the open ones, a tap opening their history page), with the search
 //           hit marked in the title, the Type / Host / Workspace filter (Type swaps the list for the plain terminals or the services, the phone's twin of
 //           the desktop sidebar's Agents / Terminal / Services views), the extended "New chat" FAB, and the loading / empty / offline /
 //           no-match states of designs/mobile-t3-redesign. An agent row opens its Chat (when the Host serves it), any other its terminal.
@@ -31,13 +31,15 @@ import { blocksScreen, useFailureGrace } from '@/features/host/failure-grace';
 import { agoLabel } from '@/features/host/host-card-model';
 import { agentAge, flattenPanes, paneRoute, paneTitle, reportsAges, workingAge, type FlatPane } from '@/features/host/pane-model';
 import { formatAgoShort } from '@/lib/format-time';
-import { useHostFeedback, useHostInstance, usePersonalAgentOverview, useTreeV3 } from '@/features/host/queries-v3';
-import { threadMatch, threadSections } from '@/features/host/thread-model';
+import { useHostFeedback, useHostInstance, useHostSessions, usePersonalAgentOverview, useTreeV3 } from '@/features/host/queries-v3';
+import { sessionAgentName } from '@/features/host/sessions-model';
+import { earlierEntries, threadMatch, threadSections } from '@/features/host/thread-model';
 import { groupByWorkspace, HOME_KIND_LABEL, kindEmptyText, serviceRows, terminalRows, type HomeKind, type ServiceRow } from '@/features/host/home-kind';
 import { HostV3Error } from '@/lib/host-client-v3';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import type { RouteLabel } from '@/lib/route-optimizer';
 import { useBackHandler } from '@/lib/use-back-handler';
+import { useDebounced } from '@/lib/use-debounced';
 import { usePhoneNetwork } from '@/lib/use-phone-network';
 import { useNow } from '@/lib/use-now';
 import { useChatPrefsStore } from '@/state/chat-prefs-store';
@@ -161,11 +163,14 @@ export default function ChatsScreen() {
       return next;
     });
   const [earlierShown, setEarlierShown] = useState(EARLIER_PAGE);
+  // Ended sessions (no pane any more) join the Earlier shelf, as the desktop sidebar's History rows do; read on demand, never polled.
+  const historyServed = caps?.sessions === true && caps?.sessionConversation === true && kind === 'agents';
+  const sessionList = useHostSessions(historyServed, useDebounced(query));
   // Pull-to-refresh owns the visible spinner; event-driven background refetches stay silent.
   const [refreshing, setRefreshing] = useState(false);
   const refresh = () => {
     setRefreshing(true);
-    void Promise.all([bootstrap.refetch(), tree.refetch()]).finally(() => setRefreshing(false));
+    void Promise.all([bootstrap.refetch(), tree.refetch(), historyServed ? sessionList.refetch() : null]).finally(() => setRefreshing(false));
   };
 
   const hostName = connection?.name || bootstrap.data?.hostName || 'Solco';
@@ -210,10 +215,13 @@ export default function ChatsScreen() {
   useBackHandler(searching, closeSearch);
 
   const topCount = (showPrimary ? 1 : 0) + sections.needsYou.length;
-  const total = topCount + sections.working.length + sections.earlier.length;
-  const empty = kind === 'agents' && !loading && !blocked && panes.every((item) => !item.pane.agent) && primary === undefined;
-  const earlier = filtered ? sections.earlier : sections.earlier.slice(0, earlierShown);
-  const hidden = sections.earlier.length - earlier.length;
+  // The Mac's catalog has no Workspace to filter by: a chosen Workspace shows only its panes.
+  const history = useMemo(() => (historyServed && workspaceId === undefined ? (sessionList.data?.sessions ?? []) : []), [historyServed, workspaceId, sessionList.data]);
+  const earlierAll = useMemo(() => earlierEntries(sections.earlier, history), [sections.earlier, history]);
+  const earlier = filtered ? earlierAll : earlierAll.slice(0, earlierShown);
+  const hidden = earlierAll.length - earlier.length;
+  const total = topCount + sections.working.length + earlierAll.length;
+  const empty = kind === 'agents' && !loading && !blocked && panes.every((item) => !item.pane.agent) && primary === undefined && earlierAll.length === 0;
 
   const card = (item: FlatPane, status: 'needs' | 'working') => (
     <ThreadRow
@@ -359,17 +367,29 @@ export default function ChatsScreen() {
             {earlier.length > 0 ? (
               <View>
                 <Shelf label="Earlier" after={blocked && topCount === 0 && sections.working.length === 0 ? 'banner' : undefined} />
-                {earlier.map((item) => (
-                  <ThreadRow
-                    key={item.pane.paneId}
-                    slim
-                    workspace={item.workspace.label}
-                    title={paneTitle(item.pane)}
-                    time={agentAge(item.pane, now, agesKnown)}
-                    query={query}
-                    onPress={() => open(item.pane)}
-                  />
-                ))}
+                {earlier.map((entry) =>
+                  'pane' in entry ? (
+                    <ThreadRow
+                      key={entry.key}
+                      slim
+                      workspace={entry.pane.workspace.label}
+                      title={paneTitle(entry.pane.pane)}
+                      time={agentAge(entry.pane.pane, now, agesKnown)}
+                      query={query}
+                      onPress={() => open(entry.pane.pane)}
+                    />
+                  ) : (
+                    <ThreadRow
+                      key={entry.key}
+                      slim
+                      workspace={entry.session.project ?? sessionAgentName(entry.session.agent)}
+                      title={entry.session.title.trim() || 'Untitled session'}
+                      time={entry.session.updatedMs ? formatAgoShort(entry.session.updatedMs, now) : undefined}
+                      query={query}
+                      onPress={() => router.push({ pathname: '/session/[id]', params: { id: entry.session.id, title: entry.session.title, agent: entry.session.agent, ...(entry.session.project ? { project: entry.session.project } : {}) } })}
+                    />
+                  ),
+                )}
                 {hidden > 0 ? <MoreButton label={`Show more (${hidden} older hidden)`} onPress={() => setEarlierShown((count) => count + EARLIER_STEP)} /> : null}
               </View>
             ) : null}

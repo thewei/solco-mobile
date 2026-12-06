@@ -226,6 +226,7 @@ export default function ChatScreen() {
           .closePane(instance, pane)
           .then(() => {
             void queryClient.invalidateQueries({ queryKey: ['v3', 'tree', instance] });
+            void queryClient.invalidateQueries({ queryKey: ['v3', 'sessions'] });
             if (router.canGoBack()) router.back();
             else router.replace('/');
           })

@@ -1,10 +1,11 @@
 // [INPUT]: v3 tree panes (flattened with their Workspace), the chosen Workspace filter and the search words.
-// [OUTPUT]: workspaceMark (the two letters and the hue of a Workspace's badge), providerMark (the agent's two-letter
+// [OUTPUT]: earlierEntries (the `Earlier` shelf: settled panes and ended sessions, newest first), workspaceMark (the two letters and the hue of a Workspace's badge), providerMark (the agent's two-letter
 //           mark), threadSections (the Chats list: needs-you, working, earlier — filtered and searched) and
 //           threadMatch (where a search hit sits inside a title).
 // [POS]: Pure presentation model of the Chats tab (designs/mobile-t3-redesign `chats`): what is a card row and what is a
 //        slim row, which words a badge shows. No IO, no state; the Host's titles and statuses are the only inputs.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+import type { SessionRow } from '@/contracts/host-v3';
 import { comparePanes, paneTitle, type FlatPane } from '@/features/host/pane-model';
 
 /** A stable hue (0–359) from the Workspace's name, so one Workspace keeps one color on every screen and device. */
@@ -71,4 +72,20 @@ export function threadMatch(title: string, query: string): [string, string, stri
   const at = title.toLowerCase().indexOf(words);
   if (at < 0) return null;
   return [title.slice(0, at), title.slice(at, at + words.length), title.slice(at + words.length)];
+}
+
+export type EarlierEntry = { key: string; at: number; pane: FlatPane } | { key: string; at: number; session: SessionRow };
+
+/**
+ * The `Earlier` shelf of the Chats list: the settled agent panes still open on the Mac and the sessions that ran but have no pane any
+ * more (the Mac's catalog, the desktop sidebar's History rows), one list, newest first. A session an Agent still runs is its pane's row,
+ * never listed twice (`running` is the desktop's exact-identity match). A pane that never ran a turn has no time and leads, as before.
+ */
+export function earlierEntries(panes: readonly FlatPane[], sessions: readonly SessionRow[]): EarlierEntry[] {
+  const entries: EarlierEntry[] = [
+    ...panes.map((item) => ({ key: item.pane.paneId, at: item.pane.agent?.lastActiveMs ?? item.pane.agent?.firstSeenMs ?? Number.POSITIVE_INFINITY, pane: item })),
+    ...sessions.filter((row) => !row.running).map((row) => ({ key: `session:${row.id}`, at: row.updatedMs ?? 0, session: row })),
+  ];
+  // Stable: equal times keep the panes (tree order) ahead of the catalog's rows.
+  return entries.sort((a, b) => (a.at === b.at ? 0 : b.at > a.at ? 1 : -1));
 }
