@@ -18,7 +18,7 @@
 //        is asked for once per window, forgotten with it; `menu_unavailable` hides the button. Clipboard media (`transferUpload` / `transferDownload`, snapshot `transfer`): one image or file at a time through `TransferClient` (transfer.ts), Full Control on a live link only, failed with `link` when the link goes. No React and no react-native-webrtc here.
 // [PROTOCOL]: 变更时更新此头部
 import { HostV3Error } from '@/lib/host-client-v3';
-import { RD_PROTOCOL, type RdTransferKind, type P2PIceServer, type RdAnswer, type RdApp, type RdMenuItem, type RdMode, type RdOffer, type RdSessionState, type RdStats, type RdTier, type RdViewport, type RdWindow, type RD_APP_OPEN_FAILURES, type RD_GONE_REASONS } from '@/contracts/host-v3';
+import { RD_PROTOCOL, type RdIceCandidate, type RdTransferKind, type P2PIceServer, type RdAnswer, type RdApp, type RdMenuItem, type RdMode, type RdOffer, type RdSessionState, type RdStats, type RdTier, type RdViewport, type RdWindow, type RD_APP_OPEN_FAILURES, type RD_GONE_REASONS } from '@/contracts/host-v3';
 import { DEFAULT_DISPLAY_SIZE, MAX_STAGE_WIDTH, stageWidthFor, type DisplaySize } from './display-size';
 import type { IconCache } from './icon-cache';
 import { REFUSAL_COPY } from './quality';
@@ -40,9 +40,10 @@ export interface PeerEvents {
   onState(state: PeerState): void;
 }
 export interface RdPeer {
-  /** A complete (non-trickle) offer: receive-only H.264 video plus the `control` and `pointer` channels. */
-  createOffer(): Promise<string>;
+  /** Create a WebRTC offer (complete non-trickle by default, or immediate Trickle ICE when options.trickle is true). */
+  createOffer(options?: { trickle?: boolean; onCandidate?: (cand: RdIceCandidate) => void }): Promise<string>;
   accept(answerSdp: string): Promise<void>;
+  addIceCandidate?(cand: RdIceCandidate): Promise<void>;
   sendControl(text: string): boolean;
   sendPointer(text: string): boolean;
   /** One binary chunk on the reliable `transfer` channel; false when it is not open (absent = no such channel). */
@@ -53,6 +54,7 @@ export type RdPeerFactory = (iceServers: P2PIceServer[], events: PeerEvents) => 
 
 export interface RdHost {
   remoteDesktopSession(offer: RdOffer): Promise<RdAnswer>;
+  remoteDesktopIce?(sessionId: string, candidates: RdIceCandidate[]): Promise<void>;
 }
 
 /**
@@ -173,6 +175,8 @@ export interface RdSessionOptions {
   now?: () => number;
   /** Optional in-memory icon cache shared across sessions so icons appear immediately on reconnect. */
   iconCache?: IconCache;
+  /** Whether to negotiate Trickle ICE (enabled off-LAN when the Mac advertises capabilities.trickleIce). */
+  useTrickle?: () => boolean;
   /** Phase names with codes and elapsed times only (never content); the app routes it to the device log. */
   trace?: (event: string) => void;
 }
@@ -182,6 +186,11 @@ export class RdSession {
   private listeners = new Set<() => void>();
   private peer: RdPeer | null = null;
   private generation = 0;
+  private activeSessionId: string | null = null;
+  private remoteDescriptionReady = false;
+  private pendingRemoteIce: RdIceCandidate[] = [];
+  private localIceQueue: RdIceCandidate[] = [];
+  private localIceTimer: ReturnType<typeof setTimeout> | null = null;
   private controlOpen = false;
   private pointerOpen = false;
   private ping: ReturnType<typeof setInterval> | null = null;
@@ -296,7 +305,7 @@ export class RdSession {
       const answer = await this.negotiate(gen, this.resume);
       if (!answer) return;
       this.set({ status: 'connecting', mode: answer.state.mode, state: answer.state });
-      await answer.peer.accept(answer.sdp);
+      await this.acceptAnswer(gen, answer.peer, answer.sdp);
     } catch (error) {
       if (gen !== this.generation) return;
       this.fail(error);
@@ -332,16 +341,71 @@ export class RdSession {
     }, PROBE_MS);
   }
 
-  private async negotiate(gen: number, params: { mode: RdMode; tier?: RdTier; fps?: 30 | 60; displayId?: string; idle?: boolean; windowId?: string }): Promise<{ peer: RdPeer; sdp: string; state: RdSessionState } | null> {
+  /** Feed a Mac-side Trickle ICE candidate received from /api/v3/events. */
+  onRemoteIceCandidate(sessionId: string, candidate: RdIceCandidate): void {
+    if (!this.peer || !candidate.candidate) return;
+    if (this.activeSessionId && sessionId !== this.activeSessionId) return;
+    if (!this.remoteDescriptionReady || !this.activeSessionId) {
+      if (this.pendingRemoteIce.length < 64) this.pendingRemoteIce.push(candidate);
+      return;
+    }
+    void this.peer.addIceCandidate?.(candidate);
+  }
+
+  private flushLocalIce(gen: number): void {
+    if (this.localIceTimer) {
+      clearTimeout(this.localIceTimer);
+      this.localIceTimer = null;
+    }
+    if (gen !== this.generation || !this.activeSessionId || this.localIceQueue.length === 0) return;
+    const batch = this.localIceQueue.splice(0, this.localIceQueue.length);
+    const sid = this.activeSessionId;
+    void this.opts.host.remoteDesktopIce?.(sid, batch).catch(() => undefined);
+  }
+
+  private async acceptAnswer(gen: number, peer: RdPeer, sdp: string): Promise<void> {
+    await peer.accept(sdp);
+    if (gen !== this.generation) return;
+    this.remoteDescriptionReady = true;
+    if (this.pendingRemoteIce.length > 0) {
+      const queued = this.pendingRemoteIce.splice(0, this.pendingRemoteIce.length);
+      for (const c of queued) void peer.addIceCandidate?.(c);
+    }
+  }
+
+  private async negotiate(gen: number, params: { mode: RdMode; tier?: RdTier; fps?: 30 | 60; displayId?: string; idle?: boolean; windowId?: string }): Promise<{ peer: RdPeer; sdp: string; state: RdSessionState; sessionId: string } | null> {
     const ice = this.opts.iceServers ? await this.opts.iceServers(this.attemptN).catch((): P2PIceServer[] => []) : [];
     if (gen !== this.generation) return null;
+    this.activeSessionId = null;
+    this.remoteDescriptionReady = false;
+    this.pendingRemoteIce = [];
+    this.localIceQueue = [];
+    if (this.localIceTimer) {
+      clearTimeout(this.localIceTimer);
+      this.localIceTimer = null;
+    }
     const peer = this.opts.createPeer(ice, this.events(gen));
     this.peer = peer;
-    const sdp = await peer.createOffer();
-    if (this.snap.reconnecting) this.t(`offer ready ice=${ice.length}`);
+    const trickle = Boolean(this.opts.useTrickle?.() && this.opts.host.remoteDesktopIce && peer.addIceCandidate);
+    const sdp = await peer.createOffer(
+      trickle
+        ? {
+            trickle: true,
+            onCandidate: (cand) => {
+              if (gen !== this.generation) return;
+              this.localIceQueue.push(cand);
+              if (this.activeSessionId && !this.localIceTimer) {
+                this.localIceTimer = setTimeout(() => this.flushLocalIce(gen), 25);
+              }
+            },
+          }
+        : undefined,
+    );
+    if (this.snap.reconnecting) this.t(`offer ready ice=${ice.length}${trickle ? ' trickle' : ''}`);
     if (gen !== this.generation) return void peer.close(), null;
     const offer: RdOffer = { protocol: RD_PROTOCOL, sdp, mode: params.mode, tier: params.tier, displayId: params.displayId, idle: params.idle };
     if (params.fps === 60) offer.fps = 60;
+    if (trickle) offer.trickle = true;
     let sentViewport: RdViewport | null = null;
     let sentStageWidth: number | undefined;
     if (params.windowId) {
@@ -356,12 +420,14 @@ export class RdSession {
     }
     const answer = await this.opts.host.remoteDesktopSession(offer);
     if (gen !== this.generation) return void peer.close(), null;
+    this.activeSessionId = answer.sessionId;
+    if (trickle && this.localIceQueue.length > 0) this.flushLocalIce(gen);
     if (params.windowId && sentViewport && answer.state.target === 'window' && answer.state.window?.id === params.windowId && answer.state.fitted) {
       this.fitSent = `${params.windowId}|${JSON.stringify(sentViewport)}|${sentStageWidth}`;
       this.fitSentFor = { win: params.windowId, stageWidth: sentStageWidth, vp: sentViewport };
     }
     if (this.snap.reconnecting) this.t('answer');
-    return { peer, sdp: answer.sdp, state: answer.state };
+    return { peer, sdp: answer.sdp, state: answer.state, sessionId: answer.sessionId };
   }
 
   // ---- window mode ----
@@ -851,7 +917,7 @@ export class RdSession {
       this.attemptAnswered = true;
       this.armAttemptTimer(gen, ATTEMPT_TIMEOUT_MS); // signalling is done: ICE gets the longer allowance
       this.set({ mode: answer.state.mode, state: answer.state });
-      await answer.peer.accept(answer.sdp);
+      await this.acceptAnswer(gen, answer.peer, answer.sdp);
     } catch (error) {
       this.attemptFailed(gen, error);
     }
@@ -877,6 +943,14 @@ export class RdSession {
   }
 
   private dropPeer(): void {
+    this.activeSessionId = null;
+    this.remoteDescriptionReady = false;
+    this.pendingRemoteIce = [];
+    this.localIceQueue = [];
+    if (this.localIceTimer) {
+      clearTimeout(this.localIceTimer);
+      this.localIceTimer = null;
+    }
     this.transfers.abort('link'); // a transfer rides one link: it does not survive a new one
     const peer = this.peer;
     this.peer = null;

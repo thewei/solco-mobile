@@ -115,6 +115,7 @@ import {
   rdInfoSchema,
   rdOfferSchema,
   type RdAnswer,
+  type RdIceCandidate,
   type RdInfo,
   type RdOffer,
   errorBodyV3Schema,
@@ -639,8 +640,10 @@ export interface HostClientV3 {
   p2pSession(sdp: string): Promise<P2PSessionAnswer>;
   /** Readiness of the Mac's Remote Desktop (needs `capabilities.remoteDesktop`; 404 `remote_disabled` when the Mac has it off). */
   remoteDesktopInfo(): Promise<RdInfo>;
-  /** Trade a complete WebRTC offer for the Mac's answer; blocks while the person at the Mac approves. Refusals as HostV3Error.code (see RD_REFUSALS). */
+  /** Trade a WebRTC offer for the Mac's answer; blocks while the person at the Mac approves. Refusals as HostV3Error.code (see RD_REFUSALS). */
   remoteDesktopSession(offer: RdOffer): Promise<RdAnswer>;
+  /** Push trickled local ICE candidates to an active Remote Desktop session. */
+  remoteDesktopIce(sessionId: string, candidates: RdIceCandidate[]): Promise<void>;
   openEvents(instance: string, handlers: EventsHandlers): { close(): void };
   /** `options.control` asks for the explicit takeover (`capabilities.terminalControl`): the PTY takes `grid` and the Mac's attach is replaced. */
   openTerminal(instance: string, terminalId: string, grid: TerminalGrid, handlers: TerminalHandlers, options?: { control?: boolean }): TerminalSession;
@@ -946,6 +949,7 @@ export function createHostClientV3(transport: PinnedTransport | null, connection
     },
     remoteDesktopInfo: () => get('/remote-desktop', rdInfoSchema, 'remote desktop'),
     remoteDesktopSession: (offer) => slowPostJson('/remote-desktop/session', JSON.stringify(rdOfferSchema.parse(offer)), rdAnswerSchema, 'remote desktop', REMOTE_DESKTOP_TIMEOUT_MS),
+    remoteDesktopIce: (sessionId, candidates) => post(`/remote-desktop/session/${q(sessionId)}/ice`, JSON.stringify({ candidates }), 'remote desktop'),
     quota: (force) => get(`/quota${force ? '?refresh=1' : ''}`, quotaSchema, 'quota', QUOTA_TIMEOUT_MS),
     automations: () => get('/automations', automationsSchema, 'automations'),
     feedback: (thread, query) => {

@@ -11,7 +11,7 @@
 import { createElement, type ComponentType } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 
-import { RD_CHANNEL_CONTROL, RD_CHANNEL_POINTER, RD_CHANNEL_TRANSFER } from '@/contracts/host-v3';
+import { RD_CHANNEL_CONTROL, RD_CHANNEL_POINTER, RD_CHANNEL_TRANSFER, type RdIceCandidate } from '@/contracts/host-v3';
 import type { PeerEvents, RdPeer, RdPeerFactory } from '@/features/remote-desktop/session';
 import { pruneIceServers, waitForUsableOffer } from '@/lib/ice-gather';
 
@@ -42,7 +42,7 @@ interface PeerLike {
   iceGatheringState: string;
   connectionState: string;
   localDescription: { sdp: string } | null;
-  onicecandidate: ((event: { candidate: { candidate: string } | null }) => void) | null;
+  onicecandidate: ((event: { candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } | null }) => void) | null;
   onicegatheringstatechange: (() => void) | null;
   onconnectionstatechange: (() => void) | null;
   ontrack: ((event: { streams: StreamLike[] }) => void) | null;
@@ -51,6 +51,7 @@ interface PeerLike {
   createOffer: (options: Record<string, never>) => Promise<{ sdp: string }>;
   setLocalDescription: (description: { type?: string; sdp: string }) => Promise<void>;
   setRemoteDescription: (description: { type?: string; sdp: string }) => Promise<void>;
+  addIceCandidate?: (candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null }) => Promise<void>;
   close: () => void;
 }
 interface WebRtcModule {
@@ -109,7 +110,7 @@ export function getRdPeerFactory(): RdPeerFactory | null {
     };
 
     return {
-      async createOffer() {
+      async createOffer(options) {
         preferH264(pc.addTransceiver('video', { direction: 'recvonly' }), webrtc);
         const c = pc.createDataChannel(RD_CHANNEL_CONTROL, { ordered: true });
         control = c;
@@ -129,6 +130,22 @@ export function getRdPeerFactory(): RdPeerFactory | null {
           if (d instanceof ArrayBuffer) events.onTransferData?.(new Uint8Array(d));
           else if (ArrayBuffer.isView(d)) events.onTransferData?.(new Uint8Array(d.buffer, d.byteOffset, d.byteLength));
         };
+        if (options?.trickle) {
+          pc.onicecandidate = (ev) => {
+            const cand = ev.candidate;
+            if (cand && cand.candidate) {
+              options.onCandidate?.({
+                candidate: cand.candidate,
+                sdpMid: cand.sdpMid ?? undefined,
+                sdpMLineIndex: cand.sdpMLineIndex ?? undefined,
+              });
+            }
+          };
+          await pc.setLocalDescription(await pc.createOffer({}));
+          const sdp = pc.localDescription?.sdp;
+          if (!sdp) throw new Error('no local description');
+          return sdp;
+        }
         const gathered = waitForUsableOffer(pc, {
           timeoutMs: GATHER_TIMEOUT_MS,
           graceMs: GATHER_SRFLX_GRACE_MS,
@@ -141,6 +158,18 @@ export function getRdPeerFactory(): RdPeerFactory | null {
         return sdp;
       },
       accept: (sdp) => pc.setRemoteDescription({ type: 'answer', sdp }),
+      async addIceCandidate(cand: RdIceCandidate) {
+        if (!cand.candidate || !pc.addIceCandidate) return;
+        try {
+          await pc.addIceCandidate({
+            candidate: cand.candidate,
+            sdpMid: cand.sdpMid ?? null,
+            sdpMLineIndex: cand.sdpMLineIndex ?? null,
+          });
+        } catch {
+          // ignore late/invalid candidates on closing peer
+        }
+      },
       sendControl(text) {
         if (!control || control.readyState !== 'open') return false;
         control.send(text);

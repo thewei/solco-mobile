@@ -186,8 +186,25 @@ export const eventMessageSchema = z.discriminatedUnion('t', [
     assistants: z.number().int().nonnegative(),
     needsYou: z.number().int().nonnegative(),
   }),
+  /** Mac-side Trickle ICE candidate pushed over the existing /events WebSocket. */
+  z.object({
+    t: z.literal('rd.ice'),
+    sessionId: z.string().min(1),
+    candidate: z.object({
+      candidate: z.string(),
+      sdpMid: z.string().nullish(),
+      sdpMLineIndex: z.number().int().nullish(),
+    }),
+  }),
 ]);
 export type EventMessage = z.infer<typeof eventMessageSchema>;
+
+export const rdIceCandidateSchema = z.object({
+  candidate: z.string(),
+  sdpMid: z.string().nullish(),
+  sdpMLineIndex: z.number().int().nullish(),
+});
+export type RdIceCandidate = z.infer<typeof rdIceCandidateSchema>;
 
 // ---- chat (read-only, P2) ----
 // Mirrors internal/chatsession (Go): the same projection the desktop page renders.
@@ -1599,9 +1616,11 @@ export const rdInfoSchema = z.object({
   requireApproval: z.boolean(),
   tiers: z.array(rdTierSchema),
   /** Optional features of this Mac; absent on a Mac that predates them. */
-  capabilities: z.object({ windows: z.boolean().optional(), stage: z.boolean().optional(), clipboardMedia: z.boolean().optional(), scrollFling: z.boolean().optional(), region: z.boolean().optional(), native: z.boolean().optional() }).optional(),
+  capabilities: z.object({ windows: z.boolean().optional(), stage: z.boolean().optional(), clipboardMedia: z.boolean().optional(), scrollFling: z.boolean().optional(), region: z.boolean().optional(), native: z.boolean().optional(), trickleIce: z.boolean().optional() }).optional(),
 });
 export type RdInfo = z.infer<typeof rdInfoSchema>;
+
+
 
 /** `POST /remote-desktop/session` body: a complete (non-trickle) offer with a receive-only video transceiver and both channels. */
 export const rdOfferSchema = z.object({
@@ -1623,6 +1642,8 @@ export const rdOfferSchema = z.object({
     insets: z.object({ top: z.number(), bottom: z.number(), left: z.number(), right: z.number() }).optional(),
   }).optional(),
   stageWidth: z.number().optional(),
+  /** Request Trickle ICE: Answer returns immediately and candidates stream incrementally. */
+  trickle: z.boolean().optional(),
 });
 export type RdOffer = z.infer<typeof rdOfferSchema>;
 

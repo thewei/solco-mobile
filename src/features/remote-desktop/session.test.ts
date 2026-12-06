@@ -491,3 +491,52 @@ describe('RdSession seamless reconnect', () => {
     expect(n).toBe(3);
   });
 });
+
+describe('Trickle ICE signaling', () => {
+  it('sends trickle:true Offer, batches local candidates to remoteDesktopIce, and replays buffered remote candidates after accept', async () => {
+    const sentOffers: Array<Record<string, unknown>> = [];
+    const pushedIce: Array<{ sessionId: string; candidates: Array<{ candidate: string }> }> = [];
+    const appliedRemoteIce: string[] = [];
+    let emitLocal: ((c: { candidate: string }) => void) | undefined;
+
+    const session = new RdSession({
+      host: {
+        remoteDesktopSession: async (offer) => {
+          sentOffers.push(offer as unknown as Record<string, unknown>);
+          // Simulate local candidate arriving before Answer returns
+          emitLocal?.({ candidate: 'candidate:local-1' });
+          return { ...answer, sessionId: 'sess-trickle-1' };
+        },
+        remoteDesktopIce: async (sessionId, candidates) => {
+          pushedIce.push({ sessionId, candidates });
+        },
+      },
+      useTrickle: () => true,
+      createPeer: (_ice, events) => {
+        const p = new FakePeer(events);
+        p.createOffer = async (opts?: { trickle?: boolean; onCandidate?: (c: { candidate: string }) => void }) => {
+          expect(opts?.trickle).toBe(true);
+          emitLocal = opts?.onCandidate;
+          return 'trickle-offer-sdp';
+        };
+        p.addIceCandidate = async (cand: { candidate: string }) => {
+          appliedRemoteIce.push(cand.candidate);
+        };
+        return p;
+      },
+    });
+
+    const startPromise = session.start({ mode: 'full' });
+    // Remote candidate arrives before accept completes -> buffered then replayed
+    session.onRemoteIceCandidate('sess-trickle-1', { candidate: 'candidate:remote-early' });
+    await startPromise;
+    expect(sentOffers[0]?.trickle).toBe(true);
+    expect(pushedIce).toEqual([{ sessionId: 'sess-trickle-1', candidates: [{ candidate: 'candidate:local-1' }] }]);
+    expect(appliedRemoteIce).toEqual(['candidate:remote-early']);
+
+    // Subsequent remote candidate applies immediately
+    session.onRemoteIceCandidate('sess-trickle-1', { candidate: 'candidate:remote-live' });
+    expect(appliedRemoteIce).toEqual(['candidate:remote-early', 'candidate:remote-live']);
+    session.end();
+  });
+});

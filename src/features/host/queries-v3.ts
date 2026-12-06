@@ -9,7 +9,17 @@ import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } f
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 
-import type { AssistantTaskAction, AutomationFields, AutomationOp, Automations, ChatFrame, DeviceConnectResponse, EventMessage, GitCommitRequest, GitSyncOp, GitWriteResult, Notes, NotesFileName, ProactivityInput, TreeV3 } from '@/contracts/host-v3';
+import type { AssistantTaskAction, AutomationFields, AutomationOp, Automations, ChatFrame, DeviceConnectResponse, EventMessage, GitCommitRequest, GitSyncOp, GitWriteResult, Notes, NotesFileName, ProactivityInput, RdIceCandidate, TreeV3 } from '@/contracts/host-v3';
+
+type RdIceListener = (sessionId: string, candidate: RdIceCandidate) => void;
+const rdIceListeners = new Set<RdIceListener>();
+
+export function subscribeRdIce(listener: RdIceListener): () => void {
+  rdIceListeners.add(listener);
+  return () => {
+    rdIceListeners.delete(listener);
+  };
+}
 import { type AutomationFrame } from '@/features/host/automation-notice';
 import { newRequestId } from '@/features/host/launch-model';
 import { createRequestIds } from '@/features/host/personal-agent-model';
@@ -228,6 +238,10 @@ export function useTreeEvents(instance: string | null, onAutomation?: (frame: Au
           signal({ t: 'alive' });
           if (message.t === 'hb') {
             armed = true; // proof of life only: nothing changed, no refetch
+            return;
+          }
+          if (message.t === 'rd.ice') {
+            for (const fn of rdIceListeners) fn(message.sessionId, message.candidate);
             return;
           }
           if (message.t === 'automation') {

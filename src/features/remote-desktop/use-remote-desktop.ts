@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { AppState } from 'react-native';
 
 import type { RdMode, RdTier } from '@/contracts/host-v3';
+import { subscribeRdIce, useRemoteDesktopInfo } from '@/features/host/queries-v3';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { isOffLan, routeKeyOf } from '@/lib/route-optimizer';
 import { getRdPeerFactory } from '@/lib/rd-native';
@@ -21,9 +22,11 @@ import { RdSession } from './session';
 
 export function useRemoteDesktop() {
   const { activeId, client, connection, p2pActive, route } = useHostV3();
+  const info = useRemoteDesktopInfo();
   const offLan = isOffLan(route, connection, p2pActive);
-  const ref = useRef({ activeId, client, offLan });
-  ref.current = { activeId, client, offLan };
+  const trickleCapable = info.data?.capabilities?.trickleIce === true;
+  const ref = useRef({ activeId, client, offLan, trickleCapable });
+  ref.current = { activeId, client, offLan, trickleCapable };
   // Shared per-host ICE cache across mounts: re-entering Remote Desktop off-LAN reuses the warm list in 0 ms.
   const iceSource = useRef(
     createIceSource({
@@ -43,17 +46,26 @@ export function useRemoteDesktop() {
             if (!c) return Promise.reject(new Error('not paired'));
             return c.remoteDesktopSession(offer);
           },
+          remoteDesktopIce: (sessionId, candidates) => {
+            const c = ref.current.client;
+            if (!c) return Promise.resolve();
+            return c.remoteDesktopIce(sessionId, candidates);
+          },
         },
         createPeer: (ice, events) => {
           if (!factory) throw new Error('WebRTC is not available in this build');
           return factory(ice, events);
         },
         iconCache: sharedIconCache,
+        useTrickle: () => ref.current.offLan && ref.current.trickleCapable,
         trace: (event) => console.info('[rd]', event),
         iceServers: (attempt) => iceSource.current(attempt, ref.current.offLan),
       }),
   );
   const snap = useSyncExternalStore(session.subscribe, session.getSnapshot);
+
+  // Route Mac-side Trickle ICE candidates from /api/v3/events into the live session.
+  useEffect(() => subscribeRdIce((sid, cand) => session.onRemoteIceCandidate(sid, cand)), [session]);
 
   // Leaving the screen ends the session; the Mac releases everything it held either way.
   useEffect(() => () => session.end(), [session]);
