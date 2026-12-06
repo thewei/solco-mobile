@@ -13,6 +13,7 @@ import type { CreatePeer, P2PPeer } from '@/lib/p2p-session';
 
 const GATHER_TIMEOUT_MS = 6_000;
 const GATHER_SRFLX_GRACE_MS = 1_500;
+const GATHER_HOST_GRACE_MS = 150;
 const DISCONNECT_GRACE_MS = 8_000;
 
 // react-native-webrtc 的 package.json 指向不存在的 types 文件（lib/typescript/index.d.ts 缺失），
@@ -83,7 +84,11 @@ export function getCreatePeer(): CreatePeer | null {
           if (state === 'failed' || state === 'closed') handlers.onClose();
           else if (state === 'disconnected') disconnectTimer = setTimeout(() => handlers.onClose(), DISCONNECT_GRACE_MS);
         };
-        const gathered = waitForUsableOffer(pc, { timeoutMs: GATHER_TIMEOUT_MS, graceMs: GATHER_SRFLX_GRACE_MS });
+        const gathered = waitForUsableOffer(pc, {
+          timeoutMs: GATHER_TIMEOUT_MS,
+          graceMs: GATHER_SRFLX_GRACE_MS,
+          hostGraceMs: iceServers.length === 0 ? GATHER_HOST_GRACE_MS : undefined,
+        });
         await pc.setLocalDescription(await pc.createOffer({}));
         await gathered;
         const sdp = pc.localDescription?.sdp;

@@ -585,10 +585,10 @@ export function HostV3Provider({ children }: PropsWithChildren) {
         };
         try {
           const fallbackClient = createHostClientV3(signallingTransport, targetConn);
-          const [viaP2P, viaFallback] = [
-            await sample(createHostClientV3(transport, targetConn, route), 3),
-            await sample(fallbackClient, 2),
-          ];
+          const [viaP2P, viaFallback] = await Promise.all([
+            sample(createHostClientV3(transport, targetConn, route), 3),
+            sample(fallbackClient, 2),
+          ]);
           console.log(`[p2p] rtt p2p=${viaP2P}ms ${activeVia}=${viaFallback}ms keep=${p2pBeatsRelay(viaP2P, viaFallback)}`);
           if (!p2pBeatsRelay(viaP2P, viaFallback)) {
             route.close();

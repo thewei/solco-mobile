@@ -46,4 +46,13 @@ describe('ice source', () => {
     ask.mockImplementation(() => null);
     expect(await createIceSource({ ask })(1, true)).toEqual([]);
   });
+
+  it('reuses a warm ICE list across screen mounts via the shared per-host cache', async () => {
+    const cache = new Map();
+    const first = createIceSource({ ask: () => Promise.resolve(LIST), cacheKey: () => 'mac-1', cache });
+    expect(await first(0, true)).toEqual(LIST);
+    // Second screen mount with a slow ask returns the warm cache immediately.
+    const second = createIceSource({ ask: () => new Promise(() => undefined), cacheKey: () => 'mac-1', cache });
+    expect(await second(0, true)).toEqual(LIST);
+  });
 });

@@ -15,17 +15,23 @@ import type { RdMode, RdTier } from '@/contracts/host-v3';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { isOffLan, routeKeyOf } from '@/lib/route-optimizer';
 import { getRdPeerFactory } from '@/lib/rd-native';
-import { createIceSource } from './ice-source';
+import { createIceSource, sharedIceCache } from './ice-source';
 import { sharedIconCache } from './icon-cache';
 import { RdSession } from './session';
 
 export function useRemoteDesktop() {
-  const { client, connection, p2pActive, route } = useHostV3();
+  const { activeId, client, connection, p2pActive, route } = useHostV3();
   const offLan = isOffLan(route, connection, p2pActive);
-  const ref = useRef({ client, offLan });
-  ref.current = { client, offLan };
-  // One cache per screen: primed while the link is healthy, read when it dies (see ice-source.ts).
-  const iceSource = useRef(createIceSource({ ask: () => ref.current.client?.p2pIce() ?? null }));
+  const ref = useRef({ activeId, client, offLan });
+  ref.current = { activeId, client, offLan };
+  // Shared per-host ICE cache across mounts: re-entering Remote Desktop off-LAN reuses the warm list in 0 ms.
+  const iceSource = useRef(
+    createIceSource({
+      ask: () => ref.current.client?.p2pIce() ?? null,
+      cacheKey: () => ref.current.activeId,
+      cache: sharedIceCache,
+    }),
+  );
 
   const [factory] = useState(() => getRdPeerFactory());
   const [session] = useState(

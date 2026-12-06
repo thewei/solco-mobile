@@ -66,4 +66,14 @@ describe('waitForUsableOffer', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(await settled(wait)).toBe(true);
   });
+
+  it('settles a grace period after the first relay candidate when STUN srflx is blocked', async () => {
+    const pc = fakePeer();
+    const wait = waitForUsableOffer(pc, options);
+    pc.onicecandidate?.({ candidate: { candidate: 'candidate:3 1 tcp 1 5.6.7.8 443 typ relay raddr 0.0.0.0 rport 0' } });
+    await vi.advanceTimersByTimeAsync(1499);
+    expect(await settled(wait)).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await settled(wait)).toBe(true);
+  });
 });

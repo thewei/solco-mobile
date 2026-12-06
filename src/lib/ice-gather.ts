@@ -31,7 +31,9 @@ export function waitForUsableOffer(
         grace = setTimeout(finish, hostGraceMs);
         return;
       }
-      if (event.candidate.candidate.includes(' typ srflx')) grace = setTimeout(finish, graceMs);
+      if (event.candidate.candidate.includes(' typ srflx') || event.candidate.candidate.includes(' typ relay')) {
+        grace = setTimeout(finish, graceMs);
+      }
     };
     pc.onicegatheringstatechange = () => {
       if (pc.iceGatheringState === 'complete') finish();
