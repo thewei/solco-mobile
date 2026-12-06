@@ -12,7 +12,7 @@
 //        "save changes?" dialog still appears there, and a quit that waits on one offers a force quit (unsaved work
 //        is lost: asked twice).
 // [PROTOCOL]: 变更时更新此头部
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, XStack, YStack } from 'tamagui';
@@ -39,7 +39,7 @@ import { colors, radii } from '@/theme/tokens';
 const REFRESH_MS = 4_000;
 const THUMB_HEIGHT = 112;
 
-function AppIcon({ session, bundleId, png, size }: { session: RdSession; bundleId?: string; png?: string; size: number }) {
+const AppIcon = memo(function AppIcon({ session, bundleId, png, size }: { session: RdSession; bundleId?: string; png?: string; size: number }) {
   useEffect(() => {
     if (bundleId) session.requestIcon(bundleId);
   }, [session, bundleId]);
@@ -50,9 +50,9 @@ function AppIcon({ session, bundleId, png, size }: { session: RdSession; bundleI
       <Icon as={IconAppWindow} size="md" tone="subtle" />
     </View>
   );
-}
+});
 
-function WindowCard({ session, w, thumb, icon, onPress, onActions }: { session: RdSession; w: RdWindow; thumb?: string; icon?: string; onPress: () => void; onActions: () => void }) {
+const WindowCard = memo(function WindowCard({ session, w, thumb, icon, onPress, onActions }: { session: RdSession; w: RdWindow; thumb?: string; icon?: string; onPress: () => void; onActions: () => void }) {
   // The card being mounted is what asks for its picture; scrolling it out of the list's window drops it.
   useEffect(() => {
     session.requestThumb(w.id);
@@ -82,7 +82,7 @@ function WindowCard({ session, w, thumb, icon, onPress, onActions }: { session: 
       </XStack>
     </Tap>
   );
-}
+});
 
 function AppRow({ session, app, icon, openable, onOpen, onActions }: { session: RdSession; app: RdApp; icon?: string; openable: boolean; onOpen: () => void; onActions: () => void }) {
   return (
