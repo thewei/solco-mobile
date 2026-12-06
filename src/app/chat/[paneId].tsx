@@ -20,7 +20,7 @@
 //        A refusal from the Host reaches the page as the sentence it maps to, never bypassed. A failed start
 //        keeps the message row and says why above the composer; sending again relaunches (a fresh requestId,
 //        except a transport failure, which replays the same one). The app bar (designs/mobile-t3-redesign `chat`) is the shared `Screen` bar: back, the
-//        chat's title over `Workspace · host` (an Assistant's second line is its one-word state; while a launch is still in flight the
+//        chat's title over `Workspace` (plus ` · host` once several computers are paired) (an Assistant's second line is its one-word state; while a launch is still in flight the
 //        handed-over target names the Workspace), a Files button and one ⋮ menu (Open terminal, Open changes + its file count, then — in
 //        an Assistant's window — Memory, Assistant and All chats). An Assistant's window also carries the dock above the page (approvals,
 //        result cards). The body is the shared Chat page; an unserved Chat or a closed pane is an explained state with a way out.
@@ -113,7 +113,7 @@ export default function ChatScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const settled = useAfterTransition();
-  const { client, connection } = useHostV3();
+  const { client, connection, hosts } = useHostV3();
   const params = useLocalSearchParams<{ paneId: string; instance?: string; terminalId?: string; title?: string; draft?: string; subagent?: string; assistant?: string } & Parameters<typeof pendingOf>[0]>();
   const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? '';
   const paneIdParam = first(params.paneId);
@@ -562,7 +562,8 @@ export default function ChatScreen() {
 
   const [menuOpen, setMenuOpen] = useState(false);
   const hostName = connection?.name || bootstrap.data?.hostName || '';
-  const subtitle = assistantId ? assistantWord : [headerWorkspace, hostName].filter(Boolean).join(' · ');
+  // The computer's name only helps when more than one is paired.
+  const subtitle = assistantId ? assistantWord : [headerWorkspace, hosts.length > 1 ? hostName : ''].filter(Boolean).join(' · ');
   // A Host that does not serve Chat (a stale link, a notification) is told so, with the terminal as the way on.
   const chatUnavailable = bootstrap.data !== undefined && bootstrap.data.capabilities.chat !== true && !assistantId && !pending;
   const choose = (action: () => void) => () => {
