@@ -34,7 +34,7 @@ import { useNow } from '@/lib/use-now';
 import { IconDeviceDesktop, IconLink, IconPlayerPlay, IconQrcode, IconRefresh, IconTrash } from '@/theme/glyphs';
 import { colors, type as typeScale } from '@/theme/tokens';
 
-const PAIR_HOW = 'On your Mac: Solco → Settings → Remote Access → Pair a phone, then scan the QR code here.';
+const PAIR_HOW = 'Solco → Settings → Remote Access → Pair a phone, then scan the code.';
 
 export default function HostsScreen() {
   const router = useRouter();

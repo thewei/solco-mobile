@@ -108,18 +108,18 @@ export default function SessionHistoryScreen() {
 
   let body: React.ReactNode;
   if (!conversationServed && bootstrap.data !== undefined) {
-    body = <EmptyState icon={IconAlertTriangle} title="History isn’t available here" text={`${hostName} runs an older Solco that can’t show a past conversation. Update it on the computer.`} action="Back" onAction={() => router.back()} />;
+    body = <EmptyState icon={IconAlertTriangle} title="History isn’t available here" text="Update Solco on the computer." action="Back" onAction={() => router.back()} />;
   } else if (failure && data === undefined) {
     body =
       failure.code === 'unknown_session' ? (
-        <EmptyState icon={IconHistory} title="This session is no longer listed" text="It was moved or deleted on the computer." action="Back" onAction={() => router.back()} />
+        <EmptyState icon={IconHistory} title="This session is no longer listed" text="It was moved or deleted." action="Back" onAction={() => router.back()} />
       ) : failure.code === 'no_conversation' ? (
-        <EmptyState icon={IconAlertTriangle} title="Can’t read this conversation" text="Its file is missing or unreadable on the computer." action="Back" onAction={() => router.back()} />
+        <EmptyState icon={IconAlertTriangle} title="Can’t read this conversation" text="Its file is missing." action="Back" onAction={() => router.back()} />
       ) : (
-        <EmptyState icon={IconWifiOff} title="Can’t read this conversation" text={`${hostName} did not answer. Check the connection and try again.`} action="Try again" onAction={() => void conversation.refetch()} />
+        <EmptyState icon={IconWifiOff} title="Can’t read this conversation" text="Check the connection." action="Try again" onAction={() => void conversation.refetch()} />
       );
   } else if (data && data.turns.length === 0) {
-    body = <EmptyState icon={IconHistory} title="Nothing was said" text="This session has no messages to show." />;
+    body = <EmptyState icon={IconHistory} title="Nothing was said" />;
   } else {
     body = (
       <View style={{ flex: 1 }}>

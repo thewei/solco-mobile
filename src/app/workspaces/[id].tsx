@@ -43,7 +43,7 @@ export default function WorkspaceScreen() {
   if (!workspace || !instance) {
     return (
       <Screen back title="Workspace" subtitle={hostName}>
-        <EmptyState icon={IconFolders} title="Workspace not found" text={`It is no longer open on ${hostName}.`} action="All workspaces" onAction={() => router.replace('/workspaces')} />
+        <EmptyState icon={IconFolders} title="Workspace not found" text="It was closed." action="All workspaces" onAction={() => router.replace('/workspaces')} />
       </Screen>
     );
   }

@@ -14,7 +14,7 @@ import { Spin } from '@/components/motion';
 import { PillButton } from '@/components/pill-button';
 import { colors, type as typeScale } from '@/theme/tokens';
 
-export function EmptyState({ icon, title, text, action, onAction, top = false, flush = false, spin = false }: { icon: Glyph; title: string; text: string; action?: string; onAction?: () => void; top?: boolean; flush?: boolean; spin?: boolean }) {
+export function EmptyState({ icon, title, text, action, onAction, top = false, flush = false, spin = false }: { icon: Glyph; title: string; text?: string; action?: string; onAction?: () => void; top?: boolean; flush?: boolean; spin?: boolean }) {
   const pinned = top || flush;
   return (
     <View style={{ flex: pinned ? undefined : 1, alignItems: 'center', justifyContent: pinned ? 'flex-start' : 'center', gap: 8, paddingHorizontal: 32, paddingTop: top ? 72 : 0, paddingBottom: pinned ? 0 : 64 }}>
@@ -28,7 +28,7 @@ export function EmptyState({ icon, title, text, action, onAction, top = false, f
         )}
       </View>
       <Text accessibilityRole="header" alignSelf="stretch" color={colors.text} fontSize={typeScale.title.fontSize} lineHeight={typeScale.title.lineHeight} fontWeight="500" textAlign="center">{title}</Text>
-      <Text color={colors.textMuted} fontSize={typeScale.label.fontSize} lineHeight={typeScale.label.lineHeight} textAlign="center" maxWidth={280}>{text}</Text>
+      {text ? <Text color={colors.textMuted} fontSize={typeScale.label.fontSize} lineHeight={typeScale.label.lineHeight} textAlign="center" maxWidth={280}>{text}</Text> : null}
       {action && onAction ? (
         <View style={{ marginTop: 12 }}>
           <PillButton label={action} onPress={onAction} />

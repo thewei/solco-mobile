@@ -95,7 +95,7 @@ export default function FileViewScreen() {
   } else if (file.error && data === undefined) {
     body = <EmptyState icon={IconFile} title="Can’t open this file" text={filesFailureMessage(file.error)} />;
   } else if (unavailable) {
-    body = <EmptyState icon={IconFile} title="This file can’t be previewed" text={data?.flavor === 'image' && !data.tooLarge && notice ? notice : 'It is binary or larger than the phone preview limit. Open it on the Mac.'} />;
+    body = <EmptyState icon={IconFile} title="This file can’t be previewed" text={data?.flavor === 'image' && !data.tooLarge && notice ? notice : 'Too large or binary. Open it on the Mac.'} />;
   } else if (picture) {
     body = <Image source={{ uri: picture }} resizeMode="contain" style={{ flex: 1 }} accessibilityLabel={baseName(path)} />;
   } else {

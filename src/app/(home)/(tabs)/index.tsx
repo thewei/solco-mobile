@@ -328,7 +328,7 @@ export default function ChatsScreen() {
         flush
         icon={IconMessageCircle}
         title="No chats yet"
-        text={`Start an agent from here, or run one in any workspace on ${hostName}.`}
+        text="Tap New chat to start one."
         action={instance && launchKinds.length > 0 ? 'New chat' : undefined}
         onAction={() => router.push('/compose')}
       />
@@ -337,7 +337,7 @@ export default function ChatsScreen() {
     body = scroller(
       <>
         {total === 0 ? (
-          <EmptyState flush icon={IconSearch} title="No chats match" text="Try another word, or clear the workspace filter." />
+          <EmptyState flush icon={IconSearch} title="No chats match" text="Try another word." />
         ) : (
           <Fade>
             {topCount > 0 ? (

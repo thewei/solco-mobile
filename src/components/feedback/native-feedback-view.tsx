@@ -398,7 +398,7 @@ export function NativeFeedbackView({
       <EmptyState
         icon={IconInbox}
         title="Feedback service is offline"
-        text="Start Solco on your Mac to receive and answer Agent questions."
+        text="Start Solco on your Mac."
         action="Refresh"
         onAction={() => void load(selectedId, query, true)}
       />
@@ -534,7 +534,7 @@ export function NativeFeedbackView({
         <EmptyState
           icon={IconInbox}
           title={query ? 'No matching threads' : 'No Feedback threads yet'}
-          text={query ? 'Try a different search term.' : 'Questions from external Agents will appear here.'}
+          text={query ? 'Try another word.' : 'Agent questions appear here.'}
         />
       ) : (
         <FlatList

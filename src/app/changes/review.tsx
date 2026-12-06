@@ -139,13 +139,12 @@ export default function ReviewScreen() {
   } else if (status.error && data === undefined) {
     body = <EmptyState icon={IconFileDiff} title="Can’t read changes" text={gitFailureMessage(status.error)} action="Retry" onAction={() => void status.refetch()} />;
   } else if (data && !data.repo) {
-    body = <EmptyState icon={IconGitBranch} title="Not a Git repository" text="This workspace’s folder has no Git history to compare." />;
+    body = <EmptyState icon={IconGitBranch} title="Not a Git repository" />;
   } else if (empty) {
     body = (
       <EmptyState
         icon={IconCircleCheck}
         title="Nothing to review"
-        text="No uncommitted edits."
         action="Back to Git controls"
         onAction={() => router.replace({ pathname: '/changes/[workspaceId]', params: { workspaceId, instance: instance ?? '', title: first(params.title) } })}
       />

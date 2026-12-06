@@ -124,7 +124,7 @@ export default function GitControlsScreen() {
   } else if (status.error && data === undefined) {
     body = <EmptyState icon={IconGitBranch} title="Can’t read changes" text={gitFailureMessage(status.error)} action="Retry" onAction={() => void status.refetch()} />;
   } else if (data && !data.repo) {
-    body = <EmptyState icon={IconGitBranch} title="Not a Git repository" text="This workspace’s folder has no Git history to compare." />;
+    body = <EmptyState icon={IconGitBranch} title="Not a Git repository" />;
   } else {
     body = (
       <ScrollView refreshControl={pullRefresh(status.isRefetching, () => void status.refetch())} contentContainerStyle={{ paddingBottom: 24 }}>

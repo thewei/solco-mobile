@@ -136,7 +136,7 @@ export default function FeedbackScreen() {
 
   let body: React.ReactNode;
   if (refused) {
-    body = <EmptyState icon={IconInbox} title="No Feedback on this Mac" text="Update Solco on the computer to receive Agent questions here." action="Back" onAction={() => router.back()} />;
+    body = <EmptyState icon={IconInbox} title="No Feedback on this Mac" text="Update Solco on the computer." action="Back" onAction={() => router.back()} />;
   } else if (!pageController) {
     body = <ListSkeleton />;
   } else {

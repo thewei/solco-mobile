@@ -67,7 +67,7 @@ type Phase = 'connecting' | 'live' | 'reconnecting' | 'gone';
 
 export default function TerminalScreen() {
   const router = useRouter();
-  const { client, connection } = useHostV3();
+  const { client } = useHostV3();
   const { bootstrap } = useHostInstance();
   const params = useLocalSearchParams<{ terminalId: string; instance?: string; title?: string }>();
   const terminalId = Array.isArray(params.terminalId) ? params.terminalId[0] : params.terminalId;
@@ -175,7 +175,6 @@ export default function TerminalScreen() {
   // An agent's TUI gets the Chat page's composer under it (model/effort chips, suggestions, attachments, queue); a plain shell keeps the line field.
   const agentPane = agentPaneOfTerminal(panes, terminalId ?? '', bootstrap.data?.capabilities.chat === true);
   const workspaceLabel = workspace?.label ?? paramTitle;
-  const hostName = connection?.name || bootstrap.data?.hostName || 'the computer';
   const switchTo = (item: FlatPane) => {
     setSwitchOpen(false);
     router.replace(paneRoute(item.pane, instance, bootstrap.data?.capabilities.chat === true));
@@ -711,13 +710,13 @@ export default function TerminalScreen() {
       {/* A closed terminal is the design's `gone` page: an empty card with the way back. */}
       {Terminal && gone ? (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.canvas }]}>
-          <EmptyState icon={IconTerminal2} title="This terminal no longer exists" text="It was closed on the Mac." action="Back to list" onAction={() => router.back()} />
+          <EmptyState icon={IconTerminal2} title="This terminal no longer exists" text="It was closed." action="Back to list" onAction={() => router.back()} />
         </View>
       ) : null}
       {/* Over the whole card, not the safe-area body: the design centres "Connecting…" on the card. */}
       {Terminal && phase === 'connecting' ? (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.canvas }]}>
-          <EmptyState spin icon={IconLoader2} title="Connecting…" text={`Opening the terminal on ${hostName}.`} />
+          <EmptyState spin icon={IconLoader2} title="Connecting…" />
         </View>
       ) : null}
       {toast}

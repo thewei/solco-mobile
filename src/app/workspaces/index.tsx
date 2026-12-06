@@ -31,9 +31,9 @@ export default function WorkspacesScreen() {
   if (tree.isLoading) {
     body = <ListSkeleton shelf rows={4} inset />;
   } else if (!tree.data) {
-    body = <EmptyState icon={IconFolders} title="Can’t read workspaces" text={`${hostName} did not answer. Check the host in Settings, then try again.`} action="Try again" onAction={() => void tree.refetch()} />;
+    body = <EmptyState icon={IconFolders} title="Can’t read workspaces" text="Check the connection." action="Try again" onAction={() => void tree.refetch()} />;
   } else if (workspaces.length === 0) {
-    body = <EmptyState icon={IconFolders} title="No workspaces yet" text={`Open a folder in Solco on ${hostName}.`} />;
+    body = <EmptyState icon={IconFolders} title="No workspaces yet" text="Open a folder in Solco." />;
   } else {
     body = (
       <ScrollView contentContainerStyle={{ paddingBottom: 24 }} refreshControl={pullRefresh(tree.isRefetching, () => void tree.refetch())}>

@@ -117,13 +117,13 @@ export default function UsageScreen() {
       <EmptyState
         icon={IconWifiOff}
         title="Can’t read usage"
-        text={failure.code === 'quota_unavailable' ? 'This computer runs an older Solco without the usage view.' : `${hostName} did not answer. Check the connection and try again.`}
+        text={failure.code === 'quota_unavailable' ? 'Update Solco on the computer.' : 'Check the connection.'}
         action="Try again"
         onAction={() => void quota.refresh()}
       />
     );
   } else if (drawn.length === 0) {
-    body = <EmptyState flush icon={IconChartBar} title="No readings yet" text={`Sign in to Claude Code, Codex or Cursor on ${hostName} and usage will appear here.`} />;
+    body = <EmptyState flush icon={IconChartBar} title="No readings yet" text="Sign in to an agent on the computer to see usage." />;
   } else {
     body = (
       <ScrollView contentContainerStyle={{ paddingBottom: 16 }} refreshControl={pullRefresh(quota.isRefetching, () => void quota.refresh())}>

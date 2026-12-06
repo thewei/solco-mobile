@@ -308,9 +308,9 @@ export default function ComposeScreen() {
       </View>
     );
   } else if (connecting) {
-    body = <EmptyState spin icon={IconLoader2} title="Connecting…" text={`Reaching ${hostName}.`} />;
+    body = <EmptyState spin icon={IconLoader2} title="Connecting…" />;
   } else if (!caps?.launch) {
-    body = <EmptyState icon={IconAlertTriangle} title="Can’t start a chat here" text={`${hostName} doesn’t start new chats from the phone.`} />;
+    body = <EmptyState icon={IconAlertTriangle} title="Can’t start a chat here" text="This computer can’t start chats from the phone." />;
   } else {
     body = (
       <View style={{ flex: 1 }}>

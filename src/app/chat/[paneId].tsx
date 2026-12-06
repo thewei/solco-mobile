@@ -577,13 +577,13 @@ export default function ChatScreen() {
       <EmptyState
         icon={IconAlertTriangle}
         title="Chat isn’t available here"
-        text={`${hostName || 'This computer'} doesn’t serve Chat to the phone yet. The terminal still works.`}
+        text="Update Solco on the computer."
         action={terminalId ? 'Open terminal' : undefined}
         onAction={openTerminal}
       />
     );
   } else if (phase === 'gone' && !assistantId) {
-    body = <EmptyState icon={IconAlertTriangle} title="This pane is gone" text="It was closed on the computer." action="Back" onAction={() => router.back()} />;
+    body = <EmptyState icon={IconAlertTriangle} title="This pane is gone" text="It was closed." action="Back" onAction={() => router.back()} />;
   } else {
     body = (
       <View style={{ flex: 1 }}>

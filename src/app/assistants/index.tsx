@@ -75,7 +75,7 @@ export default function AssistantsScreen() {
       </YStack>
     );
   } else if (!served) {
-    body = <EmptyState icon={IconSparkles} title="Assistants aren’t available" text="Turn on Automations in Solco on your computer and update it, then pull to refresh." />;
+    body = <EmptyState icon={IconSparkles} title="Assistants aren’t available" text="Turn on Automations in Solco on the computer." />;
   } else if (!overview.data) {
     body = <EmptyState icon={IconAlertTriangle} title="Can’t read Assistants" text={personalAgentMessage(overview.error)} action="Retry" onAction={() => void overview.refetch()} />;
   } else {

@@ -195,9 +195,9 @@ export default function SessionsScreen() {
     body = trash.isLoading ? (
       <ListSkeleton rows={4} inset />
     ) : trashFailed ? (
-      <EmptyState icon={IconWifiOff} title="Can’t read the Trash" text={`${hostName} did not answer.`} action="Try again" onAction={() => void trash.refetch()} top />
+      <EmptyState icon={IconWifiOff} title="Can’t read the Trash" text="Check the connection." action="Try again" onAction={() => void trash.refetch()} top />
     ) : trashEntries.length === 0 ? (
-      <EmptyState icon={IconTrash} title="Trash is empty" text="Sessions you move to Trash show up here." top />
+      <EmptyState icon={IconTrash} title="Trash is empty" top />
     ) : (
       <ScrollView refreshControl={pullRefresh(trash.isRefetching, () => void trash.refetch())} contentContainerStyle={{ paddingBottom: 16 }}>
         {trashEntries.map((entry) => (
@@ -212,16 +212,16 @@ export default function SessionsScreen() {
       <EmptyState
         icon={IconWifiOff}
         title="Can’t read sessions"
-        text={failure.code === 'sessions_unavailable' ? 'This computer runs an older Solco without the sessions view, or its history could not be read.' : `${hostName} did not answer. Check the connection and try again.`}
+        text={failure.code === 'sessions_unavailable' ? 'Update Solco on the computer.' : 'Check the connection.'}
         action="Try again"
         onAction={() => void sessions.refetch()}
       />
     );
   } else if (rows.length === 0) {
     body = searchWords ? (
-      <EmptyState icon={IconSearch} title="No session matches" text="Try another search." />
+      <EmptyState icon={IconSearch} title="No session matches" />
     ) : (
-      <EmptyState icon={IconHistory} title="No sessions yet" text={`Agent conversations on ${hostName} show up here after they run.`} />
+      <EmptyState icon={IconHistory} title="No sessions yet" text="Conversations appear here after an agent runs." />
     );
   } else {
     body = (
@@ -239,7 +239,7 @@ export default function SessionsScreen() {
           contentContainerStyle={{ paddingBottom: 24, flexGrow: 1 }}
           refreshControl={pullRefresh(refreshing, () => void sessions.refetch())}
           ListHeaderComponent={failure ? <Banner text={`Can’t reach ${hostName}.${lastListAge ? ` Showing the list from ${lastListAge}.` : ''}`} action="Retry" onAction={() => void sessions.refetch()} /> : null}
-          ListEmptyComponent={<EmptyState icon={IconSearch} title="No session matches" text="Try another agent or search." />}
+          ListEmptyComponent={<EmptyState icon={IconSearch} title="No session matches" />}
           renderItem={({ item, index }) => {
             if ('shelf' in item) return <Shelf label={item.shelf} after={index === 0 && failure !== null ? 'banner' : undefined} />;
             const { row } = item;

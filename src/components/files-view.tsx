@@ -104,12 +104,12 @@ export function FilesTree({ instance, workspaceId, title, hostName }: { instance
     return (
       <View style={{ flex: 1 }}>
         <Banner tone="bad" text={`Can’t read this workspace. ${filesFailureMessage(root.error)} (${hostName})`} action="Retry" onAction={retry} />
-        <EmptyState icon={IconFolder} title="Files unavailable" text="Check the host in Settings, then try again." action="Open Hosts" onAction={() => router.push('/connect')} />
+        <EmptyState icon={IconFolder} title="Files unavailable" text="Check the connection." action="Open Hosts" onAction={() => router.push('/connect')} />
       </View>
     );
   }
   if (root.data && root.data.entries.length === 0) {
-    return <EmptyState icon={IconFolder} title="Nothing to show" text="This workspace folder is empty, or everything in it is ignored." />;
+    return <EmptyState icon={IconFolder} title="Nothing to show" text="Empty, or everything in it is ignored." />;
   }
   return (
     <ScrollView refreshControl={pullRefresh(root.isRefetching, retry)} contentContainerStyle={{ paddingBottom: 24 }}>
