@@ -626,11 +626,12 @@ export function HostV3Provider({ children }: PropsWithChildren) {
           return 'skip' as const;
         }
         // The path is only worth having if it answers as fast as the fallback it would replace.
-        const sample = async (client: HostClientV3, tries: number) => {
+        // If the fallback itself fails or times out while P2P answers cleanly, P2P wins unconditionally.
+        const sample = async (client: HostClientV3, tries: number, perTryTimeoutMs: number) => {
           let best = Infinity;
           for (let i = 0; i < tries; i += 1) {
             const t = Date.now();
-            await client.ping();
+            await withTimeout(client.ping(), perTryTimeoutMs);
             best = Math.min(best, Date.now() - t);
           }
           return best;
@@ -638,8 +639,8 @@ export function HostV3Provider({ children }: PropsWithChildren) {
         try {
           const fallbackClient = createHostClientV3(signallingTransport, targetConn);
           const [viaP2P, viaFallback] = await Promise.all([
-            sample(createHostClientV3(transport, targetConn, route), 3),
-            sample(fallbackClient, 2),
+            sample(createHostClientV3(transport, targetConn, route), 3, 3_000),
+            sample(fallbackClient, 2, 2_500).catch(() => Number.POSITIVE_INFINITY),
           ]);
           console.log(`[p2p] rtt p2p=${viaP2P}ms ${activeVia}=${viaFallback}ms keep=${p2pBeatsRelay(viaP2P, viaFallback)}`);
           if (!p2pBeatsRelay(viaP2P, viaFallback)) {
