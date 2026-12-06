@@ -973,4 +973,50 @@ describe('cellular LAN pruning', () => {
     t.manager.dispose();
     await expect(settled).resolves.toBeUndefined();
   });
+
+  it('uses per-(hostId, phoneNetwork) route history to trim direct wait window on repeat fallback network', async () => {
+    let view: ManagerView = {
+      id: 'h-hist',
+      route: 'direct',
+      direct: [TS],
+      hasRelay: true,
+      hasTailcat: false,
+      phoneNetwork: 'cellular',
+    };
+    const applied: Array<{ decision: Decision; took: number; reason: string }> = [];
+    const manager = createConnectionManager({
+      now: () => Date.now(),
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
+      view: () => view,
+      probeDirect: () => new Promise(() => {}), // hangs (Tailscale down on cellular)
+      probeRelay: () => new Promise((res) => setTimeout(res, 50)),
+      probeTailcat: () => Promise.reject(new Error('none')),
+      apply: async (_id, decision, meta) => {
+        applied.push({ decision, took: meta.took, reason: meta.reason });
+        view = { ...view, route: decision.route };
+        return true;
+      },
+      refresh: () => {},
+    });
+
+    // First launch on cellular: no history yet, waits full ACTIVE_DIRECT_WAIT_MS after relay answers.
+    const first = manager.launch();
+    await vi.advanceTimersByTimeAsync(2000);
+    await first;
+    expect(applied[0]?.decision.route).toBe('relay');
+    const firstTook = applied[0]!.took;
+
+    // Simulate a second cold launch on the same (hostId, cellular) with direct stored again:
+    // history remembers relay won here, so direct wait trims to 350ms after relay's 50ms answer (~400ms total).
+    view = { ...view, route: 'direct' };
+    const second = manager.launch();
+    await vi.advanceTimersByTimeAsync(600);
+    await second;
+    expect(applied.length).toBeGreaterThanOrEqual(2);
+    expect(applied[1]?.decision.route).toBe('relay');
+    expect(applied[1]!.took).toBeLessThan(firstTook);
+    expect(applied[1]!.took).toBeLessThanOrEqual(450);
+    manager.dispose();
+  });
 });

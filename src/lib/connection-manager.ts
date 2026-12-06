@@ -409,6 +409,31 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
   // Sustained-degradation window: prevents switching routes on a single latency spike or transient hiccup.
   let degradedSince: number | null = null;
 
+  // Per-(hostId, phoneNetwork) route history with EWMA RTT: remembers which route won on this network
+  // so subsequent cold starts and network switches settle faster without sacrificing direct-first priority.
+  const HISTORY_TTL_MS = 15 * 60_000;
+  const HISTORY_FALLBACK_DIRECT_WAIT_MS = 350;
+  const routeHistory = new Map<string, { route: RouteKind; host?: string; ewmaRttMs: number; updatedAt: number }>();
+  const historyKey = (view: ManagerView) => `${view.id}|${view.phoneNetwork ?? 'unknown'}`;
+  const readHistory = (view: ManagerView, now: number) => {
+    const entry = routeHistory.get(historyKey(view));
+    if (!entry) return null;
+    if (now - entry.updatedAt > HISTORY_TTL_MS) {
+      routeHistory.delete(historyKey(view));
+      return null;
+    }
+    return entry;
+  };
+  const writeHistory = (view: ManagerView, decision: Decision, rtt: number | null, now: number) => {
+    if (rtt === null || !Number.isFinite(rtt) || rtt < 0) return;
+    const key = historyKey(view);
+    const host = decision.route === 'direct' ? decision.address.host : undefined;
+    const prev = routeHistory.get(key);
+    const same = prev && prev.route === decision.route && prev.host === host && now - prev.updatedAt <= HISTORY_TTL_MS;
+    const ewmaRttMs = same ? prev.ewmaRttMs * 0.7 + rtt * 0.3 : rtt;
+    routeHistory.set(key, { route: decision.route, host, ewmaRttMs, updatedAt: now });
+  };
+
   // Connection telemetry state exposed to the UI.
   let connecting = false;
   let rttMs: number | null = null;
@@ -599,14 +624,29 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
               ...(view.hasTailcat ? [{ kind: 'tailcat', run: () => deps.probeTailcat(TAILCAT_PROBE_TIMEOUT_MS) } satisfies RouteProbe] : []),
             ];
 
-      const directWaitMs =
+      const hist = readHistory(view, now);
+      let directWaitMs =
         reason === 'upgrade'
           ? UPGRADE_DIRECT_WAIT_MS
           : (reason === 'failure' || reason === 'foreground' || reason === 'network' || reason === 'degrade' || launching) && view.route === 'direct'
             ? ACTIVE_DIRECT_WAIT_MS
             : FALLBACK_DIRECT_WAIT_MS;
+      // When history on this (hostId, phoneNetwork) already showed fallback winning, trim the post-fallback
+      // direct wait window on launch/network/foreground so unreachable direct probes settle faster.
+      if (
+        hist &&
+        hist.route !== 'direct' &&
+        (launching || reason === 'network' || reason === 'foreground') &&
+        directWaitMs > HISTORY_FALLBACK_DIRECT_WAIT_MS
+      ) {
+        directWaitMs = HISTORY_FALLBACK_DIRECT_WAIT_MS;
+      }
+      const preferredDirectHost =
+        hist?.route === 'direct' && hist.host && candidateDirect.some((a) => a.host === hist.host)
+          ? hist.host
+          : view.direct[0]?.host;
 
-      const result = await raceRoutes(probes, deps, { preferredDirectHost: view.direct[0]?.host, directWaitMs });
+      const result = await raceRoutes(probes, deps, { preferredDirectHost, directWaitMs });
       if (disposed) return;
 
       // Nothing direct answered while a fallback serves: not a failure and nothing to change. Look again soon
@@ -719,10 +759,17 @@ export function createConnectionManager(deps: ManagerDeps): ConnectionManager {
       decision = keepStickyFallback(reason, view, decision, result);
       failures = 0;
 
-      // Record RTT telemetry for the winning/serving route.
-      if (decision.route === 'direct' && result.direct) recordRtt(result.direct.rtt);
-      else if (decision.route === 'relay' && result.relay) recordRtt(result.relay.rtt);
-      else if (decision.route === 'tailcat' && result.tailcat) recordRtt(result.tailcat.rtt);
+      // Record RTT telemetry and per-network route history for the winning/serving route.
+      const winningRtt =
+        decision.route === 'direct'
+          ? (result.direct?.rtt ?? null)
+          : decision.route === 'relay'
+            ? (result.relay?.rtt ?? null)
+            : (result.tailcat?.rtt ?? null);
+      if (winningRtt !== null) {
+        recordRtt(winningRtt);
+        writeHistory(view, decision, winningRtt, deps.now());
+      }
 
       const prevKey = activeDirect ? addressKey(activeDirect) : null;
       const changed = await deps.apply(view.id, decision, { reason, from: view.route, took: result.took });
