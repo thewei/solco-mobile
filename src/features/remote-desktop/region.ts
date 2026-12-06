@@ -74,14 +74,26 @@ const snapUp = (v: number) => Math.min(1, Math.ceil(v / REGION_SIZE_STEP - 1e-9)
  * What to ask the Mac for at this viewport: null while the picture is not zoomed enough to gain from it (ask for the
  * whole picture), otherwise the visible block grown by the margin and snapped up to a coarse size step.
  */
-export function requestRegion(view: Size, content: Size, vp: Viewport): Region | null {
+/** Max share of the extra margin shifted toward the pan direction (0.25 => ~75% front / 25% back). */
+export const REGION_LOOKAHEAD_BIAS = 0.25;
+/** Pan speed (view px/ms) that saturates the asymmetric lookahead shift. */
+const LOOKAHEAD_SPEED_SAT = 0.5;
+
+export function requestRegion(view: Size, content: Size, vp: Viewport, panVelocity?: Pt): Region | null {
   if (vp.zoom < REGION_MIN_ZOOM || view.w <= 0 || view.h <= 0 || content.w <= 0 || content.h <= 0) return null;
   const vis = visibleRegion(view, content, vp);
   const w = snapUp(vis.w * REGION_MARGIN);
   const h = snapUp(vis.h * REGION_MARGIN);
   if (w >= 0.95 && h >= 0.95) return null; // nearly the whole picture: a region would only add a switch for no sharpness
-  const cx = vis.x + vis.w / 2;
-  const cy = vis.y + vis.h / 2;
+  let cx = vis.x + vis.w / 2;
+  let cy = vis.y + vis.h / 2;
+  if (panVelocity) {
+    // Positive panX drags the picture right, exposing content to the left (-x).
+    const biasX = Math.max(-1, Math.min(1, -panVelocity.x / LOOKAHEAD_SPEED_SAT));
+    const biasY = Math.max(-1, Math.min(1, -panVelocity.y / LOOKAHEAD_SPEED_SAT));
+    cx += biasX * (w - vis.w) * REGION_LOOKAHEAD_BIAS;
+    cy += biasY * (h - vis.h) * REGION_LOOKAHEAD_BIAS;
+  }
   return fit({ x: cx - w / 2, y: cy - h / 2, w, h });
 }
 
@@ -144,8 +156,8 @@ export function regionNearEdge(region: Region, view: Size, content: Size, vp: Vi
  * picture, a Region = ask for that block. `confirmed` is the block the Mac says it is capturing (null = the whole picture).
  * A block that still covers the view and is not much larger than needed is kept: every change restarts the capture.
  */
-export function nextRegionRequest(view: Size, content: Size, vp: Viewport, confirmed: Region | null, moving = false): Region | null | undefined {
-  const wanted = requestRegion(view, content, vp);
+export function nextRegionRequest(view: Size, content: Size, vp: Viewport, confirmed: Region | null, moving = false, panVelocity?: Pt): Region | null | undefined {
+  const wanted = requestRegion(view, content, vp, panVelocity);
   if (moving) {
     // A drag or pinch in progress: only follow it with a new block when the view is about to leave the current one
     // (never switch to or from the whole picture mid-gesture; that waits for the hand to rest).

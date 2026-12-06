@@ -16,6 +16,7 @@ import { useHostV3 } from '@/lib/host-v3-provider';
 import { isOffLan, routeKeyOf } from '@/lib/route-optimizer';
 import { getRdPeerFactory } from '@/lib/rd-native';
 import { createIceSource } from './ice-source';
+import { sharedIconCache } from './icon-cache';
 import { RdSession } from './session';
 
 export function useRemoteDesktop() {
@@ -41,6 +42,7 @@ export function useRemoteDesktop() {
           if (!factory) throw new Error('WebRTC is not available in this build');
           return factory(ice, events);
         },
+        iconCache: sharedIconCache,
         trace: (event) => console.info('[rd]', event),
         iceServers: (attempt) => iceSource.current(attempt, ref.current.offLan),
       }),
@@ -74,7 +76,7 @@ export function useRemoteDesktop() {
   }, [session]);
 
   const start = useCallback(
-    (mode: RdMode, tier?: RdTier, displayId?: string, idle?: boolean) => session.start({ mode, tier, displayId, idle }),
+    (mode: RdMode, tier?: RdTier, displayId?: string, idle?: boolean, fps?: 30 | 60) => session.start({ mode, tier, fps, displayId, idle }),
     [session],
   );
   const end = useCallback(() => session.end(), [session]);

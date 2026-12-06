@@ -75,7 +75,7 @@ export default function DesktopSessionScreen() {
   const connectNow = useCallback(
     (nextMode: RdMode, nextTier: RdTier, nextShowWindow: boolean) => {
       prefs.setLastConnect({ mode: nextMode, tier: nextTier, target: nextShowWindow ? 'window' : 'desktop' });
-      void start(nextMode, nextTier, undefined, nextShowWindow);
+      void start(nextMode, nextTier, undefined, nextShowWindow, prefs.fps);
     },
     [prefs, start],
   );

@@ -143,6 +143,7 @@ export function RemoteSurface({
     nativeAsked.current = undefined;
   }, [confirmedKey]);
   const lastSentAt = useRef(0);
+  const lastPanSample = useRef<{ x: number; y: number; at: number } | null>(null);
   useEffect(() => {
     if (!regionOk || !snap.state || view.w <= 0 || content.w <= 0) return;
     if (nativeOn) {
@@ -155,9 +156,14 @@ export function RemoteSurface({
       }, REGION_SETTLE_MS);
       return () => clearTimeout(timer);
     }
+    const now = Date.now();
+    const prevPan = lastPanSample.current;
+    const dt = prevPan ? Math.max(16, now - prevPan.at) : 0;
+    const panVelocity = prevPan && dt > 0 && dt < 600 ? { x: (vp.current.panX - prevPan.x) / dt, y: (vp.current.panY - prevPan.y) / dt } : undefined;
+    lastPanSample.current = { x: vp.current.panX, y: vp.current.panY, at: now };
     // Mid-gesture: re-aim the block before the view runs off it (a black edge otherwise), at a bounded rate.
-    if (Date.now() - lastSentAt.current >= REGION_LEAD_GAP_MS) {
-      const lead = nextRegionRequest(live.current.view, live.current.content, vp.current, live.current.region, true);
+    if (now - lastSentAt.current >= REGION_LEAD_GAP_MS) {
+      const lead = nextRegionRequest(live.current.view, live.current.content, vp.current, live.current.region, true, panVelocity);
       if (lead && !sameRequest(lead, lastAsked.current)) {
         lastAsked.current = lead;
         lastSentAt.current = Date.now();

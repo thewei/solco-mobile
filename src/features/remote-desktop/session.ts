@@ -20,6 +20,7 @@
 import { HostV3Error } from '@/lib/host-client-v3';
 import { RD_PROTOCOL, type RdTransferKind, type P2PIceServer, type RdAnswer, type RdApp, type RdMenuItem, type RdMode, type RdOffer, type RdSessionState, type RdStats, type RdTier, type RdViewport, type RdWindow, type RD_APP_OPEN_FAILURES, type RD_GONE_REASONS } from '@/contracts/host-v3';
 import { DEFAULT_DISPLAY_SIZE, MAX_STAGE_WIDTH, stageWidthFor, type DisplaySize } from './display-size';
+import type { IconCache } from './icon-cache';
 import { REFUSAL_COPY } from './quality';
 import { ATTEMPT_TIMEOUT_MS, PROBE_MS, SIGNAL_TIMEOUT_MS, RECONNECT_TIER, RECONNECT_WINDOW_MS, RESTORE_AFTER_MS, reconnectDelay } from './reconnect';
 import { createSender, parseMacMessage, encode, type Outgoing, type Sender } from './protocol';
@@ -152,6 +153,8 @@ export interface RdSessionOptions {
   /** STUN/TURN for off-LAN; absent on the LAN (host candidates suffice). */
   iceServers?: (attempt: number) => Promise<P2PIceServer[]>;
   now?: () => number;
+  /** Optional in-memory icon cache shared across sessions so icons appear immediately on reconnect. */
+  iconCache?: IconCache;
   /** Phase names with codes and elapsed times only (never content); the app routes it to the device log. */
   trace?: (event: string) => void;
 }
@@ -166,7 +169,7 @@ export class RdSession {
   private ping: ReturnType<typeof setInterval> | null = null;
   private lastPong = 0;
   private clipboardN = 0;
-  private resume: { mode: RdMode; tier?: RdTier; displayId?: string; idle?: boolean } | null = null;
+  private resume: { mode: RdMode; tier?: RdTier; fps?: 30 | 60; displayId?: string; idle?: boolean } | null = null;
   /** The window being shown (window mode): chosen again after a reconnect, because a new link starts idle. */
   private wantWindow: string | null = null;
   /** The phone's screen, as the UI last measured it (null until it has). */
@@ -253,11 +256,11 @@ export class RdSession {
   getSnapshot = (): RdSnapshot => this.snap;
 
   /** Ask the Mac for a session. Resolves when signalling is done; `status` then follows the link. */
-  async start(opts: { mode: RdMode; tier?: RdTier; displayId?: string; idle?: boolean }): Promise<void> {
+  async start(opts: { mode: RdMode; tier?: RdTier; fps?: 30 | 60; displayId?: string; idle?: boolean }): Promise<void> {
     if (this.snap.status === 'requesting' || this.snap.status === 'connecting' || this.snap.status === 'live') return;
     const gen = ++this.generation;
     this.controlOpen = this.pointerOpen = false;
-    this.resume = { mode: opts.mode, tier: opts.tier, displayId: opts.displayId, idle: opts.idle };
+    this.resume = { mode: opts.mode, tier: opts.tier, fps: opts.fps, displayId: opts.displayId, idle: opts.idle };
     this.wantWindow = null;
     this.fitSent = this.fitBlockedFor = null;
     this.appFloor = null;
@@ -269,7 +272,8 @@ export class RdSession {
     this.thumbAsked.clear();
     this.transfers.abort('link');
     this.transfers.dismiss();
-    this.set({ ...INITIAL, status: 'requesting' });
+    const cachedIcons = this.opts.iconCache ? this.opts.iconCache.snapshot() : {};
+    this.set({ ...INITIAL, status: 'requesting', windows: { ...EMPTY_CATALOG, icons: cachedIcons } });
     try {
       const answer = await this.negotiate(gen, this.resume);
       if (!answer) return;
@@ -310,7 +314,7 @@ export class RdSession {
     }, PROBE_MS);
   }
 
-  private async negotiate(gen: number, params: { mode: RdMode; tier?: RdTier; displayId?: string; idle?: boolean }): Promise<{ peer: RdPeer; sdp: string; state: RdSessionState } | null> {
+  private async negotiate(gen: number, params: { mode: RdMode; tier?: RdTier; fps?: 30 | 60; displayId?: string; idle?: boolean }): Promise<{ peer: RdPeer; sdp: string; state: RdSessionState } | null> {
     const ice = this.opts.iceServers ? await this.opts.iceServers(this.attemptN).catch((): P2PIceServer[] => []) : [];
     if (gen !== this.generation) return null;
     const peer = this.opts.createPeer(ice, this.events(gen));
@@ -318,7 +322,9 @@ export class RdSession {
     const sdp = await peer.createOffer();
     if (this.snap.reconnecting) this.t(`offer ready ice=${ice.length}`);
     if (gen !== this.generation) return void peer.close(), null;
-    const answer = await this.opts.host.remoteDesktopSession({ protocol: RD_PROTOCOL, sdp, mode: params.mode, tier: params.tier, displayId: params.displayId, idle: params.idle });
+    const offer: RdOffer = { protocol: RD_PROTOCOL, sdp, mode: params.mode, tier: params.tier, displayId: params.displayId, idle: params.idle };
+    if (params.fps === 60) offer.fps = 60;
+    const answer = await this.opts.host.remoteDesktopSession(offer);
     if (gen !== this.generation) return void peer.close(), null;
     if (this.snap.reconnecting) this.t('answer');
     return { peer, sdp: answer.sdp, state: answer.state };
@@ -332,9 +338,14 @@ export class RdSession {
     this.send.appsList();
   }
 
-  /** One app icon, asked for once per session. */
+  /** One app icon, asked for once per session (hits the cross-session in-memory cache first). */
   requestIcon(bundleId: string): void {
-    if (this.iconAsked.has(bundleId)) return;
+    if (this.iconAsked.has(bundleId) || bundleId in this.snap.windows.icons) return;
+    const cached = this.opts.iconCache?.get(bundleId);
+    if (cached !== undefined) {
+      this.set({ windows: { ...this.snap.windows, icons: { ...this.snap.windows.icons, [bundleId]: cached } } });
+      return;
+    }
     this.iconAsked.add(bundleId);
     this.send.appIconGet(bundleId);
   }
@@ -643,6 +654,7 @@ export class RdSession {
         this.set({ windows: { ...this.snap.windows, apps: m.apps } });
         break;
       case 'app.icon':
+        this.opts.iconCache?.set(m.bundleId, m.png);
         this.set({ windows: { ...this.snap.windows, icons: { ...this.snap.windows.icons, [m.bundleId]: m.png } } });
         break;
       case 'window.thumb':

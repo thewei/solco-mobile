@@ -1610,6 +1610,8 @@ export const rdOfferSchema = z.object({
   mode: rdModeSchema.optional(),
   displayId: z.string().optional(),
   tier: rdTierSchema.optional(),
+  /** Optional initial frame rate (60 = start smooth without a post-connect encoder restart). */
+  fps: z.union([z.literal(30), z.literal(60)]).optional(),
   /** Window mode: open without capturing anything; the first picture is the window chosen next. */
   idle: z.boolean().optional(),
 });
