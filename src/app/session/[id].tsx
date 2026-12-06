@@ -2,7 +2,7 @@
 //          (`capabilities.sessionConversation`), the sessions list (to know whether an Agent runs it now), `POST /sessions/{id}/continue`
 //          (`capabilities.sessionContinue`) and the Trash (`capabilities.sessionTrash`).
 // [OUTPUT]: the history page of an ended session — its transcript through the shared Chat view, read-only (no composer), "Earlier
-//           messages" widening the Host's window — with Continue in the top-right and again in ⋮ (Open running chat when an Agent
+//           messages" widening the Host's window — with Continue in the top-right and again in ⋮ (Open chat when an Agent
 //           runs it now; Move to Trash, with a confirmation, when it does not).
 // [POS]: What a tap on an ended session opens (desktop sidebar parity: running → the pane's Chat, ended → its conversation, then Continue).
 //        The Mac states the facts (the transcript, whether it runs); this page only shows them and forwards the two actions through the
@@ -146,7 +146,7 @@ export default function SessionHistoryScreen() {
 
   const actions: BarAction[] = [];
   if (canContinue) actions.push({ icon: IconPlayerPlay, label: continuing === id ? 'Continuing…' : 'Continue', onPress: () => void resume({ id, title }) });
-  else if (canOpenRunning) actions.push({ icon: IconMessage, label: 'Open running chat', onPress: openRunning });
+  else if (canOpenRunning) actions.push({ icon: IconMessage, label: 'Open chat', onPress: openRunning });
   if (canContinue || canOpenRunning || (trashServed && !running)) actions.push({ icon: IconDotsVertical, label: 'More', onPress: () => setMenuOpen(true) });
 
   const subtitle = [agent ? sessionAgentName(agent) : '', project ?? ''].filter(Boolean).join(' · ');
@@ -159,7 +159,7 @@ export default function SessionHistoryScreen() {
       </SafeAreaView>
       <Menu visible={menuOpen} onClose={() => setMenuOpen(false)}>
         {canContinue ? <MenuItem label={continuing === id ? `Starting on ${hostName}…` : 'Continue'} onPress={choose(() => void resume({ id, title }))} /> : null}
-        {canOpenRunning ? <MenuItem label="Open running chat" onPress={choose(openRunning)} /> : null}
+        {canOpenRunning ? <MenuItem label="Open chat" onPress={choose(openRunning)} /> : null}
         {trashServed && !running ? <MenuRule /> : null}
         {trashServed && !running ? <MenuItem label="Move to Trash" danger onPress={choose(moveToTrash)} /> : null}
       </Menu>

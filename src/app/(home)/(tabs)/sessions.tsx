@@ -3,7 +3,7 @@
 //          running pane's terminal), a clock, and `capabilities.sessionConversation` for the history page a tap opens.
 // [OUTPUT]: Sessions — the Mac's agent-conversation history as Today / Yesterday / Earlier shelves of two-line rows (agent · project, age on the
 //           right; a session an Agent runs wears its status), a search in the bar, a ⋮ menu (Trash with its count, Filter by agent),
-//           a row sheet on long-press (Open running chat · Continue in a new chat · Move to Trash), the Trash view with Put back, a toast with Undo,
+//           a row sheet on long-press (Open chat · Continue · Move to Trash), the Trash view with Put back, a toast with Undo,
 //           and the loading / empty / error states of designs/mobile-t3-redesign.
 // [POS]: The Sessions tab of the bottom bar and the second client of the desktop Sessions page. Search runs on the Mac; "running" is the
 //        desktop's exact-identity match, so this status and the desktop pill never disagree. A tap does what the desktop sidebar's Agent row
@@ -332,11 +332,11 @@ export default function SessionsScreen() {
         )}
       </Menu>
 
-      <OptionSheet visible={chosen !== null} title={chosen?.title.trim() || 'Untitled session'} subtitle={chosen ? sessionCaption(chosen) : undefined} onClose={() => setChosen(null)}>
+      <OptionSheet visible={chosen !== null} title={chosen?.title.trim() || 'Untitled session'} onClose={() => setChosen(null)}>
         {chosen?.running && chatServed ? (
           <ListRow
             icon={IconMessage}
-            label="Open running chat"
+            label="Open chat"
             chevron={false}
             onPress={() => {
               const row = chosen;
@@ -348,7 +348,7 @@ export default function SessionsScreen() {
         {chosen && !chosen.running && continueServed ? (
           <ListRow
             icon={IconPlayerPlay}
-            label="Continue in a new chat"
+            label="Continue"
             description={continuing === chosen.id ? `Starting on ${hostName}…` : undefined}
             chevron={false}
             disabled={continuing !== null}
