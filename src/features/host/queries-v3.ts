@@ -539,6 +539,10 @@ export function useAssistantDetail(id: string, enabled: boolean, pollMs?: number
   return query;
 }
 
+// History does not change under the phone: keep the last answers for half an hour so a dropped connection still shows the list and the
+// conversations already opened (with the Banner's "Showing the list from …"), instead of an empty screen after a minute.
+const HISTORY_KEEP_MS = 30 * 60_000;
+
 /**
  * One past session's conversation (the Sessions history page), read once and again on pull — a stopped session does not change.
  * `limit` = the window the page asked for ("Earlier messages"); the page already shown stays while the longer one loads.
@@ -550,7 +554,7 @@ export function useSessionConversation(sessionId: string, enabled: boolean, limi
     queryFn: () => client!.sessionConversation(sessionId, limit),
     enabled: client !== null && enabled && sessionId !== '',
     staleTime: 15_000,
-    gcTime: 60_000,
+    gcTime: HISTORY_KEEP_MS,
     placeholderData: (previous) => previous,
     retry: false,
   });
@@ -1035,7 +1039,7 @@ export function useHostSessions(enabled: boolean, search: string, limit?: number
     queryFn: () => client!.sessions(search, limit),
     enabled: client !== null && enabled,
     staleTime: 10_000,
-    gcTime: 60_000,
+    gcTime: HISTORY_KEEP_MS,
     retry: false,
     placeholderData: (previous) => previous,
   });
