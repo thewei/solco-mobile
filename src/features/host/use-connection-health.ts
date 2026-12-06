@@ -16,7 +16,8 @@ import { useHostV3 } from '@/lib/host-v3-provider';
 import { nextP2PDelayMs, withTimeout } from '@/lib/route-optimizer';
 
 const P2P_SETTLE_DELAY_MS = 3_500;
-const TELEMETRY_SAMPLE_MS = 4_000;
+const TELEMETRY_DIRECT_SAMPLE_MS = 4_000;
+const TELEMETRY_FALLBACK_SAMPLE_MS = 12_000;
 const TELEMETRY_TIMEOUT_MS = 3_500;
 
 export function useConnectionHealth(): void {
@@ -67,6 +68,8 @@ export function useConnectionHealth(): void {
   );
 
   // Periodic lightweight RTT/jitter sampling while in the foreground so latency & fluctuation stay live.
+  // Uses zero-payload /ping and relaxes cadence on relayed/tunneled links to save bandwidth and battery.
+  const sampleIntervalMs = onFallback && !p2pActive ? TELEMETRY_FALLBACK_SAMPLE_MS : TELEMETRY_DIRECT_SAMPLE_MS;
   useEffect(() => {
     if (!client) return undefined;
     let stopped = false;
@@ -76,7 +79,7 @@ export function useConnectionHealth(): void {
       inflight = true;
       const startedAt = Date.now();
       try {
-        await withTimeout(client.bootstrap(), TELEMETRY_TIMEOUT_MS);
+        await withTimeout(client.ping(), TELEMETRY_TIMEOUT_MS);
         if (!stopped) recordRtt(Date.now() - startedAt);
       } catch {
         // Telemetry-only: connectivity failures are owned by query/socket signals.
@@ -84,12 +87,12 @@ export function useConnectionHealth(): void {
         inflight = false;
       }
     };
-    const timer = setInterval(() => void sample(), TELEMETRY_SAMPLE_MS);
+    const timer = setInterval(() => void sample(), sampleIntervalMs);
     return () => {
       stopped = true;
       clearInterval(timer);
     };
-  }, [client, recordRtt]);
+  }, [client, recordRtt, sampleIntervalMs]);
 
   const prevP2PActive = useRef(false);
 

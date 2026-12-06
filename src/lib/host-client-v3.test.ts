@@ -518,6 +518,29 @@ describe('relay route', () => {
       calls.push({ url, init });
       const out = handler(url, init);
       return { status: out.status, text: async () => out.body };
+
+describe('client.ping', () => {
+  it('succeeds on 204 No Content without parsing a body', async () => {
+    const { transport, requests } = fakeTransport(() => ({ status: 204, headers: {}, body: '' }));
+    const client = createHostClientV3(transport, connection);
+    await client.ping();
+    expect(requests.map((r) => new URL(r.url).pathname)).toEqual(['/api/v3/ping']);
+  });
+
+  it('falls back to bootstrap when an older Mac answers 404, and remembers it', async () => {
+    const { transport, requests } = fakeTransport((req) =>
+      req.url.endsWith('/ping') ? { status: 404, headers: {}, body: '' } : ok(fixture('bootstrap.json')),
+    );
+    const client = createHostClientV3(transport, connection);
+    await client.ping();
+    await client.ping();
+    expect(requests.map((r) => new URL(r.url).pathname)).toEqual([
+      '/api/v3/ping',
+      '/api/v3/bootstrap',
+      '/api/v3/bootstrap',
+    ]);
+  });
+});
     });
     vi.stubGlobal('fetch', stub);
     return calls;

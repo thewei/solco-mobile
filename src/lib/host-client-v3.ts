@@ -434,6 +434,8 @@ export interface ChatHandlers {
 }
 
 export interface HostClientV3 {
+  /** Zero-payload authenticated RTT probe (falls back to bootstrap on older Macs returning 404). */
+  ping(): Promise<void>;
   bootstrap(): Promise<BootstrapV3>;
   /** Hand the Mac this phone's tunnel node key; it answers with its tunnel address (migrates a pairing made before the tunnel existed). */
   enrollTunnel(clientKey: string): Promise<string>;
@@ -749,8 +751,33 @@ export function createHostClientV3(transport: PinnedTransport | null, connection
   }
 
   const q = encodeURIComponent;
+  let pingUnsupported = false;
+
+  async function ping(): Promise<void> {
+    if (pingUnsupported) {
+      await get('/bootstrap', bootstrapV3Schema, 'bootstrap');
+      return;
+    }
+    try {
+      const response = await routeRequest({
+        url: `${base}${V3_API_PREFIX}/ping`,
+        method: 'GET',
+        headers: authorization,
+      });
+      if (response.status === 204 || response.status === 200) return;
+      if (response.status === 404) {
+        pingUnsupported = true;
+        await get('/bootstrap', bootstrapV3Schema, 'bootstrap');
+        return;
+      }
+      throw failureFromResponse(response.status, response.body, 'ping');
+    } catch (error) {
+      throw describeFailure(error);
+    }
+  }
 
   return {
+    ping,
     bootstrap: () => get('/bootstrap', bootstrapV3Schema, 'bootstrap'),
     enrollTunnel: async (clientKey) =>
       (await slowPostJson('/connect/enroll', JSON.stringify({ clientKey }), enrollResponseSchema, 'enroll')).tailcat,

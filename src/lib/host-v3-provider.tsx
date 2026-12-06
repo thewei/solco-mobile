@@ -609,7 +609,7 @@ export function HostV3Provider({ children }: PropsWithChildren) {
           let best = Infinity;
           for (let i = 0; i < tries; i += 1) {
             const t = Date.now();
-            await client.bootstrap();
+            await client.ping();
             best = Math.min(best, Date.now() - t);
           }
           return best;
