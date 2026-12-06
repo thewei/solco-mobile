@@ -1,14 +1,15 @@
 // [INPUT]: the paired Host's read-only session catalog (GET /api/v3/sessions?q=, needs `capabilities.sessions`),
 //          POST /sessions/{id}/continue (needs `capabilities.sessionContinue`), the Trash (`capabilities.sessionTrash`), the shared tree (to resolve a
-//          running pane's terminal) and a clock.
+//          running pane's terminal), a clock, and `capabilities.sessionConversation` for the history page a tap opens.
 // [OUTPUT]: Sessions — the Mac's agent-conversation history as Today / Yesterday / Earlier shelves of two-line rows (agent · project, age on the
 //           right; a session an Agent runs wears its status), a search in the bar, a ⋮ menu (Trash with its count, Filter by agent),
-//           a row sheet (Open running chat · Continue in a new chat · Move to Trash), the Trash view with Put back, a toast with Undo,
+//           a row sheet on long-press (Open running chat · Continue in a new chat · Move to Trash), the Trash view with Put back, a toast with Undo,
 //           and the loading / empty / error states of designs/mobile-t3-redesign.
 // [POS]: The Sessions tab of the bottom bar and the second client of the desktop Sessions page. Search runs on the Mac; "running" is the
-//        desktop's exact-identity match, so this status and the desktop pill never disagree. There is no transcript on the phone (the draft's
-//        "View conversation" is not offered: no Host route serves one). Continue resumes the session with the same Agent in a new tab (the
-//        desktop's own engine) and the phone opens that pane's Chat. Move to Trash and Put back are the desktop's Sessions Trash, reversible
+//        desktop's exact-identity match, so this status and the desktop pill never disagree. A tap does what the desktop sidebar's Agent row
+//        does (`sessionTap`): a running session opens its pane's Chat, an ended one opens its read-only history page (`/session/[id]`, where
+//        Continue lives); a long-press opens the row sheet, which is also the tap's fallback on a Host without the history route.
+//        Continue resumes the session with the same Agent in a new tab (the desktop's own engine) and the phone opens that pane's Chat. Move to Trash and Put back are the desktop's Sessions Trash, reversible
 //        (Undo); permanent deletion is not offered here — it stays on the Mac. The drawer's chat list is gone: Chats owns it.
 // [PROTOCOL]: 变更时更新此头部，然后检查 ../../CLAUDE.md
 import { useQueryClient } from '@tanstack/react-query';
@@ -32,17 +33,17 @@ import { ThreadRow } from '@/components/thread-row';
 import { useToast } from '@/components/toast';
 import type { SessionRow, TrashEntry } from '@/contracts/host-v3';
 import { agoLabel } from '@/features/host/host-card-model';
-import { launchRoute } from '@/features/host/launch-model';
 import { flattenPanes, paneRoute } from '@/features/host/pane-model';
 import { formatAgoShort } from '@/lib/format-time';
 import { useHostInstance, useHostSessions, useHostSessionTrash, useTreeV3 } from '@/features/host/queries-v3';
+import { useContinueSession } from '@/features/host/use-continue-session';
 import {
-  continueFailureMessage,
   runningStatus,
   sessionAgentName,
   sessionAgents,
   sessionCaption,
   sessionShelves,
+  sessionTap,
   trashCaption,
   trashFailureMessage,
   type SessionShelfLabel,
@@ -84,7 +85,7 @@ export default function SessionsScreen() {
   const { toast, show } = useToast();
   const caps = bootstrap.data?.capabilities;
   const chatServed = caps?.chat === true;
-  const continueServed = caps?.sessionContinue === true && instance !== null;
+  const conversationServed = caps?.sessionConversation === true;
   const trashServed = caps?.sessionTrash === true;
   const hostName = connection?.name || bootstrap.data?.hostName || 'your computer';
 
@@ -97,8 +98,8 @@ export default function SessionsScreen() {
   const [menuView, setMenuView] = useState<'main' | 'agents'>('main');
   const [agent, setAgent] = useState<string | undefined>(undefined);
   const [chosen, setChosen] = useState<SessionRow | null>(null);
-  const [continuing, setContinuing] = useState<string | null>(null);
   const [working, setWorking] = useState<string | null>(null);
+  const { served: continueServed, continuing, resume } = useContinueSession(show, () => setChosen(null));
   const trash = useHostSessionTrash(trashServed && (menuOpen || inTrash));
 
   const rows = useMemo(() => sessions.data?.sessions ?? [], [sessions.data]);
@@ -125,25 +126,6 @@ export default function SessionsScreen() {
     if (!target || !chatServed) return;
     const pane = tree.data?.instance === target.instance ? flattenPanes(tree.data.workspaces).find((item) => item.pane.paneId === target.paneId)?.pane : undefined;
     router.push(pane ? paneRoute(pane, target.instance, true) : { pathname: '/chat/[paneId]', params: { paneId: target.paneId, instance: target.instance, title: row.title } });
-  };
-
-  // Continue is one Mac-side transaction (up to ~150 s): one at a time, the tap is the confirmation, and
-  // the answer is the pane to open (an already running session is located, never started twice).
-  const resume = async (row: SessionRow) => {
-    if (!client || !instance || continuing) return;
-    setContinuing(row.id);
-    try {
-      const reply = await client.continueSession(instance, row.id);
-      void queryClient.invalidateQueries({ queryKey: ['v3', 'tree', instance] });
-      void queryClient.invalidateQueries({ queryKey: ['v3', 'sessions'] });
-      setChosen(null);
-      router.push(launchRoute(reply, instance, row.title, chatServed));
-    } catch (cause) {
-      setChosen(null);
-      show(continueFailureMessage(cause));
-    } finally {
-      setContinuing(null);
-    }
   };
 
   const refreshLists = () => {
@@ -191,7 +173,19 @@ export default function SessionsScreen() {
   };
 
   // The sheet is the confirmation: the move is reversible (Undo, or Put back from the Trash).
-  const hasActions = (row: SessionRow) => (row.running ? chatServed : continueServed || trashServed);
+  const served = { chat: chatServed, conversation: conversationServed, continue: continueServed, trash: trashServed };
+  const hasSheet = (row: SessionRow) => (row.running ? chatServed : continueServed || trashServed);
+  const tap = (row: SessionRow) => {
+    switch (sessionTap(row, served)) {
+      case 'chat':
+        return open(row);
+      case 'history':
+        return router.push({ pathname: '/session/[id]', params: { id: row.id, title: row.title, agent: row.agent, ...(row.project ? { project: row.project } : {}) } });
+      case 'sheet':
+        return setChosen(row);
+      default:
+    }
+  };
   const refreshing = sessions.isRefetching;
   const lastListAge = sessions.dataUpdatedAt > 0 ? agoLabel(sessions.dataUpdatedAt, now) : null;
 
@@ -259,9 +253,8 @@ export default function SessionsScreen() {
                 time={!status && row.updatedMs ? formatAgoShort(row.updatedMs, now) : undefined}
                 quiet={!row.running}
                 query={searchWords}
-                onPress={() => {
-                  if (hasActions(row)) setChosen(row);
-                }}
+                onPress={() => tap(row)}
+                onLongPress={hasSheet(row) ? () => setChosen(row) : undefined}
               />
             );
           }}

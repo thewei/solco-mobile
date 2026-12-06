@@ -1,5 +1,5 @@
 // [INPUT]: the Host's read-only SessionRow / TrashEntry DTOs and a clock.
-// [OUTPUT]: sessionAgentName, runningStatus, sessionCaption, sessionShelves, sessionAgents, continueFailureMessage, trashCaption,
+// [OUTPUT]: sessionTap, sessionAgentName, runningStatus, sessionCaption, sessionShelves, sessionAgents, continueFailureMessage, trashCaption,
 //           trashFailureMessage.
 // [POS]: Pure presentation model behind the phone's Sessions screen; no IO, no state. The Mac owns every
 //        fact — what exists, what matches a search, and which session an Agent is running (the
@@ -77,6 +77,20 @@ export function sessionAgents(rows: readonly SessionRow[]): { id: string; name: 
     out.push({ id: row.agent, name: sessionAgentName(row.agent) });
   }
   return out;
+}
+
+/**
+ * What tapping a Sessions row does, as on the desktop sidebar's Agents: a session an Agent runs opens that pane's Chat; an ended one
+ * opens its read-only history page (Continue lives there); a Host without the history route falls back to the row sheet
+ * (Continue / Trash), and a row with nothing to offer does nothing. A long-press always opens the sheet.
+ */
+export function sessionTap(
+  row: Pick<SessionRow, 'running'>,
+  served: { chat: boolean; conversation: boolean; continue: boolean; trash: boolean },
+): 'chat' | 'history' | 'sheet' | 'none' {
+  if (row.running) return served.chat ? 'chat' : 'none';
+  if (served.conversation) return 'history';
+  return served.continue || served.trash ? 'sheet' : 'none';
 }
 
 /** One line per Continue failure (the Mac's own detail rides along only for a generic failure). */

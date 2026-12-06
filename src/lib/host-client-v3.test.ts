@@ -145,6 +145,26 @@ describe('chat', () => {
     expect(requests[2]!.body).toBeUndefined();
   });
 
+  it('closes a pane with a body-less POST (capabilities.paneClose)', async () => {
+    const { transport, requests } = fakeTransport(() => ok(JSON.stringify({ ok: true })));
+    const client = createHostClientV3(transport, connection);
+    await client.closePane('my session', 'w1:p1');
+    expect(requests.map((r) => `${r.method ?? 'GET'} ${r.url}`)).toEqual(['POST https://192.168.1.20:7788/api/v3/panes/w1%3Ap1/close?instance=my%20session']);
+    expect(requests[0]!.body).toBeUndefined();
+  });
+
+  it('reads a past session conversation, widening the window with limit', async () => {
+    const { transport, requests } = fakeTransport(() => ok(fixture('session-conversation.json')));
+    const client = createHostClientV3(transport, connection);
+    const conversation = await client.sessionConversation('claude-code:19bd');
+    await client.sessionConversation('claude-code:19bd', 80);
+    expect(conversation.turns[0]).toMatchObject({ user: true, text: 'Fix the parser' });
+    expect(requests.map((r) => r.url)).toEqual([
+      'https://192.168.1.20:7788/api/v3/sessions/claude-code%3A19bd/conversation',
+      'https://192.168.1.20:7788/api/v3/sessions/claude-code%3A19bd/conversation?limit=80',
+    ]);
+  });
+
   it('posts a card answer and turns a moved-on card into interaction_gone', async () => {
     const answer = fixture('chat-client-answer.json');
     const { transport, requests } = fakeTransport(() => ok(fixture('chat-send-ok.json')));

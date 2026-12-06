@@ -103,6 +103,7 @@ import {
   type AssistantTaskAction,
   type AssistantTaskReceipt,
   type AssistantCoordinator,
+  sessionConversationSchema,
   sessionsSchema,
   trashAnswerSchema,
   trashListSchema,
@@ -141,6 +142,7 @@ import {
   type GitSyncOp,
   type Quota,
   type Automations,
+  type SessionConversation,
   type Sessions,
   type TrashAnswer,
   type TrashList,
@@ -448,6 +450,8 @@ export interface HostClientV3 {
   tree(instance: string): Promise<TreeV3>;
   /** The terminal's retained text beyond the live screen (`capabilities.terminalHistory`); a 409 `history_busy` is a HostV3Error with that code. */
   terminalHistory(instance: string, terminalId: string): Promise<TerminalHistory>;
+  /** Closes one pane on the Mac (`capabilities.paneClose`): the agent in it ends, as with the desktop sidebar's close; a Herdr refusal is HostV3Error 'refused'. */
+  closePane(instance: string, paneId: string): Promise<void>;
   /** One-shot read of the pane's conversation; a 409 `no_conversation` is an HostV3Error with that code. */
   chat(instance: string, paneId: string): Promise<ChatResponse>;
   /** `older()` asks this stream for the previous page of its window (the next frame carries it; per socket, a reconnect starts at the newest page). */
@@ -619,6 +623,8 @@ export interface HostClientV3 {
   transcribe(request: VoiceRequest): Promise<VoiceResponse>;
   /** The Mac's session catalog (needs `capabilities.sessions`): metadata only, searched on the Mac, running sessions first. */
   sessions(search?: string): Promise<Sessions>;
+  /** A past session's conversation, read-only (needs `capabilities.sessionConversation`); `limit` widens the window. Refusals as HostV3Error.code (`unknown_session`, `no_conversation`). */
+  sessionConversation(sessionId: string, limit?: number): Promise<SessionConversation>;
   /** Moves one cataloged session into the Mac's Sessions Trash (needs `capabilities.sessionTrash`); refusals as HostV3Error.code (see SESSION_TRASH_REFUSALS). Resolves with the Trash entry — the key to put it back. */
   trashSession(sessionId: string): Promise<TrashAnswer>;
   /** The Trash's entries, newest deletion first (needs `capabilities.sessionTrash`). */
@@ -846,6 +852,7 @@ export function createHostClientV3(transport: PinnedTransport | null, connection
     },
     sendChat: (instance, paneId, request) =>
       post(`/panes/${q(paneId)}/chat/send?instance=${q(instance)}`, JSON.stringify(request), 'send'),
+    closePane: (instance, paneId) => post(`/panes/${q(paneId)}/close?instance=${q(instance)}`, null, 'close'),
     stopChat: (instance, paneId) => post(`/panes/${q(paneId)}/chat/stop?instance=${q(instance)}`, null, 'stop'),
     cancelQueued: (instance, paneId) => post(`/panes/${q(paneId)}/chat/queue/cancel?instance=${q(instance)}`, '{}', 'cancel queue'),
     cancelQueuedItem: (instance, paneId, requestId) =>
@@ -1029,6 +1036,8 @@ export function createHostClientV3(transport: PinnedTransport | null, connection
           AUTOMATION_TIMEOUT_MS,
         )
       ).approval,
+    sessionConversation: (sessionId, limit) =>
+      get(`/sessions/${q(sessionId)}/conversation${limit && limit > 0 ? `?limit=${limit}` : ''}`, sessionConversationSchema, 'sessions'),
     sessions: (search) => get(`/sessions${search?.trim() ? `?q=${q(search.trim())}` : ''}`, sessionsSchema, 'sessions'),
     openEvents(instance, handlers) {
       const socket = openSocket(`${wsBase}${V3_API_PREFIX}/events?instance=${q(instance)}`, {

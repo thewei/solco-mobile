@@ -61,6 +61,7 @@ import {
 import { flattenPanes, paneRoute, paneTitle } from '@/features/host/pane-model';
 import { adoptableCoordinatorPane, CancelledError, COORDINATOR_AGENT_UNAVAILABLE, conversationWord, coordinatorStartAgent, sendWhenReady, waitForCoordinatorPane } from '@/features/host/personal-agent-model';
 import { useAssistantDetail, useChatStream, useCoordinatorChat, useGitStatus, useHostInstance, useTreeV3 } from '@/features/host/queries-v3';
+import { confirmAction, showNotice } from '@/lib/confirm-action';
 import { pickAttachment } from '@/lib/pick-attachment';
 import { useAfterTransition } from '@/lib/use-after-transition';
 import { useHostV3 } from '@/lib/host-v3-provider';
@@ -148,6 +149,7 @@ export default function ChatScreen() {
   const terminalId = adopted?.terminalId ?? first(params.terminalId);
 
   const attachServed = bootstrap.data?.capabilities.attachments === true;
+  const closeServed = bootstrap.data?.capabilities.paneClose === true;
   // Dictation records in the WebView (getUserMedia) and the Mac transcribes: native hosts only, never the Web/PWA twin.
   const voiceServed = bootstrap.data?.capabilities.voice === true && Platform.OS !== 'web';
   const queueServed = bootstrap.data?.capabilities.queue === true;
@@ -210,6 +212,27 @@ export default function ChatScreen() {
     if (!terminalId) return;
     router.push({ pathname: '/terminal/[terminalId]', params: { terminalId, instance: instance ?? '', title: headerWorkspace || title } });
   }, [router, terminalId, instance, title, headerWorkspace]);
+
+  // Close agent: Herdr closes the pane, so the agent process ends (the session stays in Sessions); asked first, never undone.
+  const closeAgent = useCallback(() => {
+    if (!client || !instance || !pane) return;
+    confirmAction({
+      title: 'Close this agent?',
+      message: 'The agent stops and its pane closes on your computer. The conversation stays in Sessions.',
+      confirmLabel: 'Close',
+      destructive: true,
+      onConfirm: () => {
+        void client
+          .closePane(instance, pane)
+          .then(() => {
+            void queryClient.invalidateQueries({ queryKey: ['v3', 'tree', instance] });
+            if (router.canGoBack()) router.back();
+            else router.replace('/');
+          })
+          .catch((error: unknown) => showNotice('Couldn’t close the agent', error instanceof Error ? error.message : 'Try again.'));
+      },
+    });
+  }, [client, instance, pane, queryClient, router]);
 
   // The pane's Workspace folder, read-only (Files view; a file there can be attached back to an agent's draft).
   const filesWorkspace = filesServed && pane ? (located?.workspace ?? null) : null;
@@ -637,6 +660,8 @@ export default function ChatScreen() {
       <Menu visible={menuOpen} onClose={() => setMenuOpen(false)}>
         {Platform.OS !== 'web' && terminalId ? <MenuItem label="Open terminal" onPress={choose(openTerminal)} /> : null}
         {reviewWorkspace ? <MenuItem label="Open changes" detail={changedCount === undefined ? undefined : `${changedCount} ${changedCount === 1 ? 'file' : 'files'}`} onPress={choose(openChanges)} /> : null}
+        {closeServed && pane && !assistantId ? <MenuRule /> : null}
+        {closeServed && pane && !assistantId ? <MenuItem label="Close agent" danger onPress={choose(closeAgent)} /> : null}
         {assistantId && ((Platform.OS !== 'web' && terminalId) || reviewWorkspace) ? <MenuRule /> : null}
         {assistantId && memoryServed ? <MenuItem label="Memory" onPress={choose(() => router.push({ pathname: '/assistants/memory/[id]', params: { id: assistantId } }))} /> : null}
         {assistantId ? <MenuItem label="Assistant" onPress={choose(() => router.push({ pathname: '/assistants/[id]', params: { id: assistantId, manage: '1' } }))} /> : null}

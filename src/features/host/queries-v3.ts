@@ -1,5 +1,5 @@
 // [INPUT]: the paired HostClientV3 from useHostV3.
-// [OUTPUT]: useHostInstance (bootstrap as seen from the chosen instance + that instance), useConnectDevice (bring a saved machine up and switch to it), useHostProbes, useTreeV3, usePeekV3, useTerminalHistory, useTreeEvents, useChatStream, useGitStatus, useGitDiff, useGitWrite, useFilesList, useFilesSearch, useFileContent, useHostQuota, useRemoteDesktopInfo, useHostAutomations, useAutomationDetail, useAutomationWrite, usePersonalAgentOverview, useAssistantDetail, useAssistantRuntime, useAssistantInbox, useAssistantApprovals, usePersonalAgentWrite, useHostSessions, useHostSessionTrash.
+// [OUTPUT]: useHostInstance (bootstrap as seen from the chosen instance + that instance), useConnectDevice (bring a saved machine up and switch to it), useHostProbes, useTreeV3, usePeekV3, useTerminalHistory, useTreeEvents, useChatStream, useGitStatus, useGitDiff, useGitWrite, useFilesList, useFilesSearch, useFileContent, useHostQuota, useRemoteDesktopInfo, useHostAutomations, useAutomationDetail, useAutomationWrite, usePersonalAgentOverview, useAssistantDetail, useAssistantRuntime, useAssistantInbox, useAssistantApprovals, usePersonalAgentWrite, useHostSessions, useSessionConversation, useHostSessionTrash.
 // [POS]: TanStack Query adapters over the Go Host v3. Events are a hint to refetch, never a source
 //        of truth: a dropped socket only slows updates, and a 401 forgets that Mac; `useHostProbes` answers "does each paired Mac respond" for the Mac list.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -533,6 +533,25 @@ export function useAssistantDetail(id: string, enabled: boolean, pollMs?: number
     staleTime: 0,
     gcTime: 30_000,
     refetchInterval: enabled && pollMs ? pollMs : false,
+    retry: false,
+  });
+  useForgetOnUnauthorized(query.error);
+  return query;
+}
+
+/**
+ * One past session's conversation (the Sessions history page), read once and again on pull — a stopped session does not change.
+ * `limit` = the window the page asked for ("Earlier messages"); the page already shown stays while the longer one loads.
+ */
+export function useSessionConversation(sessionId: string, enabled: boolean, limit?: number) {
+  const { client } = useHostV3();
+  const query = useQuery({
+    queryKey: ['v3', 'session-conversation', sessionId, limit],
+    queryFn: () => client!.sessionConversation(sessionId, limit),
+    enabled: client !== null && enabled && sessionId !== '',
+    staleTime: 15_000,
+    gcTime: 60_000,
+    placeholderData: (previous) => previous,
     retry: false,
   });
   useForgetOnUnauthorized(query.error);

@@ -4,7 +4,7 @@ import type { SessionRow } from '@/contracts/host-v3';
 
 import { HostV3Error } from '@/lib/host-client-v3';
 
-import { continueFailureMessage, runningStatus, sessionAgentName, sessionAgents, sessionCaption, sessionShelves, trashCaption, trashFailureMessage } from './sessions-model';
+import { continueFailureMessage, runningStatus, sessionAgentName, sessionAgents, sessionCaption, sessionShelves, sessionTap, trashCaption, trashFailureMessage } from './sessions-model';
 
 const row = (over: Partial<SessionRow> = {}): SessionRow => ({ id: 's1', agent: 'claude-code', title: 'Fix it', ...over });
 
@@ -67,6 +67,22 @@ describe('sessions model', () => {
     expect(fail('unknown_session')).toMatch(/no longer listed/);
     expect(fail('x', 'transport')).toMatch(/Could not reach/);
     expect(continueFailureMessage(new Error('boom'))).toBe('Something went wrong. Try again.');
+  });
+});
+
+describe('what a tap on a session row does', () => {
+  const all = { chat: true, conversation: true, continue: true, trash: true };
+  const running = { running: { instance: 'default', paneId: 'w1:p1', state: 'idle' } };
+
+  it('opens the running pane’s Chat, or the history page of an ended session', () => {
+    expect(sessionTap(running, all)).toBe('chat');
+    expect(sessionTap({}, all)).toBe('history');
+  });
+
+  it('falls back to the row sheet on a Host without the history route, and to nothing when nothing is offered', () => {
+    expect(sessionTap({}, { ...all, conversation: false })).toBe('sheet');
+    expect(sessionTap({}, { chat: true, conversation: false, continue: false, trash: false })).toBe('none');
+    expect(sessionTap(running, { ...all, chat: false })).toBe('none');
   });
 });
 

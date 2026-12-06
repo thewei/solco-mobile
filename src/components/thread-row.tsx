@@ -119,6 +119,7 @@ export function ThreadRow({
   quiet = false,
   query,
   onPress,
+  onLongPress,
   accessibilityLabel,
 }: {
   title: string;
@@ -144,6 +145,8 @@ export function ThreadRow({
   /** The search words to mark inside the title. */
   query?: string;
   onPress: () => void;
+  /** A second, quieter way in (Sessions: the row's action sheet). */
+  onLongPress?: () => void;
   accessibilityLabel?: string;
 }) {
   const lead = badge ?? (workspace ? <WorkspaceBadge name={workspace} muted={slim} /> : null);
@@ -158,6 +161,7 @@ export function ThreadRow({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}
       onPress={onPress}
+      onLongPress={onLongPress}
       style={({ pressed }) => ({
         marginHorizontal: 7,
         minHeight: 48,

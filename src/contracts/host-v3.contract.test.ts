@@ -64,6 +64,8 @@ import {
   assistantApprovalReceiptSchema,
   assistantDecisionRequestSchema,
   PERSONAL_AGENT_REFUSALS,
+  sessionConversationSchema,
+  SESSION_CONVERSATION_REFUSALS,
   sessionsSchema,
   trashAnswerSchema,
   trashListSchema,
@@ -309,6 +311,16 @@ describe('v3 golden files', () => {
     for (const name of ['error-sessions-unavailable.json', 'error-sessions-bad-request.json']) {
       expect(SESSIONS_REFUSALS).toContain(exact(errorBodyV3Schema, await load(name)).error.code);
     }
+  });
+
+  it('sessions conversation: capability, the read-only chat state, the unknown-session refusal', async () => {
+    expect(exact(bootstrapV3Schema, await load('bootstrap-sessions-conversation.json')).capabilities.sessionConversation).toBe(true);
+    expect(exact(bootstrapV3Schema, await load('bootstrap-sessions.json')).capabilities.sessionConversation).toBeUndefined();
+    const conversation = exact(sessionConversationSchema, await load('session-conversation.json'));
+    expect(conversation).toMatchObject({ sessionId: 'claude-code:19bd', provider: 'claude-code' });
+    expect(conversation.working).toBeUndefined();
+    expect(conversation.turns[0]).toMatchObject({ user: true, text: 'Fix the parser' });
+    expect(SESSION_CONVERSATION_REFUSALS).toContain(exact(errorBodyV3Schema, await load('error-session-unknown.json')).error.code);
   });
 
   it('sessions continue: capability, the pane it answers with, and the named refusals', async () => {

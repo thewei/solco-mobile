@@ -49,7 +49,7 @@ export const bootstrapV3Schema = z.object({
   hostId: z.string(),
   hostName: z.string(),
   version: z.string(),
-  capabilities: z.object({ terminal: z.boolean(), chat: z.boolean(), launch: z.boolean().optional(), git: z.boolean().optional(), gitWrite: z.boolean().optional(), files: z.boolean().optional(), filesSearch: z.boolean().optional(), terminalControl: z.boolean().optional(), terminalHistory: z.boolean().optional(), quota: z.boolean().optional(), feedback: z.boolean().optional(), feedbackManage: z.boolean().optional(), feedbackContext: z.boolean().optional(), automations: z.boolean().optional(), automationsManage: z.boolean().optional(), personalAgent: z.boolean().optional(), personalAgentManage: z.boolean().optional(), personalAgentApprove: z.boolean().optional(), personalAgentPersona: z.boolean().optional(), personalAgentMemory: z.boolean().optional(), personalAgentProactivity: z.boolean().optional(), personalAgentActivityNotices: z.boolean().optional(), personalAgentCoordinatorChat: z.boolean().optional(), assistantSystemPush: z.boolean().optional(), personalAgentNarrativeReports: z.boolean().optional(), sessions: z.boolean().optional(), sessionContinue: z.boolean().optional(), sessionTrash: z.boolean().optional(), voice: z.boolean().optional(), attachments: z.boolean().optional(), queue: z.boolean().optional(), queueEdit: z.boolean().optional(), devices: z.boolean().optional(), remoteDesktop: z.boolean().optional(), p2p: z.boolean().optional() }),
+  capabilities: z.object({ terminal: z.boolean(), chat: z.boolean(), launch: z.boolean().optional(), git: z.boolean().optional(), gitWrite: z.boolean().optional(), files: z.boolean().optional(), filesSearch: z.boolean().optional(), terminalControl: z.boolean().optional(), terminalHistory: z.boolean().optional(), paneClose: z.boolean().optional(), quota: z.boolean().optional(), feedback: z.boolean().optional(), feedbackManage: z.boolean().optional(), feedbackContext: z.boolean().optional(), automations: z.boolean().optional(), automationsManage: z.boolean().optional(), personalAgent: z.boolean().optional(), personalAgentManage: z.boolean().optional(), personalAgentApprove: z.boolean().optional(), personalAgentPersona: z.boolean().optional(), personalAgentMemory: z.boolean().optional(), personalAgentProactivity: z.boolean().optional(), personalAgentActivityNotices: z.boolean().optional(), personalAgentCoordinatorChat: z.boolean().optional(), assistantSystemPush: z.boolean().optional(), personalAgentNarrativeReports: z.boolean().optional(), sessions: z.boolean().optional(), sessionContinue: z.boolean().optional(), sessionConversation: z.boolean().optional(), sessionTrash: z.boolean().optional(), voice: z.boolean().optional(), attachments: z.boolean().optional(), queue: z.boolean().optional(), queueEdit: z.boolean().optional(), devices: z.boolean().optional(), remoteDesktop: z.boolean().optional(), p2p: z.boolean().optional() }),
   /** Herdr sessions of the Mac, plus (`capabilities.devices`) the Mac's saved machines as `kind: 'device'` entries with a status. */
   instances: z.array(z.object({ id: z.string().min(1), kind: z.enum(['device', 'core']).optional(), label: z.string().optional(), status: z.string().optional() })),
   /** What POST /launch accepts, `terminal` first; present only when `capabilities.launch`. */
@@ -1402,6 +1402,16 @@ export type SessionRow = z.infer<typeof sessionRowSchema>;
 
 export const sessionsSchema = z.object({ sessions: z.array(sessionRowSchema) });
 export type Sessions = z.infer<typeof sessionsSchema>;
+
+/**
+ * GET /sessions/{id}/conversation (needs `capabilities.sessionConversation`): a past session's transcript as the same chat State
+ * a pane serves, read-only (`working` is always false; no path). `unknown_session` 404 = not in the catalog; `no_conversation` 409 =
+ * the file could not be read. `?limit=` widens the window ("Earlier messages").
+ */
+export const sessionConversationSchema = chatStateSchema.extend({ sessionId: z.string().min(1) });
+export type SessionConversation = z.infer<typeof sessionConversationSchema>;
+
+export const SESSION_CONVERSATION_REFUSALS = ['sessions_unavailable', 'bad_request', 'unknown_session', 'no_conversation'] as const;
 
 /** Error codes of GET /sessions (`sessions_unavailable`: an older Host, or the catalog could not be read). */
 export const SESSIONS_REFUSALS = ['sessions_unavailable', 'bad_request'] as const;
