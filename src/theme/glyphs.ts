@@ -87,6 +87,7 @@ export { default as IconSquarePlus } from '@tabler/icons-react-native/IconSquare
 export { default as IconSquareX } from '@tabler/icons-react-native/IconSquareX';
 export { default as IconSwitchHorizontal } from '@tabler/icons-react-native/IconSwitchHorizontal';
 export { default as IconTerminal2 } from '@tabler/icons-react-native/IconTerminal2';
+export { default as IconTextCaption } from '@tabler/icons-react-native/IconTextCaption';
 export { default as IconTrash } from '@tabler/icons-react-native/IconTrash';
 export { default as IconUsb } from '@tabler/icons-react-native/IconUsb';
 export { default as IconWifi } from '@tabler/icons-react-native/IconWifi';

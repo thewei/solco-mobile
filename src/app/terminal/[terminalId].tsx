@@ -1,8 +1,9 @@
 // [INPUT]: a terminal id (+ instance, title) from Chat's menu or the Workspace page and the Go Host v3 terminal stream.
 // [OUTPUT]: The terminal page (designs/mobile-t3-redesign `terminal`): a `Screen` bar ("Terminal", the Workspace + who holds the grid as
 //           subtitle, a ⋮ menu: Terminals / Font & theme / History / Open changes / Copy output / Reconnect / Give back to the Mac),
-//           the libghostty grid, one key row (Esc Tab Ctrl Alt ^C arrows Home End PgUp PgDn, Fn = F1-F12, symbols), a bookmark
-//           (Snippets) + growing line composer + Send (an agent pane gets the Chat composer instead: TerminalAgentComposer), a Latest pill while scrolled back, a Connecting… face, and Banners for a dropped
+//           the libghostty grid, and ONE bar row for a plain shell: a toggle button + either the growing line composer with Send or the
+//           scrolling key strip (Esc Tab Ctrl Alt ^C arrows Home End PgUp PgDn, Fn = F1-F12, symbols) — Snippets live in the ⋮ menu (an agent
+//           pane keeps its key row over the Chat composer instead: TerminalAgentComposer), a Latest pill while scrolled back, a Connecting… face, and Banners for a dropped
 //           stream (Reconnect), the Mac taking the terminal back (Take over) and a terminal that is gone (4404).
 //           With capability terminalControl the terminal opens already taken over (mode=control, 2026-11-07 user decision): the PTY
 //           follows the phone's grid and scrolling is the controller's (Android: patched view reports lines; iOS: the rail).
@@ -44,8 +45,8 @@ import { composeTyped, consumeMod, countDraftLines, cycleMod, encodeTerminalPast
 import { clampFontSize, DEFAULT_PREFS, snapshotTheme, TERMINAL_THEMES, type TerminalThemeName } from '@/lib/terminal-prefs';
 import { loadPrefs, readBlob, savePrefs, writeBlob } from '@/lib/local-stores';
 import { addSnippet, getRecent, parseSnippets, removeSnippet, rememberLine, serializeSnippets, type Snippet } from '@/lib/terminal-snippets';
-import { IconArrowDown, IconBookmark, IconCornerDownLeft, IconDotsVertical, IconHistory, IconLoader2, IconSend, IconTerminal2, IconX } from '@/theme/glyphs';
-import { colors, metrics, type as typeScale } from '@/theme/tokens';
+import { IconArrowDown, IconCornerDownLeft, IconDotsVertical, IconHistory, IconKeyboard, IconLoader2, IconSend, IconTerminal2, IconTextCaption, IconX } from '@/theme/glyphs';
+import { colors, type as typeScale } from '@/theme/tokens';
 
 // The renderer is native-only (expo-libghostty) — never in web bundles.
 const LazyGhosttyTerminal = Platform.OS !== 'web'
@@ -456,23 +457,28 @@ export default function TerminalScreen() {
       onKey={sendKey}
       onPaste={() => void pasteClipboard()}
       mouse={controlling ? { armed: mouseMode, onToggle: () => setMouseMode((on) => !on) } : undefined}
-      mode={{ direct: inputMode === 'direct', onToggle: toggleInputMode }}
+      mode={agentPane ? { direct: inputMode === 'direct', onToggle: toggleInputMode } : undefined}
     />
   );
   const hasText = draft.trim() !== '';
   const draftLines = countDraftLines(draft);
   const multilineDraft = isMultilineDraft(draft);
   const hasRecent = getRecent().length > 0;
+  // A plain shell has one bar row (2026-12-06): this button swaps what fills it — the line field + Send, or the scrolling keys.
+  // The two never need the full row at once: a line is typed with the keyboard up, the keys with it down (tap the terminal to type).
+  const keysShown = inputMode === 'direct';
+  const modeToggle = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={keysShown ? 'Type a line' : 'Show keys'}
+      accessibilityState={{ selected: keysShown }}
+      onPress={toggleInputMode}
+      style={({ pressed }) => ({ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? colors.navIndicator : colors.surfaceRaised })}>
+      <Icon as={keysShown ? IconTextCaption : IconKeyboard} size="lg" tone={keysShown ? 'accent' : 'text'} />
+    </Pressable>
+  );
   const composer = (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Snippets"
-        onPress={() => setSnippetsOpen(true)}
-        onLongPress={recallRecent}
-        style={({ pressed }) => ({ width: metrics.touch, height: metrics.touch, borderRadius: metrics.touch / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? colors.navIndicator : 'transparent' })}>
-        <Icon as={IconBookmark} size="lg" tone="muted" />
-      </Pressable>
       <View
         style={{
           flex: 1,
@@ -672,18 +678,21 @@ export default function TerminalScreen() {
           </View>
 
           {/* Keys and the line field only while this phone can type: the design's disconnected / watching page is the banner over the output. */}
-          {typing ? (
+          {typing && agentPane ? (
             <>
               <View style={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: inputMode === 'direct' ? 10 : 4, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.chrome }}>{keyRow}</View>
-              {inputMode === 'compose' && agentPane ? (
+              {inputMode === 'compose' ? (
                 <View style={{ paddingTop: 4, backgroundColor: colors.chrome }}>
                   <TerminalAgentComposer instance={instance} pane={agentPane.paneId} agentStatus={agentPane.agent?.status} onFocusChange={setComposerFocused} />
                 </View>
               ) : null}
-              {inputMode === 'compose' && !agentPane ? (
-                <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 12, backgroundColor: colors.chrome }}>{composer}</View>
-              ) : null}
             </>
+          ) : null}
+          {typing && !agentPane ? (
+            <View style={{ flexDirection: 'row', alignItems: keysShown ? 'center' : 'flex-end', gap: 6, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 12, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.chrome }}>
+              {modeToggle}
+              {keysShown ? <View style={{ flex: 1, minWidth: 0 }}>{keyRow}</View> : composer}
+            </View>
           ) : null}
         </KeyboardInset>
       </SafeAreaView>
@@ -729,6 +738,7 @@ export default function TerminalScreen() {
         {bootstrap.data?.capabilities.terminalHistory === true ? (
           <MenuItem label="History" onPress={later(() => router.push({ pathname: '/terminal/history', params: { terminalId: terminalId ?? '', instance, title: workspaceLabel } }))} />
         ) : null}
+        {typing && !agentPane ? <MenuItem label="Snippets" onPress={later(() => setSnippetsOpen(true))} /> : null}
         {typing ? <MenuItem label="Paste clipboard" onPress={() => void pasteClipboard()} /> : null}
         {bootstrap.data?.capabilities.terminalHistory === true ? <MenuItem label="Copy last 50 lines" onPress={() => void copyOutput(50)} /> : null}
         {bootstrap.data?.capabilities.terminalHistory === true ? <MenuItem label="Copy full output" onPress={() => void copyOutput()} /> : null}
@@ -752,6 +762,7 @@ export default function TerminalScreen() {
         onPick={(text) => {
           setDraft(text);
           setSnippetsOpen(false);
+          if (inputMode === 'direct') toggleInputMode();
         }}
         onRun={runLine}
         onSave={(text) => updateSnippets(addSnippet(snippets, text, `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`))}

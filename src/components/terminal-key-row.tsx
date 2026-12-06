@@ -1,6 +1,7 @@
 // [INPUT]: the sticky Ctrl/Alt state and a press callback from the terminal screen.
 // [OUTPUT]: TerminalKeyRow — the terminal's one horizontally scrollable key row (Esc Tab Ctrl Alt ^C arrows Home End PgUp PgDn, an Fn page with F1-F12, shell symbols and, in a takeover, a Mouse toggle), plus a chevron that pages the row while keys are still off-screen.
-// [POS]: Always visible above the composer, keyboard up or down (2026-11-07: the library's own Android row is hidden so there is a single row).
+// [POS]: In a plain shell it fills the page's one bar row while the Keys side of the toggle is chosen; over an agent pane's Chat composer it is
+//        always visible, with its own pinned Compose/Direct toggle (2026-11-07: the library's own Android row is hidden so there is a single row).
 //        A key fires when the finger lifts (a swipe that scrolls the row never types anything: the ScrollView takes the
 //        touch and the press is cancelled); a held arrow/paging key fires once after HOLD_MS and then repeats.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
