@@ -389,7 +389,7 @@ export default function ChatsScreen() {
                     />
                   ),
                 )}
-                {hidden > 0 ? <MoreButton label={`Show more (${hidden} older hidden)`} onPress={() => setEarlierShown((count) => count + EARLIER_STEP)} /> : null}
+                {hidden > 0 ? <MoreButton label="Show more" onPress={() => setEarlierShown((count) => count + EARLIER_STEP)} /> : null}
               </View>
             ) : null}
           </Fade>
