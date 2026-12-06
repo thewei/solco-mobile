@@ -332,7 +332,7 @@ export class RdSession {
     }, PROBE_MS);
   }
 
-  private async negotiate(gen: number, params: { mode: RdMode; tier?: RdTier; fps?: 30 | 60; displayId?: string; idle?: boolean }): Promise<{ peer: RdPeer; sdp: string; state: RdSessionState } | null> {
+  private async negotiate(gen: number, params: { mode: RdMode; tier?: RdTier; fps?: 30 | 60; displayId?: string; idle?: boolean; windowId?: string }): Promise<{ peer: RdPeer; sdp: string; state: RdSessionState } | null> {
     const ice = this.opts.iceServers ? await this.opts.iceServers(this.attemptN).catch((): P2PIceServer[] => []) : [];
     if (gen !== this.generation) return null;
     const peer = this.opts.createPeer(ice, this.events(gen));
@@ -342,8 +342,24 @@ export class RdSession {
     if (gen !== this.generation) return void peer.close(), null;
     const offer: RdOffer = { protocol: RD_PROTOCOL, sdp, mode: params.mode, tier: params.tier, displayId: params.displayId, idle: params.idle };
     if (params.fps === 60) offer.fps = 60;
+    let sentViewport: RdViewport | null = null;
+    let sentStageWidth: number | undefined;
+    if (params.windowId) {
+      offer.windowId = params.windowId;
+      if (this.snap.fit.wanted && this.viewport && params.mode === 'full') {
+        const floor = this.appFloor?.windowId === params.windowId ? this.appFloor.width : 0;
+        sentViewport = this.viewport;
+        sentStageWidth = stageWidthFor(this.snap.fit.size, this.viewport, floor);
+        offer.viewport = sentViewport;
+        if (sentStageWidth !== undefined) offer.stageWidth = sentStageWidth;
+      }
+    }
     const answer = await this.opts.host.remoteDesktopSession(offer);
     if (gen !== this.generation) return void peer.close(), null;
+    if (params.windowId && sentViewport && answer.state.target === 'window' && answer.state.window?.id === params.windowId && answer.state.fitted) {
+      this.fitSent = `${params.windowId}|${JSON.stringify(sentViewport)}|${sentStageWidth}`;
+      this.fitSentFor = { win: params.windowId, stageWidth: sentStageWidth, vp: sentViewport };
+    }
     if (this.snap.reconnecting) this.t('answer');
     return { peer, sdp: answer.sdp, state: answer.state };
   }
@@ -582,8 +598,9 @@ export class RdSession {
           this.set({ reconnecting: null, degraded: false, streamURL: this.pendingStream ?? this.snap.streamURL });
           this.pendingStream = null;
           this.scheduleRestore();
-          // a new link of a window session starts idle: show the same window again
-          if (this.wantWindow) this.send.targetSelect('window', this.wantWindow);
+          // a new link of a window session starts idle on older Macs; skip target.select if the Mac already applied Offer.windowId
+          const alreadyOnWindow = this.snap.state?.target === 'window' && this.snap.state.window?.id === this.wantWindow;
+          if (this.wantWindow && !alreadyOnWindow) this.send.targetSelect('window', this.wantWindow);
         }
         if (this.snap.status === 'connecting' || this.snap.status === 'requesting') this.set({ status: 'live' });
         this.startPing();
@@ -829,7 +846,7 @@ export class RdSession {
       // direct LAN link keeps the chosen tier instead: the same Wi-Fi is usually still there, and 4 s of 720p is the blur
       // the user sees. A second attempt means it was not that simple, and goes light.
       const keepTier = this.lastLinkLocal && this.attemptN === 1 && this.restoreTier !== null;
-      const answer = await this.negotiate(gen, { ...params, tier: keepTier ? this.restoreTier ?? undefined : RECONNECT_TIER, idle: params.idle || this.wantWindow !== null });
+      const answer = await this.negotiate(gen, { ...params, tier: keepTier ? this.restoreTier ?? undefined : RECONNECT_TIER, idle: params.idle || this.wantWindow !== null, windowId: this.wantWindow ?? undefined });
       if (!answer) return;
       this.attemptAnswered = true;
       this.armAttemptTimer(gen, ATTEMPT_TIMEOUT_MS); // signalling is done: ICE gets the longer allowance

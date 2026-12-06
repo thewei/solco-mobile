@@ -1614,6 +1614,15 @@ export const rdOfferSchema = z.object({
   fps: z.union([z.literal(30), z.literal(60)]).optional(),
   /** Window mode: open without capturing anything; the first picture is the window chosen next. */
   idle: z.boolean().optional(),
+  /** Optional initial window + viewport/stageWidth so window reconnects fit & capture in one step. */
+  windowId: z.string().optional(),
+  viewport: z.object({
+    w: z.number(),
+    h: z.number(),
+    scale: z.number(),
+    insets: z.object({ top: z.number(), bottom: z.number(), left: z.number(), right: z.number() }).optional(),
+  }).optional(),
+  stageWidth: z.number().optional(),
 });
 export type RdOffer = z.infer<typeof rdOfferSchema>;
 

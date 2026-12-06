@@ -289,3 +289,47 @@ describe('Original then Fit in quick succession', () => {
     expect(r.peer.fits()).toEqual([{ type: 'window.fit.off' }, { type: 'window.fit', viewport: portrait, stageWidth: 390 }]);
   });
 });
+
+describe('Offer-merged windowId + viewport + stageWidth on reconnect', () => {
+  it('merges windowId, viewport and stageWidth into reconnect Offer and skips redundant target.select/window.fit', async () => {
+    const offers: Array<Record<string, unknown>> = [];
+    const peers: FakePeer[] = [];
+    const fittedObj = JSON.parse(fittedState);
+    const { type: _t, ...fittedSessionState } = fittedObj;
+    void _t;
+    let call = 0;
+    const session = new RdSession({
+      host: {
+        remoteDesktopSession: async (offer: Record<string, unknown>) => {
+          offers.push(offer);
+          call++;
+          if (call === 1) return { ...idleAnswer, state: { ...idleAnswer.state, mode: 'full' as const } };
+          return { ...answer, state: { ...answer.state, ...fittedSessionState, mode: 'full' as const } };
+        },
+      } as never,
+      createPeer: (_ice, events) => {
+        const p = new FakePeer(events);
+        peers.push(p);
+        return p;
+      },
+    });
+    await session.start({ mode: 'full', idle: true });
+    peers[0]!.events.onControlOpen();
+    session.setViewport(portrait);
+    peers[0]!.events.onControlText(windowState);
+    peers[0]!.events.onControlText(fittedState);
+    // Drop link to trigger reconnect
+    peers[0]!.events.onState('failed');
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(offers.length).toBeGreaterThanOrEqual(2);
+    const reconnectOffer = offers[1]!;
+    expect(reconnectOffer.windowId).toBe(fittedSessionState.window.id);
+    expect(reconnectOffer.viewport).toEqual(portrait);
+    expect(reconnectOffer.stageWidth).toBe(390);
+    // New peer opens control channel: Mac already applied windowId & fitted -> no redundant target.select or window.fit
+    const nextPeer = peers[1]!;
+    nextPeer.events.onControlOpen();
+    expect(nextPeer.sent().filter((m) => m.type === 'target.select')).toEqual([]);
+    expect(nextPeer.fits()).toEqual([]);
+  });
+});
