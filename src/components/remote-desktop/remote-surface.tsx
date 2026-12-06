@@ -11,7 +11,7 @@
 //        View-only sessions still pan and zoom; every pointer/scroll sink is dropped.
 // [PROTOCOL]: 变更时更新此头部
 import * as Haptics from 'expo-haptics';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, PixelRatio, StyleSheet, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withDecay, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -22,6 +22,10 @@ import { GestureEngine, type GestureMode, type Swipe3 } from '@/features/remote-
 import { containRect, fillHeightViewport, heightFill, IDENTITY_VIEWPORT, panBounds, pointsPerLayoutPixel, settleViewport, SHORT_FILL, toNormalized, zoomAt, type Size, type Viewport } from '@/features/remote-desktop/geometry';
 import type { RdSnapshot, RdSession } from '@/features/remote-desktop/session';
 import { RdVideo } from '@/lib/rd-native';
+
+const MemoRdVideo = memo(function MemoRdVideo({ streamURL }: { streamURL: string }) {
+  return <RdVideo streamURL={streamURL} style={StyleSheet.absoluteFill} />;
+});
 import { colors } from '@/theme/tokens';
 
 const TICK_MS = 50;
@@ -115,12 +119,13 @@ export function RemoteSurface({
   const box: Size = snap.state ? { w: frame.w / PixelRatio.get(), h: frame.h / PixelRatio.get() } : { w: fit.w, h: fit.h };
   const baseScale = box.w > 0 ? frameFit.w / box.w : 1;
   const terms = regionRenderTerms(view, content, region ?? FULL_REGION, frame);
-  useEffect(() => {
+  // Sync SharedValues in useLayoutEffect before paint so native/region frame-size transitions never flash 1 frame at the old scale.
+  useLayoutEffect(() => {
     kzSV.value = terms.kz;
     qxSV.value = terms.qx;
     qySV.value = terms.qy;
   }, [terms.kz, terms.qx, terms.qy, kzSV, qxSV, qySV]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     baseSV.value = baseScale;
     viewWSV.value = view.w;
     viewHSV.value = view.h;
@@ -296,10 +301,25 @@ export function RemoteSurface({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- applyViewport only touches refs and shared values
   }, [fill, view.w, view.h, content.w, content.h]);
 
-  useEffect(() => {
-    const id = setInterval(() => engine.tick(Date.now()), TICK_MS);
-    return () => clearInterval(id);
-  }, [engine]);
+  // Run the 50 ms long-press/right-click timer only while a finger is down or a right-click is pending (0 idle wakeups).
+  const tickTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const stopTick = () => {
+    if (tickTimer.current) clearInterval(tickTimer.current);
+    tickTimer.current = null;
+  };
+  const syncTick = () => {
+    if (engine.needsTick) {
+      if (!tickTimer.current) {
+        tickTimer.current = setInterval(() => {
+          engine.tick(Date.now());
+          if (!engine.needsTick) stopTick();
+        }, TICK_MS);
+      }
+    } else {
+      stopTick();
+    }
+  };
+  useEffect(() => stopTick, []);
 
   // A flicked scroll keeps gliding after the finger lifts: frames run only while the engine says it is moving.
   const glide = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -319,6 +339,7 @@ export function RemoteSurface({
   // A mode switch, link drop (Snug 5f386aa), or leaving the screen must not leave a gesture or button held on the Mac.
   useEffect(() => {
     stopGlide();
+    stopTick();
     engine.reset();
     placeCursor();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- placeCursor reads refs
@@ -327,6 +348,7 @@ export function RemoteSurface({
   useEffect(() => {
     if (!isReconnecting) return;
     stopGlide();
+    stopTick();
     engine.reset();
     placeCursor();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- placeCursor reads refs
@@ -388,6 +410,7 @@ export function RemoteSurface({
 
   const touches = (e: GestureResponderEvent) => {
     engine.update(e.nativeEvent.touches.map((t) => ({ x: t.locationX, y: t.locationY })), Date.now());
+    syncTick();
     if (engine.momentum) startGlide();
     const cur = vp.current;
     const echoed = echo.current;
@@ -441,7 +464,7 @@ export function RemoteSurface({
     >
       {snap.streamURL && view.w > 0 ? (
         <Animated.View style={[styles.video, { width: box.w, height: box.h, left: (view.w - box.w) / 2, top: (view.h - box.h) / 2 }, boxStyle]}>
-          <RdVideo streamURL={snap.streamURL} style={StyleSheet.absoluteFill} />
+          <MemoRdVideo streamURL={snap.streamURL} />
         </Animated.View>
       ) : null}
       {!snap.streamURL ? (
@@ -456,7 +479,7 @@ export function RemoteSurface({
         onTouchStart={touchStart}
         onTouchMove={touchMove}
         onTouchEnd={touchEnd}
-        onTouchCancel={() => (pad.current.ignore = false, engine.reset())}
+        onTouchCancel={() => (pad.current.ignore = false, stopTick(), engine.reset())}
         accessibilityLabel="Mac screen"
       />
     </View>

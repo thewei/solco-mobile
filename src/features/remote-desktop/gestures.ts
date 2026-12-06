@@ -251,6 +251,11 @@ export class GestureEngine {
     if (this.phase === 'two') this.moveTwo(a, b, now);
   }
 
+  /** True while a finger is down or a deferred right-click is pending (so the host only runs the 50 ms tick timer when needed). */
+  get needsTick(): boolean {
+    return this.phase === 'one' || this.pendingRight !== null;
+  }
+
   /** Drive long-press; call every ~50 ms while any finger is down. */
   tick(now: number): void {
     if (this.pendingRight && now - this.pendingRight.t >= GESTURE.doubleTapMs) this.flushRight();
