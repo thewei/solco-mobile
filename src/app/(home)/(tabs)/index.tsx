@@ -33,7 +33,7 @@ import { agentAge, flattenPanes, paneRoute, paneTitle, reportsAges, workingAge, 
 import { formatAgoShort } from '@/lib/format-time';
 import { useHostFeedback, useHostInstance, usePersonalAgentOverview, useTreeV3 } from '@/features/host/queries-v3';
 import { threadMatch, threadSections } from '@/features/host/thread-model';
-import { HOME_KIND_LABEL, kindEmptyText, serviceRows, terminalRows, type HomeKind } from '@/features/host/home-kind';
+import { groupByWorkspace, HOME_KIND_LABEL, kindEmptyText, serviceRows, terminalRows, type HomeKind, type ServiceRow } from '@/features/host/home-kind';
 import { HostV3Error } from '@/lib/host-client-v3';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import type { RouteLabel } from '@/lib/route-optimizer';
@@ -152,6 +152,14 @@ export default function ChatsScreen() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [kind, setKind] = useState<HomeKind>('agents');
   const [chosenWorkspace, setWorkspaceId] = useState<string | undefined>(undefined);
+  // Workspaces folded in the Terminal / Service lists (`kind:workspaceId`); a search or a single chosen Workspace shows everything.
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleFold = (key: string) =>
+    setFolded((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
   const [earlierShown, setEarlierShown] = useState(EARLIER_PAGE);
   // Pull-to-refresh owns the visible spinner; event-driven background refetches stay silent.
   const [refreshing, setRefreshing] = useState(false);
@@ -256,30 +264,42 @@ export default function ChatsScreen() {
       const text = kindEmptyText(kind, filtered);
       return <EmptyState flush icon={kind === 'terminal' ? IconTerminal2 : IconServer} title={text.title} text={text.text} />;
     }
+    const grouped = workspaceId === undefined;
+    const searching = query.trim() !== '';
+    const renderRow = (row: FlatPane | ServiceRow) =>
+      'service' in row ? (
+        <ThreadRow
+          key={row.service.id}
+          workspace={row.item.workspace.label}
+          title={row.service.title}
+          status="running"
+          caption={[row.service.detail, row.item.workspace.label].filter(Boolean).join(' · ')}
+          query={query}
+          onPress={() => openTerminal(row.item.pane)}
+        />
+      ) : (
+        <ThreadRow
+          key={row.pane.paneId}
+          workspace={row.workspace.label}
+          title={paneTitle(row.pane)}
+          caption={row.pane.cwd ?? row.workspace.label}
+          query={query}
+          onPress={() => openTerminal(row.pane)}
+        />
+      );
+    const groups = groupByWorkspace<FlatPane | ServiceRow>(rows, (row) => ('service' in row ? row.item.workspace : row.workspace));
     return (
       <Fade>
-        {kind === 'terminal'
-          ? terminals.map((item) => (
-              <ThreadRow
-                key={item.pane.paneId}
-                workspace={item.workspace.label}
-                title={paneTitle(item.pane)}
-                caption={item.pane.cwd ?? item.workspace.label}
-                query={query}
-                onPress={() => openTerminal(item.pane)}
-              />
-            ))
-          : services.map(({ item, service }) => (
-              <ThreadRow
-                key={service.id}
-                workspace={item.workspace.label}
-                title={service.title}
-                status="running"
-                caption={[service.detail, item.workspace.label].filter(Boolean).join(' · ')}
-                query={query}
-                onPress={() => openTerminal(item.pane)}
-              />
-            ))}
+        {groups.map(({ workspace, rows: inGroup }, index) => {
+          const key = `${kind}:${workspace.id}`;
+          const isFolded = grouped && !searching && folded.has(key);
+          return (
+            <View key={key}>
+              {grouped ? <Shelf label={workspace.label} count={String(inGroup.length)} after={index === 0 && blocked ? 'banner' : undefined} folded={isFolded} onToggle={searching ? undefined : () => toggleFold(key)} /> : null}
+              {isFolded ? null : inGroup.map(renderRow)}
+            </View>
+          );
+        })}
       </Fade>
     );
   };

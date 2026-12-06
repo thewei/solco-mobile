@@ -1,6 +1,6 @@
 // [INPUT]: titles, rows (glyph, label, optional description / detail / check / chevron) and a press handler per row.
 // [OUTPUT]: Section (an optional title over one rounded grouped fill, an optional footer), ListRow (a row of that fill),
-//           Shelf (the hairline-led label above a thread list), MoreButton (the dashed "Show more") and Hint (a quiet
+//           Shelf (the hairline-led label above a thread list; with `onToggle` it is a fold button with a chevron — Chats' Terminal / Service lists), MoreButton (the dashed "Show more") and Hint (a quiet
 //           explanatory line).
 // [POS]: The page-level list vocabulary of the redesign (designs/mobile-t3-redesign `.sect` / `.group` / `.lrow` / `.shelf` /
 //        `.hint`): Settings, Hosts, Workspaces, Workspace, Assistants, Changes controls. No dividers inside a group;
@@ -14,7 +14,7 @@ import { Text } from 'tamagui';
 import { Icon, type Glyph, type IconTone } from '@/components/icon';
 import { Fade } from '@/components/motion';
 import { Card, SectionLabel } from '@/components/section';
-import { IconCheck, IconChevronRight } from '@/theme/glyphs';
+import { IconCheck, IconChevronDown, IconChevronRight } from '@/theme/glyphs';
 import { colors, radii, spacing, type as typeScale } from '@/theme/tokens';
 
 export function Section({ title, footer, first = false, children }: { title?: string; footer?: string; first?: boolean; children: React.ReactNode }) {
@@ -163,12 +163,24 @@ export function SwitchRow({
  */
 const SHELF_TOP = { banner: 10, section: 6 } as const;
 
-export function Shelf({ label, count, after }: { label: string; count?: string; after?: keyof typeof SHELF_TOP }) {
-  return (
-    <View accessibilityRole="header" style={{ flexDirection: 'row', alignItems: 'center', gap: 8.75, marginTop: after ? SHELF_TOP[after] : 14, marginBottom: 5, paddingHorizontal: spacing.screen }}>
+export function Shelf({ label, count, after, folded, onToggle }: { label: string; count?: string; after?: keyof typeof SHELF_TOP; folded?: boolean; onToggle?: () => void }) {
+  const face = (
+    <>
+      {onToggle ? <Icon as={folded ? IconChevronRight : IconChevronDown} size="xs" tone="muted" /> : null}
       <Text color={colors.textMuted} fontSize={typeScale.label.fontSize} lineHeight={typeScale.label.lineHeight} fontWeight="500">{label}</Text>
       {count ? <Text color={colors.textMuted} fontSize={typeScale.label.fontSize} lineHeight={typeScale.label.lineHeight} fontWeight="400">{count}</Text> : null}
       <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
+    </>
+  );
+  const frame = { flexDirection: 'row', alignItems: 'center', gap: 8.75, marginTop: after ? SHELF_TOP[after] : 14, marginBottom: 5, paddingHorizontal: spacing.screen } as const;
+  // A foldable shelf is one button (the whole label row): tap folds or unfolds the rows under it.
+  return onToggle ? (
+    <Pressable accessibilityRole="button" accessibilityLabel={`${folded ? 'Expand' : 'Collapse'} ${label}`} accessibilityState={{ expanded: !folded }} onPress={onToggle} style={frame}>
+      {face}
+    </Pressable>
+  ) : (
+    <View accessibilityRole="header" style={frame}>
+      {face}
     </View>
   );
 }

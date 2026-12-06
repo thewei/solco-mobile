@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { TreePane, TreeWorkspace } from '@/contracts/host-v3';
 import type { FlatPane } from '@/features/host/pane-model';
-import { kindEmptyText, serviceRows, terminalRows } from '@/features/host/home-kind';
+import { groupByWorkspace, kindEmptyText, serviceRows, terminalRows } from '@/features/host/home-kind';
 
 const ws = (id: string, label: string): TreeWorkspace => ({ id, label, status: 'idle', tabs: [] });
 const solco = ws('w1', 'solco');
@@ -46,5 +46,20 @@ describe('kindEmptyText', () => {
   it('tells an empty list from a list the filters emptied', () => {
     expect(kindEmptyText('terminal', false).title).toBe('No terminals open');
     expect(kindEmptyText('service', true).title).toBe('No services match');
+  });
+});
+
+describe('groupByWorkspace', () => {
+  it('puts each Workspace once, in the order its first row appears, keeping the row order inside', () => {
+    const rows = [
+      flat(mobile, { paneId: 'm1', terminalId: 'tm1' }),
+      flat(solco, { paneId: 's1', terminalId: 'ts1' }),
+      flat(mobile, { paneId: 'm2', terminalId: 'tm2' }),
+    ];
+    const groups = groupByWorkspace(rows, (row) => row.workspace);
+    expect(groups.map((g) => [g.workspace.id, g.rows.map((r) => r.pane.paneId)])).toEqual([['w2', ['m1', 'm2']], ['w1', ['s1']]]);
+  });
+  it('is empty for no rows', () => {
+    expect(groupByWorkspace([], (row: FlatPane) => row.workspace)).toEqual([]);
   });
 });
