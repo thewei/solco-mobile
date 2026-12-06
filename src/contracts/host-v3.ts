@@ -1393,6 +1393,8 @@ export const sessionRowSchema = z.object({
   agent: z.string().min(1),
   title: z.string(),
   project: z.string().optional(),
+  /** The project folder; matched to a Workspace's `cwd` for the Chats filter. */
+  projectPath: z.string().optional(),
   /** epoch ms */
   updatedMs: z.number().int().nonnegative().optional(),
   messages: z.number().int().nonnegative().optional(),

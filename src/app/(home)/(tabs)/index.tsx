@@ -33,7 +33,7 @@ import { agentAge, flattenPanes, paneRoute, paneTitle, reportsAges, workingAge, 
 import { formatAgoShort } from '@/lib/format-time';
 import { useHostFeedback, useHostInstance, useHostSessions, usePersonalAgentOverview, useTreeV3 } from '@/features/host/queries-v3';
 import { nextSessionsLimit, sessionTitle } from '@/features/host/sessions-model';
-import { earlierEntries, earlierWorkspace, threadMatch, threadSections } from '@/features/host/thread-model';
+import { earlierEntries, earlierWorkspace, sessionInWorkspace, threadMatch, threadSections } from '@/features/host/thread-model';
 import { groupByWorkspace, HOME_KIND_LABEL, kindEmptyText, serviceRows, terminalRows, type HomeKind, type ServiceRow } from '@/features/host/home-kind';
 import { HostV3Error } from '@/lib/host-client-v3';
 import { useHostV3 } from '@/lib/host-v3-provider';
@@ -215,8 +215,12 @@ export default function ChatsScreen() {
   useBackHandler(searching, closeSearch);
 
   const topCount = (showPrimary ? 1 : 0) + sections.needsYou.length;
-  // The Mac's catalog has no Workspace to filter by: a chosen Workspace shows only its panes.
-  const history = useMemo(() => (historyServed && workspaceId === undefined ? (sessionList.data?.sessions ?? []) : []), [historyServed, workspaceId, sessionList.data]);
+  // The catalog has no Workspace of its own: a chosen Workspace keeps the sessions whose project folder is its folder (or inside it).
+  const history = useMemo(() => {
+    const rows = historyServed ? (sessionList.data?.sessions ?? []) : [];
+    const chosen = workspaceId === undefined ? undefined : workspaces.find((workspace) => workspace.id === workspaceId);
+    return chosen ? rows.filter((row) => sessionInWorkspace(row, chosen)) : rows;
+  }, [historyServed, workspaceId, workspaces, sessionList.data]);
   const earlierAll = useMemo(() => earlierEntries(sections.earlier, history), [sections.earlier, history]);
   const earlier = filtered ? earlierAll : earlierAll.slice(0, earlierShown);
   const hidden = earlierAll.length - earlier.length;
