@@ -19,7 +19,8 @@ import { ChatsFilterMenu } from '@/components/chats-filter-menu';
 import { EmptyState } from '@/components/empty-state';
 import { Fab, useFabCollapse } from '@/components/fab';
 import { Fade } from '@/components/motion';
-import { MoreButton, Shelf } from '@/components/list-group';
+import { OptionSheet } from '@/components/option-sheet';
+import { ListRow, MoreButton, Shelf } from '@/components/list-group';
 import { pullRefresh } from '@/components/pull-refresh';
 import { Screen } from '@/components/screen';
 import { SearchField } from '@/components/search-field';
@@ -31,6 +32,11 @@ import { blocksScreen, useFailureGrace } from '@/features/host/failure-grace';
 import { agoLabel } from '@/features/host/host-card-model';
 import { agentAge, flattenPanes, paneRoute, paneTitle, reportsAges, workingAge, type FlatPane } from '@/features/host/pane-model';
 import { formatAgoShort } from '@/lib/format-time';
+import { useToast } from '@/components/toast';
+import { useContinueSession } from '@/features/host/use-continue-session';
+import { useClosePane } from '@/features/host/use-close-pane';
+import { useTrashSession } from '@/features/host/use-trash-session';
+import type { SessionRow } from '@/contracts/host-v3';
 import { useHostFeedback, useHostInstance, useHostSessions, usePersonalAgentOverview, useTreeV3 } from '@/features/host/queries-v3';
 import { nextSessionsLimit, sessionTitle } from '@/features/host/sessions-model';
 import { earlierEntries, earlierWorkspace, sessionInWorkspace, threadMatch, threadSections } from '@/features/host/thread-model';
@@ -43,7 +49,7 @@ import { useDebounced } from '@/lib/use-debounced';
 import { usePhoneNetwork } from '@/lib/use-phone-network';
 import { useNow } from '@/lib/use-now';
 import { useChatPrefsStore } from '@/state/chat-prefs-store';
-import { IconEdit, IconFilter, IconInbox, IconFilterFilled, IconMessageCircle, IconSearch, IconServer, IconSparkles, IconTerminal2, IconWifiOff } from '@/theme/glyphs';
+import { IconEdit, IconFilter, IconInbox, IconFilterFilled, IconMessageCircle, IconPlayerPlay, IconSearch, IconServer, IconSparkles, IconSquareX, IconTerminal2, IconTrash, IconWifiOff } from '@/theme/glyphs';
 import { colors, type as typeScale } from '@/theme/tokens';
 
 /** How many settled chats the `Earlier` shelf shows before "Show more", and how many each tap adds. */
@@ -166,6 +172,13 @@ export default function ChatsScreen() {
   const historyServed = caps?.sessions === true && caps?.sessionConversation === true && kind === 'agents';
   const [sessionLimit, setSessionLimit] = useState<number | undefined>(undefined);
   const sessionList = useHostSessions(historyServed, useDebounced(query), sessionLimit);
+  // A long-press on a row opens its sheet: an open agent can be closed, an ended session continued or trashed.
+  type RowSheet = { pane: FlatPane['pane']; title: string } | { session: SessionRow };
+  const [rowSheet, setRowSheet] = useState<RowSheet | null>(null);
+  const { toast, show } = useToast();
+  const { served: closeServed, close } = useClosePane();
+  const { served: continueServed, continuing, resume } = useContinueSession(show, () => setRowSheet(null));
+  const { served: trashServed, busy: trashing, trash } = useTrashSession(show);
   // Pull-to-refresh owns the visible spinner; event-driven background refetches stay silent.
   const [refreshing, setRefreshing] = useState(false);
   const refresh = () => {
@@ -244,6 +257,7 @@ export default function ChatsScreen() {
       provider={item.pane.agent?.provider}
       query={query}
       onPress={() => open(item.pane)}
+      onLongPress={() => setRowSheet({ pane: item.pane, title: paneTitle(item.pane) })}
     />
   );
 
@@ -391,6 +405,7 @@ export default function ChatsScreen() {
                       time={agentAge(entry.pane.pane, now, agesKnown)}
                       query={query}
                       onPress={() => open(entry.pane.pane)}
+                      onLongPress={() => setRowSheet({ pane: entry.pane.pane, title: paneTitle(entry.pane.pane) })}
                     />
                   ) : (
                     <ThreadRow
@@ -402,6 +417,7 @@ export default function ChatsScreen() {
                       time={entry.session.updatedMs ? formatAgoShort(entry.session.updatedMs, now) : undefined}
                       query={query}
                       onPress={() => router.push({ pathname: '/session/[id]', params: { id: entry.session.id, title: sessionTitle(entry.session), agent: entry.session.agent, ...(entry.session.project ? { project: entry.session.project } : {}) } })}
+                      onLongPress={continueServed || trashServed ? () => setRowSheet({ session: entry.session }) : undefined}
                     />
                   );
                 })}
@@ -434,6 +450,27 @@ export default function ChatsScreen() {
       {kind === 'agents' && instance && launchKinds.length > 0 && !loading && !empty && !(blocked && !hasData) ? (
         <Fab label="New chat" icon={IconEdit} collapsed={fab.collapsed} onPress={() => router.push('/compose')} />
       ) : null}
+      {toast}
+      <OptionSheet visible={rowSheet !== null} title={rowSheet ? ('pane' in rowSheet ? rowSheet.title : sessionTitle(rowSheet.session)) : ''} onClose={() => setRowSheet(null)}>
+        {rowSheet && 'pane' in rowSheet ? (
+          <>
+            <ListRow icon={IconTerminal2} label="Open terminal" chevron={false} onPress={() => { const { pane } = rowSheet; setRowSheet(null); openTerminal(pane); }} />
+            {closeServed && instance ? (
+              <ListRow icon={IconSquareX} label="Close agent" danger chevron={false} onPress={() => { const { pane } = rowSheet; setRowSheet(null); close(instance, pane.paneId); }} />
+            ) : null}
+          </>
+        ) : null}
+        {rowSheet && 'session' in rowSheet ? (
+          <>
+            {continueServed ? (
+              <ListRow icon={IconPlayerPlay} label="Continue" description={continuing === rowSheet.session.id ? `Starting on ${hostName}…` : undefined} chevron={false} disabled={continuing !== null} onPress={() => void resume({ id: rowSheet.session.id, title: sessionTitle(rowSheet.session) })} />
+            ) : null}
+            {trashServed ? (
+              <ListRow icon={IconTrash} label="Move to Trash" danger chevron={false} disabled={continuing !== null || trashing} onPress={() => { const { session } = rowSheet; setRowSheet(null); void trash(session); }} />
+            ) : null}
+          </>
+        ) : null}
+      </OptionSheet>
       <ChatsFilterMenu visible={filterOpen} onClose={() => setFilterOpen(false)} workspaces={workspaces} workspaceId={workspaceId} onWorkspace={setWorkspaceId} kind={kind} onKind={setKind} />
     </Screen>
   );
