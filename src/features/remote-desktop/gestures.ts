@@ -61,6 +61,8 @@ export interface GestureEnv {
 
 export const GESTURE = {
   slop: 10,
+  /** Strict max travel (px) allowed for a single tap / long-press: any slight swipe/micro-scroll past this never mis-clicks. */
+  tapSlop: 6,
   tapMs: 300,
   doubleTapMs: 320,
   doubleTapDist: 32,
@@ -122,6 +124,8 @@ export class GestureEngine {
   private startT = 0;
   private last: Pt = { x: 0, y: 0 };
   private lastT = 0;
+  private maxTravel = 0;
+  private twoFromScroll = false;
   private pressed = false;
   private lastTap: { t: number; p: Pt } | null = null;
   private pos: Pt = { x: 0.5, y: 0.5 }; // last position the Mac was told about
@@ -245,8 +249,10 @@ export class GestureEngine {
     // two fingers
     if (this.phase === 'idle') return this.beginTwo(a, b, now);
     if (this.phase === 'one') {
-      if (this.pressed || this.oneMode === 'right' || this.oneMode === 'cursor' || this.oneMode === 'drag') return; // a gesture already owns the finger
-      return this.beginTwo(a, b, now);
+      if (this.pressed || this.oneMode === 'right' || this.oneMode === 'cursor' || this.oneMode === 'drag' || this.oneMode === 'armed') return; // a gesture already owns the finger
+      const wasScrolling = this.oneMode === 'scroll' || this.oneMode === 'panview';
+      if (this.oneMode === 'scroll') this.endScroll();
+      return this.beginTwo(a, b, now, wasScrolling);
     }
     if (this.phase === 'two') this.moveTwo(a, b, now);
   }
@@ -263,10 +269,11 @@ export class GestureEngine {
     if (now - this.startT < GESTURE.longPressMs) return;
     if (this.env.mode() === 'direct') {
       // Armed, like a phone's long press: lifting now is a right click, moving on drags with the left button.
-      if (!toNormalized(this.start, this.env.view(), this.env.content(), this.env.viewport())) {
+      if (this.maxTravel > GESTURE.tapSlop || !toNormalized(this.start, this.env.view(), this.env.content(), this.env.viewport())) {
         this.oneMode = 'ignore';
         return;
       }
+      this.lastTap = null;
       this.sink.haptic('press');
       this.oneMode = 'armed';
     } else {
@@ -307,6 +314,7 @@ export class GestureEngine {
     this.last = p;
     this.startT = now;
     this.lastT = now;
+    this.maxTravel = 0;
     this.panV = { x: 0, y: 0 };
     this.fling = null;
     this.resetSamples();
@@ -323,6 +331,8 @@ export class GestureEngine {
     const dy = p.y - this.last.y;
     this.last = p;
     this.lastT = now;
+    const travel = dist(p, this.start);
+    if (travel > this.maxTravel) this.maxTravel = travel;
     if (this.oneMode === 'ignore' || this.oneMode === 'right') return;
 
     if (this.oneMode === 'armed') {
@@ -333,7 +343,9 @@ export class GestureEngine {
       this.pressed = true;
       this.oneMode = 'drag';
     } else if (this.oneMode === 'pending') {
-      if (dist(p, this.start) <= GESTURE.slop) return;
+      const startThreshold = direct && viewport.zoom <= GESTURE.panZoom ? GESTURE.scrollStart : GESTURE.slop;
+      if (travel <= startThreshold) return;
+      this.lastTap = null;
       this.lastTap = null;
       if (direct && viewport.zoom > GESTURE.panZoom) {
         // Photo-viewer pan: the picture catches up with the slop it has not followed yet, then sticks to the finger.
@@ -418,6 +430,7 @@ export class GestureEngine {
     }
     if (this.oneMode !== 'pending') return;
     if (this.coastStopped) return; // the press only stopped a gliding page: it is not a click on what lies under it
+    if (this.maxTravel > GESTURE.tapSlop) return; // finger moved enough to be an aborted scroll, never mis-click
     if (now - this.startT > GESTURE.tapMs) return; // a held-still touch that was not a long press: nothing
     const { view, content, viewport } = this.envs();
     const p = direct ? toNormalized(this.start, view, content, viewport) : this.cursorPos;
@@ -432,10 +445,11 @@ export class GestureEngine {
 
   // ---- two fingers ----
 
-  private beginTwo(a: Pt, b: Pt, now: number) {
+  private beginTwo(a: Pt, b: Pt, now: number, fromScroll = false) {
     // a pending one-finger touch is dropped without a click
     this.phase = 'two';
     this.twoKind = 'pending';
+    this.twoFromScroll = fromScroll;
     this.c0 = this.cLast = centroid(a, b);
     this.d0 = this.dLast = dist(a, b);
     this.twoT = now;
@@ -565,7 +579,9 @@ export class GestureEngine {
   private finishTwo(now: number) {
     if (this.twoKind === 'scroll') this.startGlide(now);
     else if (this.twoKind === 'pinch') this.endScroll();
-    if (this.twoKind !== 'pending' || now - this.twoT > GESTURE.twoTapMs) return;
+    const fromScroll = this.twoFromScroll;
+    this.twoFromScroll = false;
+    if (fromScroll || this.twoKind !== 'pending' || now - this.twoT > GESTURE.twoTapMs) return;
     // Two-finger tap = right click: under the fingers (direct) or at the cursor (trackpad) — but only
     // after the double-tap window, because a second tap right behind it means "zoom", not "menu".
     const prev = this.pendingRight;

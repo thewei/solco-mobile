@@ -523,3 +523,51 @@ describe('two and three fingers', () => {
     expect(take().length).toBe(2); // a fresh tap is not swallowed
   });
 });
+
+describe('strict mutual exclusion between click, double-click, right-click and scroll', () => {
+  it('never mis-clicks on a short micro-swipe past tapSlop or a swipe that returns to start', () => {
+    const { g, take } = rig('direct');
+    g.update([at(500, 250)], 0);
+    g.update([at(500, 243)], 20);
+    g.update([], 40);
+    expect(take()).toEqual([]);
+
+    g.update([at(500, 250)], 100);
+    g.update([at(500, 243)], 120);
+    g.update([at(500, 250)], 140);
+    g.update([], 160);
+    expect(take()).toEqual([]);
+  });
+
+  it('scrolling clears prior tap memory so a tap right after scroll is a single click, never a double click', () => {
+    const { g, take } = rig('direct');
+    g.update([at(500, 250)], 0);
+    g.update([], 40);
+    expect(take()).toEqual(['move 0.50,0.50', 'left down x1 0.50,0.50', 'left up x1 0.50,0.50']);
+
+    g.update([at(500, 250)], 80);
+    g.update([at(500, 235)], 96);
+    g.update([at(500, 210)], 112);
+    g.update([], 140);
+    const scrollEvents = take();
+    expect(scrollEvents.some((e) => e.includes('left') || e.includes('right'))).toBe(false);
+
+    g.update([at(500, 250)], 180);
+    g.update([], 210);
+    expect(take()).toEqual(['move 0.50,0.50', 'left down x1 0.50,0.50', 'left up x1 0.50,0.50']);
+  });
+
+  it('a second finger brushing the screen during one-finger scroll never triggers a two-finger right-click', () => {
+    const { g, take } = rig('direct');
+    g.update([at(500, 250)], 0);
+    g.update([at(500, 230)], 16);
+    g.update([at(500, 210)], 32);
+    take();
+    g.update([at(500, 210), at(560, 210)], 48);
+    g.update([], 80);
+    g.tick(500);
+    const events = take();
+    expect(events).toContain('scroll 0,0 ended');
+    expect(events.some((e) => e.includes('right') || e.includes('left'))).toBe(false);
+  });
+});
