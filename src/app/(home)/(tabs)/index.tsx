@@ -124,7 +124,6 @@ function Wordmark({
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         <Text color={colors.text} fontSize={typeScale.appbar.fontSize} lineHeight={typeScale.appbar.lineHeight} fontWeight="700" letterSpacing={-0.2} numberOfLines={1} style={{ flexShrink: 0 }}>
           Solco
-          <Text color={colors.textMuted} fontSize={typeScale.appbar.fontSize} lineHeight={typeScale.appbar.lineHeight} fontWeight="400" letterSpacing={0}>{' Mobile'}</Text>
         </Text>
         {connecting ? <ConnectingChip /> : null}
       </View>
