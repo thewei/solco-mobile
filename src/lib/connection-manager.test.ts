@@ -784,6 +784,7 @@ describe('cellular LAN pruning', () => {
       probeTailcat: () => answer('fail'),
       apply: async (_id, decision) => {
         applied.push(decision);
+        return true;
       },
       refresh: () => undefined,
     });
@@ -812,7 +813,7 @@ describe('cellular LAN pruning', () => {
       },
       probeRelay: () => answer(90),
       probeTailcat: () => answer('fail'),
-      apply: async () => undefined,
+      apply: async () => true,
       refresh: () => undefined,
     });
     manager.signal({ t: 'network', network: 'cellular' });
