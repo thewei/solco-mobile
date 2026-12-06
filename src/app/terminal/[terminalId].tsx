@@ -624,7 +624,7 @@ export default function TerminalScreen() {
     <Screen
       back
       title="Terminal"
-      subtitle={Terminal ? ([workspaceLabel, controlling ? 'on this phone' : watching ? 'watching the Mac' : ''].filter(Boolean).join(' · ') || undefined) : undefined}
+      subtitle={Terminal ? workspaceLabel || undefined : undefined}
       actions={Terminal ? [{ icon: IconDotsVertical, label: 'More', onPress: () => setMenuOpen(true) }] : []}>
       <SafeAreaView edges={['bottom']} style={{ flex: 1, backgroundColor: colors.chrome }}>
         <KeyboardInset>
