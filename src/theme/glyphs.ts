@@ -11,11 +11,9 @@ export { default as IconAppWindow } from '@tabler/icons-react-native/IconAppWind
 export { default as IconArrowDown } from '@tabler/icons-react-native/IconArrowDown';
 export { default as IconArrowLeft } from '@tabler/icons-react-native/IconArrowLeft';
 export { default as IconArrowUp } from '@tabler/icons-react-native/IconArrowUp';
-export { default as IconArrowsHorizontal } from '@tabler/icons-react-native/IconArrowsHorizontal';
 export { default as IconArrowsLeftRight } from '@tabler/icons-react-native/IconArrowsLeftRight';
 export { default as IconArrowsMaximize } from '@tabler/icons-react-native/IconArrowsMaximize';
 export { default as IconArrowsMinimize } from '@tabler/icons-react-native/IconArrowsMinimize';
-export { default as IconArrowsVertical } from '@tabler/icons-react-native/IconArrowsVertical';
 export { default as IconBackspace } from '@tabler/icons-react-native/IconBackspace';
 export { default as IconBell } from '@tabler/icons-react-native/IconBell';
 export { default as IconBookmark } from '@tabler/icons-react-native/IconBookmark';
@@ -57,7 +55,6 @@ export { default as IconKeyboard } from '@tabler/icons-react-native/IconKeyboard
 export { default as IconLayoutGrid } from '@tabler/icons-react-native/IconLayoutGrid';
 export { default as IconLink } from '@tabler/icons-react-native/IconLink';
 export { default as IconLoader2 } from '@tabler/icons-react-native/IconLoader2';
-export { default as IconMenu2 } from '@tabler/icons-react-native/IconMenu2';
 export { default as IconMessage } from '@tabler/icons-react-native/IconMessage';
 export { default as IconMessageCircle } from '@tabler/icons-react-native/IconMessageCircle';
 export { default as IconMessageFilled } from '@tabler/icons-react-native/IconMessageFilled';

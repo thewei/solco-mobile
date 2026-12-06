@@ -13,7 +13,7 @@ export interface GatheringPeer {
 
 export function waitForUsableOffer(
   pc: GatheringPeer,
-  { timeoutMs, graceMs }: { timeoutMs: number; graceMs: number },
+  { timeoutMs, graceMs, hostGraceMs }: { timeoutMs: number; graceMs: number; hostGraceMs?: number },
 ): Promise<void> {
   // Hermes has no Promise.withResolvers.
   return new Promise<void>((resolve) => {
@@ -26,7 +26,12 @@ export function waitForUsableOffer(
     }
     pc.onicecandidate = (event) => {
       if (event.candidate === null) return finish();
-      if (grace === undefined && event.candidate.candidate.includes(' typ srflx')) grace = setTimeout(finish, graceMs);
+      if (grace !== undefined) return;
+      if (hostGraceMs !== undefined && event.candidate.candidate.includes(' typ host')) {
+        grace = setTimeout(finish, hostGraceMs);
+        return;
+      }
+      if (event.candidate.candidate.includes(' typ srflx')) grace = setTimeout(finish, graceMs);
     };
     pc.onicegatheringstatechange = () => {
       if (pc.iceGatheringState === 'complete') finish();

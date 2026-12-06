@@ -4,11 +4,16 @@
 //        switch, device nicknames, last-opened times and where the floating mode button rests. Preferences, not secrets: the store file lives beside the
 //        Home composer's last pick (prefs-store.ts). A damaged or foreign file degrades to the defaults.
 // [PROTOCOL]: 变更时更新此头部
+import type { RdMode, RdTier } from '@/contracts/host-v3';
 import { DEFAULT_DISPLAY_SIZE, parseDisplaySize, type DisplaySize } from './display-size';
 import type { Modifier, Shortcut } from './keys';
 
 export const MAX_PINNED = 12;
+export const MAX_PINNED_APPS = 24;
 const MODIFIERS: readonly string[] = ['Control', 'Alt', 'Shift', 'Meta'];
+const TIERS: readonly RdTier[] = ['smooth', 'standard', 'high'];
+
+export type RdTargetPref = 'window' | 'desktop';
 
 export interface RdPrefs {
   /** Shortcuts the user pinned; they sit one tap away above the dock. */
@@ -19,14 +24,20 @@ export interface RdPrefs {
   aliases: Record<string, string>;
   /** Epoch ms a device was last opened; the list shows recent ones first. */
   lastOpened: Record<string, number>;
-  /** Where the floating Touch/Trackpad button rests: the screen edge it snapped to and its height (0–1 of the screen). */
+  /** Where the floating Touch/Trackpad button rests: kept for backward-compat parsing. */
   modeButton: ModeButtonPos;
   /** Display Size on the Mac's Stage: Larger Text | Default | More Space. */
   displaySize: DisplaySize;
-  /** The per-app shortcut bar above the dock (on by default). */
+  /** The per-app shortcut bar inside the Keys tray (on by default). */
   appToolbar: boolean;
   /** Frame rate asked of the Mac: 30 (default) or the opt-in 60. */
   fps: 30 | 60;
+  /** Bundle IDs pinned to the top of the Apps library (Snug-aligned). */
+  pinnedApps: string[];
+  /** Remembered connection choices so tapping an online Mac connects in one tap. */
+  lastMode: RdMode;
+  lastTier: RdTier;
+  lastTarget: RdTargetPref;
 }
 
 export interface ModeButtonPos {
@@ -35,7 +46,20 @@ export interface ModeButtonPos {
 }
 
 export const DEFAULT_MODE_BUTTON: ModeButtonPos = { side: 'right', y: 0.42 };
-export const DEFAULT_PREFS: RdPrefs = { quickKeys: [], clipboardSync: false, aliases: {}, lastOpened: {}, modeButton: DEFAULT_MODE_BUTTON, displaySize: DEFAULT_DISPLAY_SIZE, appToolbar: true, fps: 30 };
+export const DEFAULT_PREFS: RdPrefs = {
+  quickKeys: [],
+  clipboardSync: false,
+  aliases: {},
+  lastOpened: {},
+  modeButton: DEFAULT_MODE_BUTTON,
+  displaySize: DEFAULT_DISPLAY_SIZE,
+  appToolbar: true,
+  fps: 30,
+  pinnedApps: [],
+  lastMode: 'full',
+  lastTier: 'standard',
+  lastTarget: 'window',
+};
 
 function parseModeButton(v: unknown): ModeButtonPos {
   if (typeof v !== 'object' || v === null) return DEFAULT_MODE_BUTTON;
@@ -65,6 +89,12 @@ export function parseRdPrefs(text: string | null): RdPrefs {
   try {
     const raw = JSON.parse(text) as Record<string, unknown>;
     const quick = Array.isArray(raw.quickKeys) ? raw.quickKeys.filter(isShortcut).slice(0, MAX_PINNED) : [];
+    const pinnedApps = Array.isArray(raw.pinnedApps)
+      ? [...new Set(raw.pinnedApps.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim()))].slice(0, MAX_PINNED_APPS)
+      : [];
+    const lastMode: RdMode = raw.lastMode === 'view' ? 'view' : 'full';
+    const lastTier: RdTier = typeof raw.lastTier === 'string' && TIERS.includes(raw.lastTier as RdTier) ? (raw.lastTier as RdTier) : 'standard';
+    const lastTarget: RdTargetPref = raw.lastTarget === 'desktop' ? 'desktop' : 'window';
     return {
       quickKeys: quick.map((s) => ({ label: s.label, mods: [...s.mods] as Modifier[], code: s.code })),
       clipboardSync: raw.clipboardSync === true,
@@ -74,6 +104,10 @@ export function parseRdPrefs(text: string | null): RdPrefs {
       displaySize: parseDisplaySize(raw.displaySize),
       appToolbar: raw.appToolbar !== false,
       fps: raw.fps === 60 ? 60 : 30,
+      pinnedApps,
+      lastMode,
+      lastTier,
+      lastTarget,
     };
   } catch {
     return DEFAULT_PREFS;
@@ -89,6 +123,14 @@ export function togglePinned(list: Shortcut[], s: Shortcut): Shortcut[] {
   const id = shortcutId(s);
   if (list.some((x) => shortcutId(x) === id)) return list.filter((x) => shortcutId(x) !== id);
   return list.length >= MAX_PINNED ? list : [...list, s];
+}
+
+/** Pin or unpin an app bundle ID in the Apps library. */
+export function togglePinnedApp(list: readonly string[], bundleId: string): string[] {
+  const id = bundleId.trim();
+  if (!id) return [...list];
+  if (list.includes(id)) return list.filter((x) => x !== id);
+  return list.length >= MAX_PINNED_APPS ? [...list] : [...list, id];
 }
 
 export function displayName(prefs: RdPrefs, id: string, fallback: string): string {

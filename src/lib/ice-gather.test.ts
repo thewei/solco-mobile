@@ -56,4 +56,14 @@ describe('waitForUsableOffer', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(await settled(wait)).toBe(true);
   });
+
+  it('settles quickly after the first host candidate when hostGraceMs is set (LAN/Tailscale)', async () => {
+    const pc = fakePeer();
+    const wait = waitForUsableOffer(pc, { ...options, hostGraceMs: 150 });
+    pc.onicecandidate?.({ candidate: { candidate: 'candidate:1 1 udp 1 192.168.1.2 5000 typ host' } });
+    await vi.advanceTimersByTimeAsync(149);
+    expect(await settled(wait)).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await settled(wait)).toBe(true);
+  });
 });

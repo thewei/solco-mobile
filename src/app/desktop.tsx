@@ -28,12 +28,12 @@ import { displayName, sortDevices } from '@/features/remote-desktop/prefs';
 import { hydrateRdPrefs, useRdPrefs } from '@/features/remote-desktop/prefs-store';
 import { hostId, recordRoute, type HostRecordV3 } from '@/lib/host-book';
 import { useHostV3 } from '@/lib/host-v3-provider';
-import { IconCheck, IconChevronRight, IconDeviceDesktop, IconPencil, IconPlus, IconTrash } from '@/theme/glyphs';
+import { IconCheck, IconChevronRight, IconDeviceDesktop, IconPencil, IconPlus, IconSettings, IconTrash } from '@/theme/glyphs';
 import { colors, radii } from '@/theme/tokens';
 
 const RECHECK_MS = 10_000;
 
-function DeviceRow({ record, name, active, outlined, probe, editing, busy, onOpen, onRename, onForget }: { record: HostRecordV3; name: string; active: boolean; /** Draw the active outline: with one computer there is nothing to tell apart. */ outlined: boolean; probe: ProbeState; editing: boolean; busy: boolean; onOpen: () => void; onRename: () => void; onForget: () => void }) {
+function DeviceRow({ record, name, active, outlined, probe, editing, busy, onOpen, onOptions, onRename, onForget }: { record: HostRecordV3; name: string; active: boolean; /** Draw the active outline: with one computer there is nothing to tell apart. */ outlined: boolean; probe: ProbeState; editing: boolean; busy: boolean; onOpen: () => void; onOptions: () => void; onRename: () => void; onForget: () => void }) {
   const status = cardStatus(active, probe);
   const online = probe === 'ok';
   return (
@@ -52,6 +52,11 @@ function DeviceRow({ record, name, active, outlined, probe, editing, busy, onOpe
         </YStack>
         {busy ? <ActivityIndicator color={colors.textMuted} /> : !editing && online ? <Icon as={IconChevronRight} tone="subtle" /> : null}
       </Tap>
+      {!editing && online ? (
+        <Tap role="button" accessibilityLabel={`Connection options for ${name}`} onPress={onOptions} width={40} height={40} borderRadius={20} alignItems="center" justifyContent="center" backgroundColor={colors.surface}>
+          <Icon as={IconSettings} size="sm" tone="muted" />
+        </Tap>
+      ) : null}
       {editing ? (
         <>
           <Tap role="button" accessibilityLabel={`Rename ${name}`} onPress={onRename} width={40} height={40} borderRadius={20} alignItems="center" justifyContent="center">
@@ -95,7 +100,7 @@ export default function DesktopDevicesScreen() {
   }, [hosts, probes, prefs]);
   const onlineCount = rows.filter((r) => probes[hostId(r)] === 'ok').length;
 
-  const open = async (record: HostRecordV3) => {
+  const open = async (record: HostRecordV3, autoConnect: boolean) => {
     const id = hostId(record);
     const probe = probes[id] ?? 'checking';
     const name = displayName(prefs, id, record.name || 'this computer');
@@ -122,7 +127,7 @@ export default function DesktopDevicesScreen() {
     try {
       if (id !== activeId) await switchTo(id);
       prefs.touchDevice(id);
-      router.push('/desktop-session');
+      router.push(autoConnect ? '/desktop-session?auto=1' : '/desktop-session');
     } finally {
       setOpening(null);
     }
@@ -162,7 +167,7 @@ export default function DesktopDevicesScreen() {
             const id = hostId(record);
             return (
               <Reveal key={id}>
-                <DeviceRow record={record} name={displayName(prefs, id, record.name || 'Paired computer')} active={id === activeId} outlined={rows.length > 1} probe={probes[id] ?? 'checking'} editing={editing} busy={opening === id} onOpen={() => void open(record)} onRename={() => setRenaming({ id, fallback: record.name || '', draft: prefs.aliases[id] ?? '' })} onForget={() => forget(record)} />
+                <DeviceRow record={record} name={displayName(prefs, id, record.name || 'Paired computer')} active={id === activeId} outlined={rows.length > 1} probe={probes[id] ?? 'checking'} editing={editing} busy={opening === id} onOpen={() => void open(record, true)} onOptions={() => void open(record, false)} onRename={() => setRenaming({ id, fallback: record.name || '', draft: prefs.aliases[id] ?? '' })} onForget={() => forget(record)} />
               </Reveal>
             );
           })}

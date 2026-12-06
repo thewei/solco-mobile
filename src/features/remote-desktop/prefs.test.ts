@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_PREFS, MAX_PINNED, displayName, parseRdPrefs, serializeRdPrefs, shortcutId, sortDevices, togglePinned } from './prefs';
+import { DEFAULT_PREFS, MAX_PINNED, MAX_PINNED_APPS, displayName, parseRdPrefs, serializeRdPrefs, shortcutId, sortDevices, togglePinned, togglePinnedApp } from './prefs';
 
 const copy = { label: '⌘C', mods: ['Meta'], code: 'KeyC' } as const;
 
@@ -43,5 +43,21 @@ describe('rd prefs', () => {
     expect(displayName(prefs, 'b', 'MacBook')).toBe('Studio');
     expect(displayName(prefs, 'x', 'MacBook')).toBe('MacBook');
     expect(sortDevices([{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }], prefs).map((d) => d.id)).toEqual(['c', 'a', 'b', 'd']);
+  });
+  it('persists pinned apps and last connection choices', () => {
+    const p = { ...DEFAULT_PREFS, pinnedApps: ['com.mitchellh.ghostty'], lastMode: 'view' as const, lastTier: 'high' as const, lastTarget: 'desktop' as const };
+    expect(parseRdPrefs(serializeRdPrefs(p))).toEqual(p);
+    expect(parseRdPrefs(JSON.stringify({ pinnedApps: ['a', ' ', 'a'], lastMode: 'bogus', lastTier: 'ultra', lastTarget: 'foo' }))).toMatchObject({
+      pinnedApps: ['a'],
+      lastMode: 'full',
+      lastTier: 'standard',
+      lastTarget: 'window',
+    });
+    const one = togglePinnedApp([], 'com.mitchellh.ghostty');
+    expect(one).toEqual(['com.mitchellh.ghostty']);
+    expect(togglePinnedApp(one, 'com.mitchellh.ghostty')).toEqual([]);
+    let capped: string[] = [];
+    for (let i = 0; i < MAX_PINNED_APPS + 3; i++) capped = togglePinnedApp(capped, `com.app.${i}`);
+    expect(capped).toHaveLength(MAX_PINNED_APPS);
   });
 });

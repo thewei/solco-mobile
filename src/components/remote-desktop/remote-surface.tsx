@@ -310,12 +310,21 @@ export function RemoteSurface({
   };
   useEffect(() => stopGlide, []);
 
-  // A mode switch or leaving the screen must not leave a button held on the Mac.
+  // A mode switch, link drop (Snug 5f386aa), or leaving the screen must not leave a gesture or button held on the Mac.
   useEffect(() => {
+    stopGlide();
     engine.reset();
     placeCursor();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- placeCursor reads refs
   }, [engine, gestureMode]);
+  const isReconnecting = snap.reconnecting !== null;
+  useEffect(() => {
+    if (!isReconnecting) return;
+    stopGlide();
+    engine.reset();
+    placeCursor();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- placeCursor reads refs
+  }, [engine, isReconnecting]);
   useEffect(
     () => () => {
       engine.reset();

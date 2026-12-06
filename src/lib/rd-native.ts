@@ -17,6 +17,7 @@ import { waitForUsableOffer } from '@/lib/ice-gather';
 
 const GATHER_TIMEOUT_MS = 4_000;
 const GATHER_SRFLX_GRACE_MS = 1_000;
+const GATHER_HOST_GRACE_MS = 150;
 const DISCONNECT_GRACE_MS = 2_500;
 
 interface ChannelLike {
@@ -127,7 +128,11 @@ export function getRdPeerFactory(): RdPeerFactory | null {
           if (d instanceof ArrayBuffer) events.onTransferData?.(new Uint8Array(d));
           else if (ArrayBuffer.isView(d)) events.onTransferData?.(new Uint8Array(d.buffer, d.byteOffset, d.byteLength));
         };
-        const gathered = waitForUsableOffer(pc, { timeoutMs: GATHER_TIMEOUT_MS, graceMs: GATHER_SRFLX_GRACE_MS });
+        const gathered = waitForUsableOffer(pc, {
+          timeoutMs: GATHER_TIMEOUT_MS,
+          graceMs: GATHER_SRFLX_GRACE_MS,
+          hostGraceMs: iceServers.length === 0 ? GATHER_HOST_GRACE_MS : undefined,
+        });
         await pc.setLocalDescription(await pc.createOffer({}));
         await gathered;
         const sdp = pc.localDescription?.sdp;

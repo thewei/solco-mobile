@@ -6,9 +6,19 @@
 // [PROTOCOL]: 变更时更新此头部
 import { create } from 'zustand';
 
+import type { RdMode, RdTier } from '@/contracts/host-v3';
 import type { DisplaySize } from './display-size';
 import type { Shortcut } from './keys';
-import { DEFAULT_PREFS, parseRdPrefs, serializeRdPrefs, togglePinned, type ModeButtonPos, type RdPrefs } from './prefs';
+import {
+  DEFAULT_PREFS,
+  parseRdPrefs,
+  serializeRdPrefs,
+  togglePinned,
+  togglePinnedApp,
+  type ModeButtonPos,
+  type RdPrefs,
+  type RdTargetPref,
+} from './prefs';
 
 const FILE = 'rd-prefs.json';
 
@@ -20,23 +30,40 @@ async function file() {
 interface State extends RdPrefs {
   setClipboardSync(on: boolean): void;
   togglePin(s: Shortcut): void;
+  togglePinApp(bundleId: string): void;
   rename(id: string, name: string): void;
   touchDevice(id: string): void;
   setModeButton(pos: ModeButtonPos): void;
   setDisplaySize(size: DisplaySize): void;
   setAppToolbar(on: boolean): void;
   setFps(fps: 30 | 60): void;
+  setLastConnect(patch: { mode?: RdMode; tier?: RdTier; target?: RdTargetPref }): void;
 }
 
 let touched = false;
 
 function persist(get: () => State): void {
-  const { quickKeys, clipboardSync, aliases, lastOpened, modeButton, displaySize, appToolbar, fps } = get();
+  const { quickKeys, clipboardSync, aliases, lastOpened, modeButton, displaySize, appToolbar, fps, pinnedApps, lastMode, lastTier, lastTarget } = get();
   void (async () => {
     try {
       const f = await file();
       if (!f.exists) f.create();
-      f.write(serializeRdPrefs({ quickKeys, clipboardSync, aliases, lastOpened, modeButton, displaySize, appToolbar, fps }));
+      f.write(
+        serializeRdPrefs({
+          quickKeys,
+          clipboardSync,
+          aliases,
+          lastOpened,
+          modeButton,
+          displaySize,
+          appToolbar,
+          fps,
+          pinnedApps,
+          lastMode,
+          lastTier,
+          lastTarget,
+        }),
+      );
     } catch {
       // keep the in-memory value; the next change retries
     }
@@ -53,6 +80,7 @@ export const useRdPrefs = create<State>((set, get) => {
     ...DEFAULT_PREFS,
     setClipboardSync: (on) => change(() => ({ clipboardSync: on })),
     togglePin: (shortcut) => change((s) => ({ quickKeys: togglePinned(s.quickKeys, shortcut) })),
+    togglePinApp: (bundleId) => change((s) => ({ pinnedApps: togglePinnedApp(s.pinnedApps, bundleId) })),
     rename: (id, name) =>
       change((s) => {
         const aliases = { ...s.aliases };
@@ -65,6 +93,12 @@ export const useRdPrefs = create<State>((set, get) => {
     setDisplaySize: (displaySize) => change(() => ({ displaySize })),
     setAppToolbar: (appToolbar) => change(() => ({ appToolbar })),
     setFps: (fps) => change(() => ({ fps })),
+    setLastConnect: ({ mode, tier, target }) =>
+      change((s) => ({
+        lastMode: mode ?? s.lastMode,
+        lastTier: tier ?? s.lastTier,
+        lastTarget: target ?? s.lastTarget,
+      })),
   };
 });
 

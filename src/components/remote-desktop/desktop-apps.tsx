@@ -27,11 +27,12 @@ import { SearchField } from '@/components/search-field';
 import { Segmented } from '@/components/segmented';
 import { Tap } from '@/components/tap';
 import type { RdApp, RdWindow } from '@/contracts/host-v3';
-import { allApps, appWindows, keepRunningOrder, runningApps, type RunningApp } from '@/features/remote-desktop/apps-library';
+import { allApps, appWindows, keepRunningOrder, runningApps, splitRunningApps, type RunningApp } from '@/features/remote-desktop/apps-library';
 import { GONE_COPY, OPEN_FAILURE_COPY, searchCatalog, windowTag } from '@/features/remote-desktop/apps-search';
+import { hydrateRdPrefs, useRdPrefs } from '@/features/remote-desktop/prefs-store';
 import { ActionRow, Group } from '@/components/remote-desktop/remote-controls';
 import type { RdSession, RdSnapshot } from '@/features/remote-desktop/session';
-import { IconAlertTriangle, IconAppWindow, IconChevronRight, IconDeviceDesktop, IconDotsVertical, IconPower, IconSquarePlus, IconSquareX } from '@/theme/glyphs';
+import { IconAlertTriangle, IconAppWindow, IconBookmark, IconChevronRight, IconDeviceDesktop, IconDotsVertical, IconPower, IconSquarePlus, IconSquareX } from '@/theme/glyphs';
 import { colors, radii } from '@/theme/tokens';
 
 /** The list of open windows is re-read while the page is on screen (names only; the Mac answers in milliseconds). */
@@ -197,7 +198,14 @@ const GRID_COLS = 4;
  * phone's home screen, the first thing under the thumb). All: the icon grid, four to a row. Searching either: the flat
  * hits, windows and apps together, so one word finds either.
  */
-function rowsOf(running: readonly RunningApp[], apps: readonly RdApp[], query: string, tab: 'running' | 'all'): Row[] {
+function rowsOf(
+  running: readonly RunningApp[],
+  apps: readonly RdApp[],
+  query: string,
+  tab: 'running' | 'all',
+  currentBundleId: string | undefined,
+  pinnedApps: readonly string[],
+): Row[] {
   const rows: Row[] = [];
   const q = query.trim();
   if (q) {
@@ -213,7 +221,20 @@ function rowsOf(running: readonly RunningApp[], apps: readonly RdApp[], query: s
     return rows;
   }
   if (tab === 'running') {
-    for (const r of running) rows.push({ key: `app-${r.key}`, kind: 'app', running: r });
+    const { current, pinned, others } = splitRunningApps(running, currentBundleId, pinnedApps);
+    const hasGroups = current !== null || pinned.length > 0;
+    if (current) {
+      rows.push({ key: 'shelf-current', kind: 'shelf', title: 'Current app', count: '' });
+      rows.push({ key: `app-${current.key}`, kind: 'app', running: current });
+    }
+    if (pinned.length > 0) {
+      rows.push({ key: 'shelf-pinned', kind: 'shelf', title: 'Pinned', count: String(pinned.length) });
+      for (const r of pinned) rows.push({ key: `app-${r.key}`, kind: 'app', running: r });
+    }
+    if (others.length > 0) {
+      if (hasGroups) rows.push({ key: 'shelf-others', kind: 'shelf', title: 'Other apps', count: String(others.length) });
+      for (const r of others) rows.push({ key: `app-${r.key}`, kind: 'app', running: r });
+    }
     return rows;
   }
   rows.push({ key: 'shelf-all', kind: 'shelf', title: 'All applications', count: String(apps.length) });
@@ -222,12 +243,14 @@ function rowsOf(running: readonly RunningApp[], apps: readonly RdApp[], query: s
 }
 
 /** One app's card: its name and icon on top, its own windows as thumbnail cards under it. */
-function AppCard({ session, running, icons, thumbs, full, onPick, onDesktop, onActions, hasNewWindow, onNewWindow }: {
+function AppCard({ session, running, icons, thumbs, full, pinned, onTogglePin, onPick, onDesktop, onActions, hasNewWindow, onNewWindow }: {
   session: RdSession;
   running: RunningApp;
   icons: Record<string, string>;
   thumbs: Record<string, string>;
   full: boolean;
+  pinned: boolean;
+  onTogglePin?: () => void;
   onPick: (id: string) => void;
   onDesktop: () => void;
   onActions: (t: Target) => void;
@@ -242,13 +265,18 @@ function AppCard({ session, running, icons, thumbs, full, onPick, onDesktop, onA
         <AppIcon session={session} bundleId={bundleId} png={bundleId ? icons[bundleId] : undefined} size={30} />
         <Text color={colors.text} fontSize={15} fontWeight="700" flex={1} numberOfLines={1}>{running.app}</Text>
         <Text color={colors.textSubtle} fontSize={12}>{wins.length === 1 ? '1 window' : `${wins.length} windows`}</Text>
+        {bundleId && onTogglePin ? (
+          <Tap role="button" accessibilityLabel={pinned ? `Unpin ${running.app}` : `Pin ${running.app}`} onPress={onTogglePin} width={40} height={40} borderRadius={20} alignItems="center" justifyContent="center">
+            <Icon as={IconBookmark} size="sm" tone={pinned ? 'accent' : 'subtle'} />
+          </Tap>
+        ) : null}
         {full && bundleId && hasNewWindow ? (
-          <Tap role="button" accessibilityLabel={`New window in ${running.app}`} onPress={() => onNewWindow(bundleId)} width={44} height={44} borderRadius={22} alignItems="center" justifyContent="center">
+          <Tap role="button" accessibilityLabel={`New window in ${running.app}`} onPress={() => onNewWindow(bundleId)} width={40} height={40} borderRadius={20} alignItems="center" justifyContent="center">
             <Icon as={IconSquarePlus} size="sm" tone="subtle" />
           </Tap>
         ) : null}
         {full && bundleId ? (
-          <Tap role="button" accessibilityLabel={`Actions for ${running.app}`} onPress={() => onActions({ kind: 'window', windowId: wins[0]!.id, app: running.app, bundleId })} width={44} height={44} marginRight={-10} borderRadius={22} alignItems="center" justifyContent="center">
+          <Tap role="button" accessibilityLabel={`Actions for ${running.app}`} onPress={() => onActions({ kind: 'window', windowId: wins[0]!.id, app: running.app, bundleId })} width={40} height={40} marginRight={-10} borderRadius={20} alignItems="center" justifyContent="center">
             <Icon as={IconDotsVertical} size="sm" tone="subtle" />
           </Tap>
         ) : null}
@@ -338,8 +366,12 @@ export function DesktopApps({ session, snap, computer, onBack, onDesktop, onPick
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<'running' | 'all'>('running');
   const [actions, setActions] = useState<Target | null>(null);
+  const pinnedApps = useRdPrefs((p) => p.pinnedApps);
+  const togglePinApp = useRdPrefs((p) => p.togglePinApp);
+  useEffect(() => void hydrateRdPrefs(), []);
   const full = snap.mode === 'full';
   const { windows, apps, icons, thumbs, opening, openFailed, gone } = snap.windows;
+  const currentBundleId = snap.state?.target === 'window' ? snap.state.window?.bundleId : undefined;
   const live = !snap.reconnecting;
 
   useEffect(() => {
@@ -369,7 +401,7 @@ export function DesktopApps({ session, snap, computer, onBack, onDesktop, onPick
   }, []);
   const installed = useMemo(() => allApps(apps ?? []), [apps]);
   const searching = query.trim().length > 0;
-  const rows = useMemo(() => rowsOf(running, full ? installed : [], query, tab), [running, installed, query, tab, full]);
+  const rows = useMemo(() => rowsOf(running, full ? installed : [], query, tab, currentBundleId, pinnedApps), [running, installed, query, tab, full, currentBundleId, pinnedApps]);
 
   if (opening || openFailed) return <Launching session={session} snap={snap} onBack={() => session.dismissOpenFailure()} onDesktop={onDesktop} />;
 
@@ -428,6 +460,7 @@ export function DesktopApps({ session, snap, computer, onBack, onDesktop, onPick
                 );
               }
               if (item.kind === 'app') {
+                const bid = item.running.bundleId;
                 return (
                   <AppCard
                     session={session}
@@ -435,10 +468,12 @@ export function DesktopApps({ session, snap, computer, onBack, onDesktop, onPick
                     icons={icons}
                     thumbs={thumbs}
                     full={full}
+                    pinned={bid != null && pinnedApps.includes(bid)}
+                    onTogglePin={bid ? () => togglePinApp(bid) : undefined}
                     onPick={(id) => (session.selectWindow(id), onPicked())}
                     onDesktop={onDesktop}
                     onActions={setActions}
-                    hasNewWindow={item.running.bundleId != null && !snap.windows.noNewWindow.includes(item.running.bundleId)}
+                    hasNewWindow={bid != null && !snap.windows.noNewWindow.includes(bid)}
                     onNewWindow={(bundleId) => session.newWindow(bundleId)}
                   />
                 );

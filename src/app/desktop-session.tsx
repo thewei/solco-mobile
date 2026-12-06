@@ -5,8 +5,8 @@
 //        the Mac's user approves each request (unless they switched approval off), may downgrade Control to
 //        View only, and can end it from the Mac. Navigation stays client-local.
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ScrollView, Text, XStack, YStack } from 'tamagui';
@@ -27,7 +27,7 @@ import { confirmAction } from '@/lib/confirm-action';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { useBackHandler } from '@/lib/use-back-handler';
 import { displayName } from '@/features/remote-desktop/prefs';
-import { useRdPrefs } from '@/features/remote-desktop/prefs-store';
+import { hydrateRdPrefs, useRdPrefs } from '@/features/remote-desktop/prefs-store';
 import { IconAppWindow, IconClick, IconDeviceDesktop, IconEye } from '@/theme/glyphs';
 import { colors, radii } from '@/theme/tokens';
 
@@ -50,21 +50,46 @@ function Choice({ icon, title, hint, selected, onPress }: { icon: typeof IconEye
 }
 
 export default function DesktopSessionScreen() {
+  const router = useRouter();
+  const { auto } = useLocalSearchParams<{ auto?: string }>();
+  const autoConnect = auto === '1';
   const { bootstrap } = useHostInstance();
   const supported = bootstrap.data?.capabilities.remoteDesktop === true;
   const info = useRemoteDesktopInfo(supported);
   const { session, snap, supported: webrtc, start, end } = useRemoteDesktop();
-  const [mode, setMode] = useState<RdMode>('full');
-  const [tier, setTier] = useState<RdTier>('standard');
   const { hosts, activeId } = useHostV3();
   const prefs = useRdPrefs();
+  const [mode, setMode] = useState<RdMode>(() => prefs.lastMode);
+  const [tier, setTier] = useState<RdTier>(() => prefs.lastTier);
   const record = hosts.find((h) => hostId(h) === activeId);
   const computer = activeId ? displayName(prefs, activeId, record?.name || 'your Mac') : 'your Mac';
   // Window mode (a Mac that offers it): the session begins on the Apps page; `choosing` brings it back over a live window.
   const windowsOk = info.data?.capabilities?.windows === true;
-  const [show, setShow] = useState<'window' | 'desktop' | null>(null);
+  const [show, setShow] = useState<'window' | 'desktop' | null>(() => prefs.lastTarget);
   const showWindow = (show ?? (windowsOk ? 'window' : 'desktop')) === 'window' && windowsOk;
   const [choosing, setChoosing] = useState(false);
+  const autoStarted = useRef(false);
+
+  useEffect(() => void hydrateRdPrefs(), []);
+
+  const connectNow = useCallback(
+    (nextMode: RdMode, nextTier: RdTier, nextShowWindow: boolean) => {
+      prefs.setLastConnect({ mode: nextMode, tier: nextTier, target: nextShowWindow ? 'window' : 'desktop' });
+      void start(nextMode, nextTier, undefined, nextShowWindow);
+    },
+    [prefs, start],
+  );
+
+  // One-tap direct connect from the device list: skip the lobby when the Mac is ready.
+  const state = info.data?.state;
+  useEffect(() => {
+    if (!autoConnect || autoStarted.current || !supported || !webrtc) return;
+    if (snap.status !== 'idle') return;
+    if (state !== 'ready' && state !== 'busy') return;
+    autoStarted.current = true;
+    const useWindow = prefs.lastTarget === 'window' && windowsOk;
+    connectNow(prefs.lastMode, prefs.lastTier, useWindow);
+  }, [autoConnect, supported, webrtc, snap.status, state, windowsOk, prefs.lastMode, prefs.lastTier, prefs.lastTarget, connectNow]);
 
   // Coming back to the lobby (e.g. after the Mac ended it) re-reads readiness.
   useFocusEffect(
@@ -72,6 +97,11 @@ export default function DesktopSessionScreen() {
       if (supported) void info.refetch();
     }, [supported]), // eslint-disable-line react-hooks/exhaustive-deps
   );
+
+  const handleEnd = useCallback(() => {
+    end();
+    if (autoConnect) router.back();
+  }, [end, autoConnect, router]);
 
   const activeSession = snap.status === 'connecting' || snap.status === 'live';
   useBackHandler(activeSession, () => {
@@ -84,7 +114,7 @@ export default function DesktopSessionScreen() {
       message: 'Your Remote Desktop session will end.',
       confirmLabel: 'Disconnect',
       destructive: true,
-      onConfirm: () => end(),
+      onConfirm: () => handleEnd(),
     });
   });
 
@@ -96,16 +126,15 @@ export default function DesktopSessionScreen() {
           session={session}
           snap={snap}
           computer={computer}
-          onBack={() => (none ? end() : setChoosing(false))}
+          onBack={() => (none ? handleEnd() : setChoosing(false))}
           onDesktop={() => (session.selectDesktop(), setChoosing(false))}
           onPicked={() => setChoosing(false)}
         />
       );
     }
-    return <RemoteLive session={session} snap={snap} onEnd={end} windowsOk={windowsOk} mediaOk={info.data?.capabilities?.clipboardMedia === true} flingOk={info.data?.capabilities?.scrollFling === true} regionOk={info.data?.capabilities?.region === true} nativeOk={info.data?.capabilities?.native === true} onChooseApp={() => setChoosing(true)} />;
+    return <RemoteLive session={session} snap={snap} onEnd={handleEnd} windowsOk={windowsOk} mediaOk={info.data?.capabilities?.clipboardMedia === true} flingOk={info.data?.capabilities?.scrollFling === true} regionOk={info.data?.capabilities?.region === true} nativeOk={info.data?.capabilities?.native === true} onChooseApp={() => setChoosing(true)} />;
   }
 
-  const state = info.data?.state;
   const copy = state ? STATE_COPY[state] : null;
   const needsAccessibility = info.data && !info.data.permissions.accessibility;
   const requesting = snap.status === 'requesting';
@@ -188,7 +217,7 @@ export default function DesktopSessionScreen() {
                 <PillButton tone="soft" label="Cancel" onPress={end} />
               </YStack>
             ) : (
-              <PillButton label="Connect" fill disabled={!canConnect} onPress={() => void start(mode, tier, undefined, showWindow)} />
+              <PillButton label="Connect" fill disabled={!canConnect} onPress={() => connectNow(mode, tier, showWindow)} />
             )}
           </>
         )}

@@ -57,3 +57,28 @@ export function keepRunningOrder(shown: readonly RunningApp[], fresh: readonly R
   const known = new Set(shown.map((r) => r.key));
   return [...kept, ...fresh.filter((r) => !known.has(r.key))];
 }
+
+/**
+ * Splits running apps into Snug-aligned sections: the currently active app (if any), pinned apps, and the rest.
+ * Preserves the caller's relative order within each bucket.
+ */
+export function splitRunningApps(
+  running: readonly RunningApp[],
+  currentBundleId: string | undefined,
+  pinnedApps: readonly string[],
+): { current: RunningApp | null; pinned: RunningApp[]; others: RunningApp[] } {
+  const pinSet = new Set(pinnedApps);
+  let current: RunningApp | null = null;
+  const pinned: RunningApp[] = [];
+  const others: RunningApp[] = [];
+  for (const r of running) {
+    if (currentBundleId && r.bundleId === currentBundleId && current === null) {
+      current = r;
+    } else if (r.bundleId && pinSet.has(r.bundleId)) {
+      pinned.push(r);
+    } else {
+      others.push(r);
+    }
+  }
+  return { current, pinned, others };
+}
