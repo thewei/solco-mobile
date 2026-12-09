@@ -95,4 +95,22 @@ describe('architecture invariants', () => {
     expect(contracts?.noComments).toContain("'solco.bearer'");
     expect(client?.noComments).toContain('V3_BEARER_SUBPROTOCOL');
   });
+
+  it('forbids features/ from importing upward from @/app/', () => {
+    const violators = sourceFiles
+      .filter((f) => f.rel.startsWith('features/') && /['"]@\/app\//.test(f.noComments))
+      .map((f) => f.rel);
+    expect(violators).toEqual([]);
+  });
+
+  it('keeps src/contracts/ free of explicit any and raw JSON.parse', () => {
+    const anyViolators = sourceFiles
+      .filter((f) => f.rel.startsWith('contracts/') && /(:\s*any\b|\bas\s+any\b)/.test(f.noComments))
+      .map((f) => f.rel);
+    const jsonViolators = sourceFiles
+      .filter((f) => f.rel.startsWith('contracts/') && /\bJSON\.parse\b/.test(f.noComments))
+      .map((f) => f.rel);
+    expect(anyViolators).toEqual([]);
+    expect(jsonViolators).toEqual([]);
+  });
 });

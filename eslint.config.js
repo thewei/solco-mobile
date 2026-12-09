@@ -140,10 +140,34 @@ module.exports = defineConfig([
       ],
     },
   },
-  // Contracts & Theme layers: bottom of dependency DAG
+  // Feature layer (src/features) boundaries: never import upward from app screens
+  {
+    files: ['src/features/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { group: ['@/app/*'], message: 'Features must not import upward from app screens.' },
+          ],
+        },
+      ],
+    },
+  },
+  // Contracts & Theme layers: bottom of dependency DAG, strict typing & pure schemas
   {
     files: ['src/contracts/**/*.{ts,tsx}', 'src/theme/**/*.{ts,tsx}'],
+    ignores: ['src/**/*.test.{ts,tsx}'],
     rules: {
+      '@typescript-eslint/no-explicit-any': 'error',
+      'no-restricted-properties': [
+        'error',
+        {
+          object: 'JSON',
+          property: 'parse',
+          message: 'Keep src/contracts/ pure schemas; parse untrusted JSON inside try/catch in lib/ or features/.',
+        },
+      ],
       'no-restricted-imports': [
         'error',
         {
