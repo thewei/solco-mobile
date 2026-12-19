@@ -7,6 +7,7 @@
 //        Thumbnails use SWR over an O(1) LRU cache and adaptive physical-pixel width; unmounting a card cancels only
 //        in-flight fetches so scroll-back is instant. Icons and thumbnails stay in memory and are never logged.
 // [PROTOCOL]: 变更时更新此头部
+import * as Haptics from 'expo-haptics';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, PixelRatio, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -71,15 +72,19 @@ const AppIcon = memo(function AppIcon({ session, bundleId, size }: { session: Rd
   );
 });
 
+const tick = () => void Haptics.selectionAsync().catch(() => {});
+
 const WindowCard = memo(function WindowCard({
   session,
   w,
+  isActive,
   thumbMaxWidth,
   onPick,
   onActions,
 }: {
   session: RdSession;
   w: RdWindow;
+  isActive: boolean;
   thumbMaxWidth: number;
   onPick: (windowId: string) => void;
   onActions: (target: Target) => void;
@@ -91,9 +96,12 @@ const WindowCard = memo(function WindowCard({
   }, [session, w.id, thumbMaxWidth]);
   const tag = windowTag(w);
   const name = w.title ? `${w.app} — ${w.title}` : w.app;
-  const handlePress = useCallback(() => onPick(w.id), [onPick, w.id]);
+  const handlePress = useCallback(() => {
+    tick();
+    onPick(w.id);
+  }, [onPick, w.id]);
   const handleActions = useCallback(
-    () => onActions({ kind: 'window', windowId: w.id, app: w.app, bundleId: w.bundleId }),
+    () => (tick(), onActions({ kind: 'window', windowId: w.id, app: w.app, bundleId: w.bundleId })),
     [onActions, w.id, w.app, w.bundleId],
   );
   return (
@@ -101,12 +109,12 @@ const WindowCard = memo(function WindowCard({
       flex={1}
       height={APP_ROW_HEIGHT.windowPair}
       role="button"
-      accessibilityLabel={tag ? `${name}, ${tag}` : name}
+      accessibilityLabel={isActive ? `${name}, currently viewing` : tag ? `${name}, ${tag}` : name}
       onPress={handlePress}
       borderRadius={radii.lg}
       backgroundColor={colors.surface}
-      borderWidth={1}
-      borderColor={colors.border}
+      borderWidth={isActive ? 2 : 1}
+      borderColor={isActive ? colors.accent : colors.border}
       overflow="hidden">
       <View style={{ height: THUMB_HEIGHT, backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center' }}>
         {thumb ? (
@@ -119,6 +127,12 @@ const WindowCard = memo(function WindowCard({
         ) : (
           <ActivityIndicator color={colors.textSubtle} />
         )}
+        {isActive ? (
+          <View style={{ position: 'absolute', top: 8, left: 8, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radii.pill, backgroundColor: 'rgba(18, 20, 26, 0.82)' }}>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#30D158' }} />
+            <Text color="#fff" fontSize={10} fontWeight="700">Live</Text>
+          </View>
+        ) : null}
         {tag ? (
           <View style={{ position: 'absolute', top: 8, right: 8, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radii.pill, backgroundColor: colors.glass }}>
             <Text color={colors.text} fontSize={11} fontWeight="600">{tag}</Text>
@@ -142,12 +156,14 @@ const WindowCard = memo(function WindowCard({
 const WindowPairRow = memo(function WindowPairRow({
   session,
   items,
+  activeWindowId,
   thumbMaxWidth,
   onPick,
   onActions,
 }: {
   session: RdSession;
   items: RdWindow[];
+  activeWindowId: string | undefined;
   thumbMaxWidth: number;
   onPick: (windowId: string) => void;
   onActions: (target: Target) => void;
@@ -155,7 +171,7 @@ const WindowPairRow = memo(function WindowPairRow({
   return (
     <XStack gap="$2.5" height={APP_ROW_HEIGHT.windowPair}>
       {items.map((w) => (
-        <WindowCard key={w.id} session={session} w={w} thumbMaxWidth={thumbMaxWidth} onPick={onPick} onActions={onActions} />
+        <WindowCard key={w.id} session={session} w={w} isActive={activeWindowId === w.id} thumbMaxWidth={thumbMaxWidth} onPick={onPick} onActions={onActions} />
       ))}
       {items.length === 1 ? <View style={{ flex: 1 }} /> : null}
     </XStack>
@@ -486,6 +502,7 @@ interface CatalogSlice {
   mode: RdSnapshot['mode'];
   reconnecting: boolean;
   currentBundleId: string | undefined;
+  activeWindowId: string | undefined;
   windows: RdWindow[] | null;
   apps: RdApp[] | null;
   opening: string | null;
@@ -498,6 +515,7 @@ const selectCatalogSlice = (s: RdSnapshot): CatalogSlice => ({
   mode: s.mode,
   reconnecting: s.reconnecting !== null,
   currentBundleId: s.state?.target === 'window' ? s.state.window?.bundleId : undefined,
+  activeWindowId: s.state?.target === 'window' ? s.state.window?.id : undefined,
   windows: s.windows.windows,
   apps: s.windows.apps,
   opening: s.windows.opening,
@@ -510,6 +528,7 @@ const equalCatalogSlice = (a: CatalogSlice, b: CatalogSlice): boolean =>
   a.mode === b.mode &&
   a.reconnecting === b.reconnecting &&
   a.currentBundleId === b.currentBundleId &&
+  a.activeWindowId === b.activeWindowId &&
   a.windows === b.windows &&
   a.apps === b.apps &&
   a.opening === b.opening &&
@@ -544,7 +563,7 @@ export const DesktopApps = memo(function DesktopApps({
 
   const full = slice.mode === 'full';
   const live = !slice.reconnecting;
-  const { windows, apps, opening, openFailed, gone, currentBundleId, noNewWindow } = slice;
+  const { windows, apps, opening, openFailed, gone, currentBundleId, activeWindowId, noNewWindow } = slice;
 
   // Request thumbnails sized to the actual 2-column card width in physical pixels (~320-360 px vs 640 px = ~70% fewer pixels).
   const thumbMaxWidth = useMemo(() => {
@@ -630,8 +649,9 @@ export const DesktopApps = memo(function DesktopApps({
     },
     [session, onPicked],
   );
-  const handleNewWindow = useCallback((bundleId: string) => session.newWindow(bundleId), [session]);
-  const handleOpenApp = useCallback((bundleId: string) => session.openApp(bundleId), [session]);
+  const handleTogglePin = useCallback((bundleId: string) => (tick(), togglePinApp(bundleId)), [togglePinApp]);
+  const handleNewWindow = useCallback((bundleId: string) => (tick(), session.newWindow(bundleId)), [session]);
+  const handleOpenApp = useCallback((bundleId: string) => (tick(), session.openApp(bundleId)), [session]);
   const handleToggleExpand = useCallback((appKey: string) => {
     setExpandedApps((prev) => {
       const next = new Set(prev);
@@ -658,7 +678,7 @@ export const DesktopApps = memo(function DesktopApps({
               full={full}
               pinned={bid != null && pinnedSet.has(bid)}
               hasNewWindow={bid != null && !noNewWindowSet.has(bid)}
-              onTogglePin={togglePinApp}
+              onTogglePin={handleTogglePin}
               onNewWindow={handleNewWindow}
               onActions={setActions}
             />
@@ -666,7 +686,7 @@ export const DesktopApps = memo(function DesktopApps({
         }
         case 'windowPair':
         case 'hits':
-          return <WindowPairRow session={session} items={item.items} thumbMaxWidth={thumbMaxWidth} onPick={handlePick} onActions={setActions} />;
+          return <WindowPairRow session={session} items={item.items} activeWindowId={activeWindowId} thumbMaxWidth={thumbMaxWidth} onPick={handlePick} onActions={setActions} />;
         case 'appExpand':
           return (
             <AppExpandRow
@@ -685,7 +705,7 @@ export const DesktopApps = memo(function DesktopApps({
           return <AppRow session={session} app={item.app} openable={full} onOpen={handleOpenApp} onActions={setActions} />;
       }
     },
-    [session, full, pinnedSet, noNewWindowSet, togglePinApp, handleNewWindow, thumbMaxWidth, handlePick, handleToggleExpand, onDesktop, handleOpenApp],
+    [session, full, pinnedSet, noNewWindowSet, handleTogglePin, handleNewWindow, activeWindowId, thumbMaxWidth, handlePick, handleToggleExpand, onDesktop, handleOpenApp],
   );
 
   if (opening || openFailed) {

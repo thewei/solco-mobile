@@ -149,10 +149,11 @@ function RemoteSurfaceInner({
   // confirms (`state.region`) decides the next ask; an answer that never comes is not asked again until the state changes.
   const lastAsked = useRef<Region | null | undefined>(undefined);
   const nativeAsked = useRef<boolean | undefined>(undefined);
-  // Native whole picture beats a block that must be re-aimed on every pan, but costs bandwidth: only on a direct pair
-  // (or while it already runs, so one stats blip does not tear it down).
+  // Native whole picture beats a block that must be re-aimed on every pan, but costs bandwidth: enable on direct LAN
+  // (both WebRTC host and Apple Ultra Stream) or while it already runs, so one stats blip does not tear it down.
   const native = snap.state?.native === true;
-  const nativeOn = regionOk && nativeOk && (snap.stats?.pathType === 'host' || native);
+  const isDirectOrUltra = snap.streamURL === ULTRA_STREAM_URL || snap.stats?.pathType === 'ultra' || snap.stats?.pathType === 'host';
+  const nativeOn = regionOk && nativeOk && (isDirectOrUltra || native);
   const confirmedKey = `${native}|${snap.state?.region?.x}|${snap.state?.region?.y}|${snap.state?.region?.w}|${snap.state?.region?.h}|${snap.state?.displayId}|${snap.state?.target}|${content.w}x${content.h}`;
   useEffect(() => {
     lastAsked.current = undefined;

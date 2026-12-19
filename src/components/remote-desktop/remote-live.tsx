@@ -152,16 +152,54 @@ function Pill({ children, shrink = false }: { children: React.ReactNode; shrink?
   );
 }
 
-/** Isolated debug stats overlay subscribed directly via useRdSelector so stats ticks never churn RemoteLive. */
-function StatsHud({ session, top }: { session: RdSession; top: number }) {
-  const stats = useRdSelector(session, (s) => s.stats);
-  if (!stats) return null;
-  return (
-    <View pointerEvents="none" style={{ position: 'absolute', top, left: 12, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radii.md, ...GLASS_CHROME }}>
-      <Text color="#fff" fontSize={11} fontFamily="$mono">{`${Math.round(stats.bitrateKbps)} kbps · ${Math.round(stats.fps)} fps\ndropped ${stats.framesDropped} · keyframes ${stats.keyframesSent}${stats.pathType ? `\npath ${stats.pathType}` : ''}`}</Text>
-    </View>
-  );
+function formatBitrate(kbps: number): string {
+  return kbps >= 1000 ? `${(kbps / 1000).toFixed(1)} Mbps` : `${Math.round(kbps)} kbps`;
 }
+
+/** Isolated Apple-style translucent telemetry card subscribed via useRdSelector so stats ticks never churn RemoteLive. */
+const StatsHud = memo(function StatsHud({ session, top, onDismiss }: { session: RdSession; top: number; onDismiss: () => void }) {
+  const { stats, rttMs, isUltra } = useRdSelector(
+    session,
+    (s) => ({
+      stats: s.stats,
+      rttMs: s.rttMs,
+      isUltra: s.streamURL === ULTRA_STREAM_URL || s.stats?.pathType === 'ultra',
+    }),
+    (a, b) => a.stats === b.stats && a.rttMs === b.rttMs && a.isUltra === b.isUltra,
+  );
+  if (!stats) return null;
+  const transport = isUltra ? 'Ultra HEVC' : pathLabel(stats.pathType) ?? 'WebRTC';
+  const dot = pathDotColor(stats.pathType, isUltra);
+  const tabular = { fontVariant: ['tabular-nums'] as ('tabular-nums')[] };
+  return (
+    <Animated.View entering={ENTER_TOP} exiting={EXIT_TOP} style={{ position: 'absolute', top, left: 12 }}>
+      <Tap
+        role="button"
+        accessibilityLabel="Dismiss connection stats"
+        onPress={() => (tickHaptic(), onDismiss())}
+        paddingHorizontal="$3"
+        paddingVertical="$2"
+        borderRadius={radii.lg}
+        style={GLASS_CHROME}>
+        <YStack gap="$1">
+          <XStack alignItems="center" gap="$1.5">
+            <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: dot }} />
+            <Text color="#fff" fontSize={11} fontWeight="700">{transport}</Text>
+            {rttMs != null ? (
+              <Text color={colors.textMuted} fontSize={11} fontWeight="600" style={tabular}>{`${rttMs} ms`}</Text>
+            ) : null}
+          </XStack>
+          <XStack alignItems="center" gap="$2.5">
+            <Text color="#fff" fontSize={12} fontWeight="600" style={tabular}>{`${Math.round(stats.fps)} fps`}</Text>
+            <Text color={colors.textMuted} fontSize={12} style={tabular}>{formatBitrate(stats.bitrateKbps)}</Text>
+            <Text color={stats.framesDropped > 0 ? colors.attention : colors.textSubtle} fontSize={11} style={tabular}>{`drop ${stats.framesDropped}`}</Text>
+            <Text color={colors.textSubtle} fontSize={11} style={tabular}>{`kf ${stats.keyframesSent}`}</Text>
+          </XStack>
+        </YStack>
+      </Tap>
+    </Animated.View>
+  );
+});
 
 /** Isolated 2 s link-status badge so pong/rttMs/stats updates do not churn the RemoteLive tree. */
 const LinkStatusMeta = memo(function LinkStatusMeta({ session, full, statsActive, onToggleStats }: { session: RdSession; full: boolean; statsActive: boolean; onToggleStats: () => void }) {
@@ -1059,7 +1097,7 @@ export function RemoteLive({
         />
       </View>
 
-      {showStats ? <StatsHud session={session} top={insets.top + 60} /> : null}
+      {showStats ? <StatsHud session={session} top={insets.top + 60} onDismiss={toggleStats} /> : null}
 
       {viewport.zoom > 1.01 ? (
         <View style={{ position: 'absolute', right: 12, bottom: insets.bottom + (panels ? 12 : 82) }}>
