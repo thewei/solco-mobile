@@ -16,7 +16,7 @@ const config: ExpoConfig = {
   slug: 'solco-mobile',
   // `solco` carries the Mac's pairing link (solco://pair?…).
   scheme: 'solco',
-  version: '0.14.0',
+  version: '0.15.0',
   ...(projectId ? { extra: { eas: { projectId } } } : {}),
   orientation: 'portrait',
   userInterfaceStyle: 'automatic',
