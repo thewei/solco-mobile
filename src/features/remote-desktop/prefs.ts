@@ -24,8 +24,6 @@ export interface RdPrefs {
   aliases: Record<string, string>;
   /** Epoch ms a device was last opened; the list shows recent ones first. */
   lastOpened: Record<string, number>;
-  /** Where the floating Touch/Trackpad button rests: kept for backward-compat parsing. */
-  modeButton: ModeButtonPos;
   /** Display Size on the Mac's Stage: Larger Text | Default | More Space. */
   displaySize: DisplaySize;
   /** The per-app shortcut bar inside the Keys tray (on by default). */
@@ -40,18 +38,11 @@ export interface RdPrefs {
   lastTarget: RdTargetPref;
 }
 
-export interface ModeButtonPos {
-  side: 'left' | 'right';
-  y: number;
-}
-
-export const DEFAULT_MODE_BUTTON: ModeButtonPos = { side: 'right', y: 0.42 };
 export const DEFAULT_PREFS: RdPrefs = {
   quickKeys: [],
   clipboardSync: false,
   aliases: {},
   lastOpened: {},
-  modeButton: DEFAULT_MODE_BUTTON,
   displaySize: DEFAULT_DISPLAY_SIZE,
   appToolbar: true,
   fps: 30,
@@ -60,13 +51,6 @@ export const DEFAULT_PREFS: RdPrefs = {
   lastTier: 'standard',
   lastTarget: 'window',
 };
-
-function parseModeButton(v: unknown): ModeButtonPos {
-  if (typeof v !== 'object' || v === null) return DEFAULT_MODE_BUTTON;
-  const m = v as Record<string, unknown>;
-  const y = typeof m.y === 'number' && Number.isFinite(m.y) ? Math.min(0.95, Math.max(0.05, m.y)) : DEFAULT_MODE_BUTTON.y;
-  return { side: m.side === 'left' ? 'left' : 'right', y };
-}
 
 export function shortcutId(s: Pick<Shortcut, 'mods' | 'code'>): string {
   return [...s.mods, s.code].join('+');
@@ -100,7 +84,6 @@ export function parseRdPrefs(text: string | null): RdPrefs {
       clipboardSync: raw.clipboardSync === true,
       aliases: stringMap(raw.aliases, (x) => typeof x === 'string' && x.trim() !== ''),
       lastOpened: stringMap(raw.lastOpened, (x) => typeof x === 'number' && Number.isFinite(x)),
-      modeButton: parseModeButton(raw.modeButton),
       displaySize: parseDisplaySize(raw.displaySize),
       appToolbar: raw.appToolbar !== false,
       fps: raw.fps === 60 ? 60 : 30,

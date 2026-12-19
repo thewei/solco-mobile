@@ -17,11 +17,9 @@ describe('rd prefs', () => {
     expect(p.aliases).toEqual({ b: 'Home' });
     expect(p.lastOpened).toEqual({ b: 3 });
   });
-  it('keeps the floating button where it was left, and repairs a bad position', () => {
-    const p = { ...DEFAULT_PREFS, modeButton: { side: 'left' as const, y: 0.7 } };
-    expect(parseRdPrefs(serializeRdPrefs(p)).modeButton).toEqual({ side: 'left', y: 0.7 });
-    expect(parseRdPrefs(JSON.stringify({ modeButton: { side: 'top', y: 9 } })).modeButton).toEqual({ side: 'right', y: 0.95 });
-    expect(parseRdPrefs(JSON.stringify({ modeButton: 'x' })).modeButton).toEqual(DEFAULT_PREFS.modeButton);
+  it('parses displaySize, appToolbar and fps safely while ignoring legacy keys', () => {
+    const p = { ...DEFAULT_PREFS };
+    expect(parseRdPrefs(JSON.stringify({ modeButton: { side: 'left', y: 0.7 } }))).toEqual(DEFAULT_PREFS);
     expect(parseRdPrefs(serializeRdPrefs({ ...p, displaySize: 'more' })).displaySize).toBe('more');
     expect(parseRdPrefs(JSON.stringify({ displaySize: 'huge' })).displaySize).toBe('phone');
     expect(parseRdPrefs(null).appToolbar).toBe(true);

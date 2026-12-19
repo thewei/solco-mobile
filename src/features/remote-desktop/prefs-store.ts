@@ -15,7 +15,6 @@ import {
   serializeRdPrefs,
   togglePinned,
   togglePinnedApp,
-  type ModeButtonPos,
   type RdPrefs,
   type RdTargetPref,
 } from './prefs';
@@ -33,7 +32,6 @@ interface State extends RdPrefs {
   togglePinApp(bundleId: string): void;
   rename(id: string, name: string): void;
   touchDevice(id: string): void;
-  setModeButton(pos: ModeButtonPos): void;
   setDisplaySize(size: DisplaySize): void;
   setAppToolbar(on: boolean): void;
   setFps(fps: 30 | 60): void;
@@ -43,7 +41,7 @@ interface State extends RdPrefs {
 let touched = false;
 
 function persist(get: () => State): void {
-  const { quickKeys, clipboardSync, aliases, lastOpened, modeButton, displaySize, appToolbar, fps, pinnedApps, lastMode, lastTier, lastTarget } = get();
+  const { quickKeys, clipboardSync, aliases, lastOpened, displaySize, appToolbar, fps, pinnedApps, lastMode, lastTier, lastTarget } = get();
   void (async () => {
     try {
       const f = await file();
@@ -54,7 +52,6 @@ function persist(get: () => State): void {
           clipboardSync,
           aliases,
           lastOpened,
-          modeButton,
           displaySize,
           appToolbar,
           fps,
@@ -89,7 +86,6 @@ export const useRdPrefs = create<State>((set, get) => {
         return { aliases };
       }),
     touchDevice: (id) => change((s) => ({ lastOpened: { ...s.lastOpened, [id]: Date.now() } })),
-    setModeButton: (modeButton) => change(() => ({ modeButton })),
     setDisplaySize: (displaySize) => change(() => ({ displaySize })),
     setAppToolbar: (appToolbar) => change(() => ({ appToolbar })),
     setFps: (fps) => change(() => ({ fps })),
