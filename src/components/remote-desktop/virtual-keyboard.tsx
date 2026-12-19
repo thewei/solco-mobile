@@ -73,7 +73,12 @@ const Cap = memo(function Cap({ k, composer, shifted, latch, height }: { k: KbKe
       {({ pressed }) => (
         <>
           <Text color={pressed ? colors.onAccent : active ? colors.accentText : colors.text} fontSize={k.label.length > 2 ? 11 : height < 34 ? 14 : 16} fontWeight="600">{glyph}</Text>
-          {latch === 'locked' ? <View style={{ position: 'absolute', bottom: 2, width: 12, height: 2, borderRadius: 2, backgroundColor: colors.accent }} /> : null}
+          {latch === 'locked' ? (
+            <>
+              <View style={{ position: 'absolute', top: 3, right: 3, width: 5, height: 5, borderRadius: 2.5, backgroundColor: colors.accent }} />
+              <View style={{ position: 'absolute', bottom: 2, width: 14, height: 2.5, borderRadius: 2, backgroundColor: colors.accent }} />
+            </>
+          ) : null}
         </>
       )}
     </Pressable>
@@ -118,7 +123,7 @@ function ShortcutPage({ composer, height }: { composer: KeyComposer; height: num
           );
         })}
       </View>
-      <Text color={colors.textMuted} fontSize={10}>Long-press a shortcut to pin it above the dock.</Text>
+      <Text color={colors.textMuted} fontSize={10}>Long-press a shortcut to pin it to the keyboard bar.</Text>
     </ScrollView>
   );
 }

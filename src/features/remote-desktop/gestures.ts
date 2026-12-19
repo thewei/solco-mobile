@@ -45,6 +45,10 @@ export interface GestureSink {
   swipe3(dir: Swipe3): void;
   /** Trackpad cursor (normalised), for drawing it. */
   cursor(p: Pt): void;
+  /** Trackpad long-press drag-lock engaged or released (drives iPadOS magnetic ring & layered haptic). */
+  dragLock?(active: boolean): void;
+  /** Direct-mode long-press armed (lift = right click, drag = left drag) or cleared. */
+  armed?(active: boolean, p?: Pt): void;
   haptic(kind: 'press' | 'right'): void;
 }
 
@@ -298,12 +302,14 @@ export class GestureEngine {
       }
       this.lastTap = null;
       this.sink.haptic('press');
+      this.sink.armed?.(true, toNormalized(this.start, this.env.view(), this.env.content(), this.env.viewport()) ?? undefined);
       this.oneMode = 'armed';
     } else {
       this.sink.button('left', true, this.cursorPos, 1);
       this.pressed = true;
       this.pos = this.cursorPos;
       this.sink.haptic('press');
+      this.sink.dragLock?.(true);
       this.oneMode = 'hold';
     }
   }
@@ -360,6 +366,7 @@ export class GestureEngine {
 
     if (this.oneMode === 'armed') {
       if (dist(p, this.start) <= GESTURE.slop) return;
+      this.sink.armed?.(false);
       const p0 = toNormalizedClamped(this.start, view, content, viewport);
       this.sink.move(p0);
       this.sink.button('left', true, p0, 1);
@@ -432,6 +439,7 @@ export class GestureEngine {
     if (this.pressed) {
       this.sink.button('left', false, this.pos, 1);
       this.pressed = false;
+      if (this.oneMode === 'hold') this.sink.dragLock?.(false);
       return;
     }
     if (this.oneMode === 'scroll') {
@@ -439,6 +447,7 @@ export class GestureEngine {
       return;
     }
     if (this.oneMode === 'armed') {
+      this.sink.armed?.(false);
       const p = toNormalized(this.start, this.env.view(), this.env.content(), this.env.viewport());
       if (!p) return;
       this.sink.move(p);
@@ -656,9 +665,11 @@ export class GestureEngine {
   }
 
   private releaseHeld() {
+    if (this.oneMode === 'armed') this.sink.armed?.(false);
     if (this.pressed) {
       this.sink.button('left', false, this.pos, 1);
       this.pressed = false;
+      if (this.oneMode === 'hold') this.sink.dragLock?.(false);
     }
   }
 

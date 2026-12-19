@@ -103,6 +103,11 @@ function RemoteSurfaceInner({
   const curNY = useSharedValue(0.5);
   const curScale = useSharedValue(1);
   const curPressed = useSharedValue(0);
+  const curDragLock = useSharedValue(0);
+  const armedX = useSharedValue(-100);
+  const armedY = useSharedValue(-100);
+  const armedScale = useSharedValue(0.6);
+  const armedOpacity = useSharedValue(0);
   const viewWSV = useSharedValue(0);
   const viewHSV = useSharedValue(0);
   const fitXSV = useSharedValue(0);
@@ -329,6 +334,9 @@ function RemoteSurfaceInner({
             if (down && (live.current.gestureMode === 'direct' || b === 'right')) triggerRipple(p.x, p.y);
             if (live.current.gestureMode === 'trackpad') {
               if (down) {
+                if (b === 'left' && curDragLock.value < 0.5) {
+                  void Haptics.selectionAsync().catch(() => {});
+                }
                 curScale.value = withSpring(b === 'right' ? 1.24 : 0.78, { damping: 18, stiffness: 420 });
                 curPressed.value = withTiming(1, { duration: 90 });
               } else {
@@ -352,6 +360,31 @@ function RemoteSurfaceInner({
             swipe.current(dir);
           },
           cursor: () => placeCursor(),
+          dragLock: (active) => {
+            if (active) {
+              curDragLock.value = withSpring(1, { damping: 16, stiffness: 320 });
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+            } else {
+              curDragLock.value = withTiming(0, { duration: 160, easing: Easing.out(Easing.quad) });
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            }
+          },
+          armed: (active, p) => {
+            if (active && p) {
+              const vw = viewWSV.value;
+              const vh = viewHSV.value;
+              const ux = fitXSV.value + p.x * fitWSV.value;
+              const uy = fitYSV.value + p.y * fitHSV.value;
+              armedX.value = (ux - vw / 2) * zoomSV.value + vw / 2 + panXSV.value - RIPPLE_SIZE / 2;
+              armedY.value = (uy - vh / 2) * zoomSV.value + vh / 2 + panYSV.value - RIPPLE_SIZE / 2;
+              armedScale.value = 0.65;
+              armedOpacity.value = 0.9;
+              armedScale.value = withSpring(1.12, { damping: 15, stiffness: 280 });
+            } else {
+              armedOpacity.value = withTiming(0, { duration: 140 });
+              armedScale.value = withTiming(0.85, { duration: 140 });
+            }
+          },
           haptic: (kind) => void Haptics.impactAsync(kind === 'right' ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light).catch(() => {}),
         },
       ),
@@ -536,6 +569,25 @@ function RemoteSurfaceInner({
       ],
     };
   });
+  const dragRingStyle = useAnimatedStyle(() => {
+    const vw = viewWSV.value;
+    const vh = viewHSV.value;
+    const ux = fitXSV.value + curNX.value * fitWSV.value;
+    const uy = fitYSV.value + curNY.value * fitHSV.value;
+    const active = curDragLock.value;
+    return {
+      opacity: active,
+      transform: [
+        { translateX: (ux - vw / 2) * zoomSV.value + vw / 2 + panXSV.value - 18 },
+        { translateY: (uy - vh / 2) * zoomSV.value + vh / 2 + panYSV.value - 18 },
+        { scale: 0.72 + active * 0.42 },
+      ],
+    };
+  });
+  const armedStyle = useAnimatedStyle(() => ({
+    opacity: armedOpacity.value,
+    transform: [{ translateX: armedX.value }, { translateY: armedY.value }, { scale: armedScale.value }],
+  }));
   const rippleStyle = useAnimatedStyle(() => ({
     opacity: rippleOpacity.value,
     transform: [{ translateX: rippleX.value }, { translateY: rippleY.value }, { scale: rippleScale.value }],
@@ -568,7 +620,13 @@ function RemoteSurfaceInner({
         </View>
       ) : null}
       <Animated.View pointerEvents="none" style={[styles.ripple, rippleStyle]} />
-      {showCursor ? <Animated.View pointerEvents="none" style={[styles.cursor, cursorStyle]} /> : null}
+      <Animated.View pointerEvents="none" style={[styles.armedHalo, armedStyle]} />
+      {showCursor ? (
+        <>
+          <Animated.View pointerEvents="none" style={[styles.dragRing, dragRingStyle]} />
+          <Animated.View pointerEvents="none" style={[styles.cursor, cursorStyle]} />
+        </>
+      ) : null}
       <View
         style={StyleSheet.absoluteFill}
         onTouchStart={touchStart}
@@ -610,6 +668,28 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: 'rgba(255,255,255,0.85)',
     backgroundColor: 'rgba(255,255,255,0.18)',
+  },
+  dragRing: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 2,
+    borderColor: 'rgba(10,132,255,0.78)',
+    backgroundColor: 'rgba(10,132,255,0.14)',
+  },
+  armedHalo: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: RIPPLE_SIZE,
+    height: RIPPLE_SIZE,
+    borderRadius: RIPPLE_SIZE / 2,
+    borderWidth: 2,
+    borderColor: 'rgba(10,132,255,0.9)',
+    backgroundColor: 'rgba(10,132,255,0.16)',
   },
   cursor: {
     position: 'absolute',
