@@ -574,7 +574,6 @@ export function RemoteLive({
           onShort={setShort}
           onTouchBegan={() => {
             setBars(false);
-            setShortcutTray(false);
             clearTimeout(hideTimer.current);
           }}
           onSwipe3={(dir) => {
@@ -585,7 +584,6 @@ export function RemoteLive({
           onBackdropTap={() => {
             if (bars) {
               setBars(false);
-              setShortcutTray(false);
               clearTimeout(hideTimer.current);
             } else wake();
           }}
