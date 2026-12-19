@@ -41,6 +41,7 @@ import { transferLine } from '@/features/remote-desktop/transfer-copy';
 import { openSink, pickPhoneFile, readPhoneImage, transferDeviceSupported } from '@/features/remote-desktop/transfer-device';
 import { useClipboardSync } from '@/features/remote-desktop/use-clipboard-sync';
 import { useRdSelector } from '@/features/remote-desktop/use-remote-desktop';
+import { ULTRA_STREAM_URL } from '@/lib/rd-ultra';
 import {
   IconAdjustmentsHorizontal,
   IconAppWindow,
@@ -70,10 +71,16 @@ const TOAST_MS = 1_800;
 /** Three-finger swipes, as a Mac trackpad does them (natural direction: the content follows the fingers). */
 const SWIPE3_KEY: Record<Swipe3, Shortcut> = { up: MISSION_CONTROL, down: APP_EXPOSE, left: SPACE_RIGHT, right: SPACE_LEFT };
 
-const MODES = [
-  { value: 'direct', title: 'Touch' },
-  { value: 'trackpad', title: 'Trackpad' },
-] as const;
+/** Quick physical keys surfaced in the unified keyboard accessory bar above ComposeBar. */
+const ACCESSORY_KEYS: readonly { label: string; code: string }[] = [
+  { label: 'Esc', code: 'Escape' },
+  { label: 'Tab', code: 'Tab' },
+  { label: '←', code: 'ArrowLeft' },
+  { label: '↓', code: 'ArrowDown' },
+  { label: '↑', code: 'ArrowUp' },
+  { label: '→', code: 'ArrowRight' },
+];
+
 const FPS_OPTIONS = [
   { value: '30', title: '30 fps' },
   { value: '60', title: '60 fps' },
@@ -83,6 +90,8 @@ const TIERS = (['smooth', 'standard', 'high'] as RdTier[]).map((t) => ({ value: 
 /** ICE's selected candidate type, as the user knows the path: same network, hole-punched, or through a TURN relay. */
 function pathLabel(type: string | undefined): string | null {
   switch (type) {
+    case 'ultra':
+      return 'Ultra';
     case 'host':
       return 'Direct';
     case 'srflx':
@@ -93,6 +102,12 @@ function pathLabel(type: string | undefined): string | null {
     default:
       return null;
   }
+}
+
+function pathDotColor(type: string | undefined, isUltra: boolean): string {
+  if (isUltra || type === 'ultra') return '#30D158'; // Apple System Green (Ultra native HEVC)
+  if (type === 'relay') return '#FF9F0A'; // Apple System Orange (Relay)
+  return '#0A84FF'; // Apple System Blue (Direct / P2P)
 }
 
 const DOCK_ITEM_W = 60;
@@ -149,15 +164,36 @@ function StatsHud({ session, top }: { session: RdSession; top: number }) {
 }
 
 /** Isolated 2 s link-status badge so pong/rttMs/stats updates do not churn the RemoteLive tree. */
-function LinkStatusMeta({ session, full }: { session: RdSession; full: boolean }) {
-  const linkMeta = useRdSelector(session, (s) =>
-    [pathLabel(s.stats?.pathType), s.rttMs != null ? `${s.rttMs} ms` : null, full ? null : 'View only'].filter(Boolean).join(' · '),
+function LinkStatusMeta({ session, full, statsActive, onToggleStats }: { session: RdSession; full: boolean; statsActive: boolean; onToggleStats: () => void }) {
+  const { linkMeta, dotColor } = useRdSelector(
+    session,
+    (s) => {
+      const isUltra = s.streamURL === ULTRA_STREAM_URL || s.stats?.pathType === 'ultra';
+      const label = isUltra ? 'Ultra' : pathLabel(s.stats?.pathType);
+      const text = [label, s.rttMs != null ? `${s.rttMs} ms` : null, full ? null : 'View only'].filter(Boolean).join(' · ');
+      return { linkMeta: text, dotColor: pathDotColor(s.stats?.pathType, isUltra) };
+    },
+    (a, b) => a.linkMeta === b.linkMeta && a.dotColor === b.dotColor,
   );
   if (!linkMeta) return null;
   return (
-    <Text color={colors.textMuted} fontSize={12} paddingRight="$2.5" numberOfLines={1} flexShrink={1}>
-      {`· ${linkMeta}`}
-    </Text>
+    <Tap
+      role="button"
+      accessibilityLabel="Toggle connection stats"
+      onPress={() => (tickHaptic(), onToggleStats())}
+      flexDirection="row"
+      alignItems="center"
+      gap={5}
+      paddingHorizontal="$2"
+      height={28}
+      borderRadius={radii.pill}
+      backgroundColor={statsActive ? colors.accentSoft : 'transparent'}
+      flexShrink={1}>
+      <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: dotColor }} />
+      <Text color={statsActive ? colors.accentText : colors.textMuted} fontSize={12} fontWeight="600" numberOfLines={1} flexShrink={1}>
+        {linkMeta}
+      </Text>
+    </Tap>
   );
 }
 
@@ -294,7 +330,6 @@ export function RemoteLive({
   const [gestureMode, setGestureMode] = useState<GestureMode>('direct');
   const [bars, setBars] = useState(true);
   const [keys, setKeys] = useState(false);
-  const [shortcutTray, setShortcutTray] = useState(false);
   const [compose, setCompose] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [sheetTab, setSheetTab] = useState<'main' | 'clipboard'>('main');
@@ -305,9 +340,12 @@ export function RemoteLive({
   const [toast, setToast] = useState<string | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const topSwipeX = useRef<number | null>(null);
+  const edgeSwipeY = useRef<number | null>(null);
   const full = snap.mode === 'full';
   const windowMode = snap.state?.target === 'window';
   const win = snap.state?.window;
+  const isUltra = snap.streamURL === ULTRA_STREAM_URL || snap.stats?.pathType === 'ultra';
   const offscreen = windowMode && win?.onScreen === false;
   const shortcuts = useMemo(() => new KeyComposer(session.send), [session]);
   const quickKeys = useRdPrefs((p) => p.quickKeys);
@@ -492,8 +530,32 @@ export function RemoteLive({
             ? 'clamped'
             : null;
 
-  const hasShortcuts = (appKeys?.length ?? 0) > 0 || quickKeys.length > 0;
   const canOpenAppMenu = windowMode && !snap.menu.unavailable;
+
+  const cycleWindow = useCallback(
+    (dir: -1 | 1) => {
+      const list = snap.windows.windows;
+      if (!windowMode || !win || !list || list.length < 2) return;
+      const idx = list.findIndex((w) => w.id === win.id);
+      if (idx < 0) return;
+      const next = list[(idx + dir + list.length) % list.length];
+      if (!next || next.id === win.id) return;
+      tickHaptic();
+      session.selectWindow(next.id);
+      say(next.app);
+      wake();
+    },
+    [snap.windows.windows, windowMode, win, session, say, wake],
+  );
+
+  const toggleStats = useCallback(() => {
+    setShowStats((prev) => {
+      const next = !prev;
+      if (next) session.send.statsRequest();
+      return next;
+    });
+    wake();
+  }, [session, wake]);
 
   return (
     <View style={{ flex: 1, backgroundColor: '#000' }}>
@@ -673,8 +735,22 @@ export function RemoteLive({
 
       {bars ? (
         <>
-          {/* Minimal single top capsule: End + tappable App menu + Link status */}
-          <Animated.View entering={ENTER_TOP} exiting={EXIT_TOP} style={{ position: 'absolute', top: insets.top + 8, left: 10, right: 10, alignItems: 'center' }} pointerEvents="box-none">
+          {/* Minimal single top capsule: End + swipeable/tappable App menu + interactive Link status dot */}
+          <Animated.View
+            entering={ENTER_TOP}
+            exiting={EXIT_TOP}
+            style={{ position: 'absolute', top: insets.top + 8, left: 10, right: 10, alignItems: 'center' }}
+            pointerEvents="box-none"
+            onTouchStart={(e) => {
+              if (windowMode) topSwipeX.current = e.nativeEvent.pageX;
+            }}
+            onTouchEnd={(e) => {
+              const startX = topSwipeX.current;
+              topSwipeX.current = null;
+              if (startX === null || !windowMode) return;
+              const dx = e.nativeEvent.pageX - startX;
+              if (Math.abs(dx) >= 34) cycleWindow(dx < 0 ? 1 : -1);
+            }}>
             <Pill shrink>
               <RoundButton as={IconX} label="End session" onPress={onEnd} />
               {windowMode && win?.app ? (
@@ -700,73 +776,12 @@ export function RemoteLive({
                   Desktop
                 </Text>
               )}
-              <LinkStatusMeta session={session} full={full} />
+              <LinkStatusMeta session={session} full={full} statsActive={showStats} onToggleStats={toggleStats} />
             </Pill>
           </Animated.View>
 
           {panels ? null : (
             <Animated.View entering={ENTER_BOTTOM} exiting={EXIT_BOTTOM} style={{ position: 'absolute', bottom: insets.bottom + 10, left: 0, right: 0, alignItems: 'center', gap: 8 }} pointerEvents="box-none">
-              {/* On-demand single-row shortcut tray (hidden by default; expanded from Keys in dock) */}
-              {full && shortcutTray ? (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={ROW_BOX} contentContainerStyle={rowContent(6, 6)} keyboardShouldPersistTaps="always">
-                  {(appKeys ?? []).map((q) => (
-                    <Tap
-                      key={`app-${q.mods.join('+')}+${q.code}+${q.label}`}
-                      role="button"
-                      accessibilityRole="button"
-                      accessibilityLabel={q.label}
-                      hitSlop={6}
-                      onPress={() => (shortcuts.shortcut(q), wake())}
-                      minWidth={44}
-                      height={36}
-                      paddingHorizontal="$2.5"
-                      borderRadius={radii.pill}
-                      alignItems="center"
-                      justifyContent="center"
-                      backgroundColor={colors.accentSoft}>
-                      <Text color={colors.accentText} fontSize={13} fontWeight="600">
-                        {q.label}
-                      </Text>
-                    </Tap>
-                  ))}
-                  {quickKeys.map((q) => (
-                    <Tap
-                      key={`${q.mods.join('+')}+${q.code}`}
-                      role="button"
-                      accessibilityRole="button"
-                      accessibilityLabel={q.label}
-                      hitSlop={6}
-                      onPress={() => (shortcuts.shortcut(q), wake())}
-                      minWidth={44}
-                      height={36}
-                      paddingHorizontal="$2.5"
-                      borderRadius={radii.pill}
-                      alignItems="center"
-                      justifyContent="center"
-                      backgroundColor={colors.surfaceRaised}>
-                      <Text color={colors.text} fontSize={13} fontWeight="600">
-                        {q.label}
-                      </Text>
-                    </Tap>
-                  ))}
-                  <Tap
-                    role="button"
-                    accessibilityLabel="Full virtual keyboard"
-                    onPress={() => (setShortcutTray(false), setKeys(true))}
-                    minWidth={44}
-                    height={36}
-                    paddingHorizontal="$2.5"
-                    borderRadius={radii.pill}
-                    alignItems="center"
-                    justifyContent="center"
-                    backgroundColor={colors.surface}>
-                    <Text color={colors.textMuted} fontSize={12} fontWeight="650">
-                      Full keys…
-                    </Text>
-                  </Tap>
-                </ScrollView>
-              ) : null}
-
               {/* Single-row bottom dock — Touch/Trackpad toggle absorbed here (no floating ball) */}
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={ROW_BOX} contentContainerStyle={rowContent(6, 2)} keyboardShouldPersistTaps="always">
                 {full ? (
@@ -784,20 +799,12 @@ export function RemoteLive({
                     <DockItem as={IconDeviceDesktop} label="Desktop" onPress={() => (shortcuts.shortcut(SHOW_DESKTOP), wake())} />
                   </>
                 ) : null}
-                {full ? <DockItem as={IconKeyboard} label="Type" onPress={() => (setShortcutTray(false), setCompose(true))} /> : null}
+                {full ? <DockItem as={IconKeyboard} label="Type" onPress={() => (setKeys(false), setCompose(true))} /> : null}
                 {full ? (
                   <DockItem
                     as={IconCommand}
                     label="Keys"
-                    active={shortcutTray}
-                    onPress={() => {
-                      if (hasShortcuts) {
-                        setShortcutTray((v) => !v);
-                        wake();
-                      } else {
-                        setKeys(true);
-                      }
-                    }}
+                    onPress={() => (setCompose(false), setKeys(true))}
                   />
                 ) : null}
                 <DockItem as={IconAdjustmentsHorizontal} label="More" onPress={() => (setSheetTab('main'), setSheet(true))} />
@@ -807,11 +814,35 @@ export function RemoteLive({
         </>
       ) : (
         <>
-          <Pressable accessibilityLabel="Show toolbar" onPress={wake} style={{ position: 'absolute', top: 0, left: '30%', right: '30%', height: insets.top + 26, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 6 }}>
-            <View style={{ width: 44, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.35)' }} />
+          <Pressable
+            accessibilityLabel="Show toolbar"
+            onPress={() => (tickHaptic(), wake())}
+            onTouchStart={(e) => (edgeSwipeY.current = e.nativeEvent.pageY)}
+            onTouchMove={(e) => {
+              if (edgeSwipeY.current !== null && e.nativeEvent.pageY - edgeSwipeY.current > 12) {
+                edgeSwipeY.current = null;
+                tickHaptic();
+                wake();
+              }
+            }}
+            onTouchEnd={() => (edgeSwipeY.current = null)}
+            style={{ position: 'absolute', top: 0, left: '22%', right: '22%', height: insets.top + 34, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 8 }}>
+            <View style={{ width: 48, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.42)' }} />
           </Pressable>
-          <Pressable accessibilityLabel="Show dock" onPress={wake} style={{ position: 'absolute', bottom: 0, left: '30%', right: '30%', height: insets.bottom + 26, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 6 }}>
-            <View style={{ width: 44, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.35)' }} />
+          <Pressable
+            accessibilityLabel="Show dock"
+            onPress={() => (tickHaptic(), wake())}
+            onTouchStart={(e) => (edgeSwipeY.current = e.nativeEvent.pageY)}
+            onTouchMove={(e) => {
+              if (edgeSwipeY.current !== null && edgeSwipeY.current - e.nativeEvent.pageY > 12) {
+                edgeSwipeY.current = null;
+                tickHaptic();
+                wake();
+              }
+            }}
+            onTouchEnd={() => (edgeSwipeY.current = null)}
+            style={{ position: 'absolute', bottom: 0, left: '22%', right: '22%', height: insets.bottom + 34, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 8 }}>
+            <View style={{ width: 48, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.42)' }} />
           </Pressable>
         </>
       )}
@@ -820,8 +851,81 @@ export function RemoteLive({
         <KeyboardDock>
           <View style={{ flex: 1 }} pointerEvents="box-none" />
           <YStack paddingBottom={insets.bottom} backgroundColor={colors.surface} onLayout={(e) => setPanelH(e.nativeEvent.layout.height)}>
-            <XStack justifyContent="flex-end" paddingHorizontal="$2" paddingTop="$1">
-              <Tap role="button" accessibilityLabel="Hide keyboard panels" onPress={() => (setKeys(false), setCompose(false))} width={40} height={32} alignItems="center" justifyContent="center">
+            {/* Unified Keyboard Accessory Bar: quick physical keys + app/pinned shortcuts + 1-tap Type/Full keys switch */}
+            <XStack alignItems="center" paddingHorizontal="$2" paddingVertical="$1.5" gap="$1.5" borderTopWidth={StyleSheet.hairlineWidth} borderTopColor={colors.border}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ gap: 6, alignItems: 'center' }} keyboardShouldPersistTaps="always">
+                {compose
+                  ? ACCESSORY_KEYS.map((k) => (
+                      <Tap
+                        key={k.code}
+                        role="button"
+                        accessibilityLabel={k.label}
+                        onPress={() => (tickHaptic(), session.send.tapKey(k.code))}
+                        minWidth={34}
+                        height={30}
+                        paddingHorizontal="$2"
+                        borderRadius={radii.sm}
+                        alignItems="center"
+                        justifyContent="center"
+                        backgroundColor={colors.surfaceRaised}>
+                        <Text color={colors.text} fontSize={12} fontWeight="600">
+                          {k.label}
+                        </Text>
+                      </Tap>
+                    ))
+                  : null}
+                {(appKeys ?? []).map((q) => (
+                  <Tap
+                    key={`acc-app-${q.mods.join('+')}+${q.code}+${q.label}`}
+                    role="button"
+                    accessibilityLabel={q.label}
+                    onPress={() => (tickHaptic(), shortcuts.shortcut(q))}
+                    minWidth={38}
+                    height={30}
+                    paddingHorizontal="$2"
+                    borderRadius={radii.sm}
+                    alignItems="center"
+                    justifyContent="center"
+                    backgroundColor={colors.accentSoft}>
+                    <Text color={colors.accentText} fontSize={12} fontWeight="600">
+                      {q.label}
+                    </Text>
+                  </Tap>
+                ))}
+                {quickKeys.map((q) => (
+                  <Tap
+                    key={`acc-pin-${q.mods.join('+')}+${q.code}`}
+                    role="button"
+                    accessibilityLabel={q.label}
+                    onPress={() => (tickHaptic(), shortcuts.shortcut(q))}
+                    minWidth={38}
+                    height={30}
+                    paddingHorizontal="$2"
+                    borderRadius={radii.sm}
+                    alignItems="center"
+                    justifyContent="center"
+                    backgroundColor={colors.surfaceRaised}>
+                    <Text color={colors.text} fontSize={12} fontWeight="600">
+                      {q.label}
+                    </Text>
+                  </Tap>
+                ))}
+              </ScrollView>
+              <Tap
+                role="button"
+                accessibilityLabel={compose ? 'Switch to full virtual keyboard' : 'Switch to text keyboard'}
+                onPress={() => (tickHaptic(), setCompose(!compose), setKeys(compose))}
+                height={30}
+                paddingHorizontal="$2.5"
+                borderRadius={radii.sm}
+                alignItems="center"
+                justifyContent="center"
+                backgroundColor={colors.surfaceRaised}>
+                <Text color={colors.accentText} fontSize={12} fontWeight="650">
+                  {compose ? 'Full keys' : 'Type'}
+                </Text>
+              </Tap>
+              <Tap role="button" accessibilityLabel="Hide keyboard panels" onPress={() => (setKeys(false), setCompose(false))} width={32} height={30} alignItems="center" justifyContent="center">
                 <Icon as={IconChevronDown} tone="muted" />
               </Tap>
             </XStack>
@@ -895,7 +999,6 @@ export function RemoteLive({
             </XStack>
 
             <Group title="Display & fit">
-              {full ? <SegmentedRow label="Pointer mode" options={MODES} value={gestureMode} onChange={(m) => setGestureMode(m)} /> : null}
               {full ? <ToggleRow title="Show Mac pointer" value={macPointer} onValueChange={(v) => session.send.cursorSet(v)} /> : null}
               {canFit ? <ToggleRow title="Fit window to phone" hint="Resize the shown window to match this screen." value={snap.fit.wanted} onValueChange={(on) => session.setFit(on)} /> : null}
               {sizePercent != null ? (
@@ -926,7 +1029,7 @@ export function RemoteLive({
               ) : null}
             </Group>
 
-            <Group title="Quality" footer={snap.state ? TIER_LABEL[snap.state.tier].hint : undefined}>
+            <Group title={isUltra ? 'Quality · Ultra HEVC' : 'Quality'} footer={snap.state ? TIER_LABEL[snap.state.tier].hint : undefined}>
               <SegmentedRow label="Resolution" options={TIERS} value={snap.state?.tier ?? 'standard'} onChange={(t) => session.send.qualitySet(t, fpsPref)} />
               <SegmentedRow
                 label="Frame rate"
@@ -935,7 +1038,6 @@ export function RemoteLive({
                 hint={fpsPref === 60 && liveFps !== 60 ? 'This Mac keeps 30 fps until updated.' : '60 fps uses ~50% more bandwidth.'}
                 onChange={(f) => (setFpsPref(f === '60' ? 60 : 30), session.setFps(f === '60' ? 60 : 30))}
               />
-              <ToggleRow title="Connection stats" value={showStats} onValueChange={(v) => (setShowStats(v), v && session.send.statsRequest())} />
               {full ? <ToggleRow title="App shortcuts in Keys" value={appToolbar} onValueChange={setAppToolbar} /> : null}
             </Group>
 
