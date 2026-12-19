@@ -13,7 +13,7 @@
 import * as Haptics from 'expo-haptics';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, PixelRatio, StyleSheet, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
-import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withDecay, withSpring } from 'react-native-reanimated';
+import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDecay, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { Text } from 'tamagui';
 
@@ -28,7 +28,7 @@ const MemoRdVideo = memo(function MemoRdVideo({ streamURL }: { streamURL: string
 });
 import { colors } from '@/theme/tokens';
 
-const TICK_MS = 50;
+const RIPPLE_SIZE = 44;
 /** A flicked scroll glides in frames of this length until it slows to a stop. */
 const GLIDE_MS = 16;
 /** The screen needs the zoom only for its reset chip, so reports are throttled (and flushed when the fingers lift). */
@@ -48,7 +48,7 @@ const REGION_LEAD_GAP_MS = 300;
 const sameRequest = (a: Region | null | undefined, b: Region | null | undefined): boolean =>
   a === b || (!!a && !!b && Math.abs(a.x - b.x) < 1e-3 && Math.abs(a.y - b.y) < 1e-3 && Math.abs(a.w - b.w) < 1e-3 && Math.abs(a.h - b.h) < 1e-3);
 
-export function RemoteSurface({
+function RemoteSurfaceInner({
   session,
   snap,
   gestureMode,
@@ -248,6 +248,60 @@ export function RemoteSurface({
     curNY.value = engine.cursor.y;
   }
 
+  // UI-thread tap ripple for direct-mode tactile feedback (zero React state churn).
+  const rippleX = useSharedValue(-100);
+  const rippleY = useSharedValue(-100);
+  const rippleScale = useSharedValue(0.4);
+  const rippleOpacity = useSharedValue(0);
+  const triggerRipple = (nx: number, ny: number) => {
+    const vw = viewWSV.value;
+    const vh = viewHSV.value;
+    const ux = fitXSV.value + nx * fitWSV.value;
+    const uy = fitYSV.value + ny * fitHSV.value;
+    rippleX.value = (ux - vw / 2) * zoomSV.value + vw / 2 + panXSV.value - RIPPLE_SIZE / 2;
+    rippleY.value = (uy - vh / 2) * zoomSV.value + vh / 2 + panYSV.value - RIPPLE_SIZE / 2;
+    rippleScale.value = 0.45;
+    rippleOpacity.value = 0.72;
+    rippleScale.value = withTiming(1.15, { duration: 240, easing: Easing.out(Easing.cubic) });
+    rippleOpacity.value = withTiming(0, { duration: 260, easing: Easing.out(Easing.quad) });
+  };
+
+  // Coalesce high-frequency 120Hz touch moves to at most one send per animation frame,
+  // flushing immediately before any button/scroll event so clicks and drags stay strictly ordered.
+  const pendingMove = useRef<{ x: number; y: number } | null>(null);
+  const moveRaf = useRef<number | null>(null);
+  const flushMove = () => {
+    if (moveRaf.current !== null) {
+      cancelAnimationFrame(moveRaf.current);
+      moveRaf.current = null;
+    }
+    const p = pendingMove.current;
+    if (p) {
+      pendingMove.current = null;
+      if (live.current.control) session.send.pointerMove(p);
+    }
+  };
+  const scheduleMove = (p: { x: number; y: number }) => {
+    pendingMove.current = p;
+    if (moveRaf.current === null) {
+      moveRaf.current = requestAnimationFrame(() => {
+        moveRaf.current = null;
+        const latest = pendingMove.current;
+        if (latest) {
+          pendingMove.current = null;
+          if (live.current.control) session.send.pointerMove(latest);
+        }
+      });
+    }
+  };
+  useEffect(
+    () => () => {
+      if (moveRaf.current !== null) cancelAnimationFrame(moveRaf.current);
+      pendingMove.current = null;
+    },
+    [],
+  );
+
   const engine = useMemo(
     () =>
       new GestureEngine(
@@ -263,12 +317,25 @@ export function RemoteSurface({
           },
         },
         {
-          move: (p) => live.current.control && session.send.pointerMove(p),
-          button: (b, down, p, count) => live.current.control && session.send.pointerButton(p, b, down, count),
-          scroll: (dx, dy, phase, momentum, fling) => live.current.control && session.send.pointerScroll(dx, dy, phase, momentum, fling, live.current.flingOk),
+          move: (p) => scheduleMove(p),
+          button: (b, down, p, count) => {
+            flushMove();
+            if (down && live.current.gestureMode === 'direct') triggerRipple(p.x, p.y);
+            if (live.current.control) session.send.pointerButton(p, b, down, count);
+          },
+          scroll: (dx, dy, phase, momentum, fling) => {
+            flushMove();
+            if (live.current.control) session.send.pointerScroll(dx, dy, phase, momentum, fling, live.current.flingOk);
+          },
           zoom: (focal, factor, pan, liveFingers = true) => applyViewport(zoomAt(vp.current, live.current.view, focal, factor, pan, liveFingers, live.current.content)),
-          zoomToggle: (focal) => toggleZoom(focal),
-          swipe3: (dir) => swipe.current(dir),
+          zoomToggle: (focal) => {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            toggleZoom(focal);
+          },
+          swipe3: (dir) => {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            swipe.current(dir);
+          },
           cursor: () => placeCursor(),
           haptic: (kind) => void Haptics.impactAsync(kind === 'right' ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light).catch(() => {}),
         },
@@ -301,22 +368,21 @@ export function RemoteSurface({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- applyViewport only touches refs and shared values
   }, [fill, view.w, view.h, content.w, content.h]);
 
-  // Run the 50 ms long-press/right-click timer only while a finger is down or a right-click is pending (0 idle wakeups).
-  const tickTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Schedule a single exact timeout for the next long-press / deferred right-click deadline (zero 50ms polling jitter).
+  const tickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stopTick = () => {
-    if (tickTimer.current) clearInterval(tickTimer.current);
+    if (tickTimer.current) clearTimeout(tickTimer.current);
     tickTimer.current = null;
   };
   const syncTick = () => {
-    if (engine.needsTick) {
-      if (!tickTimer.current) {
-        tickTimer.current = setInterval(() => {
-          engine.tick(Date.now());
-          if (!engine.needsTick) stopTick();
-        }, TICK_MS);
-      }
-    } else {
-      stopTick();
+    stopTick();
+    const delay = engine.nextTickDelay(Date.now());
+    if (delay !== null) {
+      tickTimer.current = setTimeout(() => {
+        tickTimer.current = null;
+        engine.tick(Date.now());
+        syncTick();
+      }, delay);
     }
   };
   useEffect(() => stopTick, []);
@@ -452,6 +518,10 @@ export function RemoteSurface({
       ],
     };
   });
+  const rippleStyle = useAnimatedStyle(() => ({
+    opacity: rippleOpacity.value,
+    transform: [{ translateX: rippleX.value }, { translateY: rippleY.value }, { scale: rippleScale.value }],
+  }));
   const showCursor = gestureMode === 'trackpad' && snap.mode === 'full';
 
   return (
@@ -463,7 +533,13 @@ export function RemoteSurface({
       }}
     >
       {snap.streamURL && view.w > 0 ? (
-        <Animated.View style={[styles.video, { width: box.w, height: box.h, left: (view.w - box.w) / 2, top: (view.h - box.h) / 2 }, boxStyle]}>
+        <Animated.View
+          style={[
+            styles.video,
+            { width: box.w, height: box.h, left: (view.w - box.w) / 2, top: (view.h - box.h) / 2, opacity: isReconnecting ? 0.72 : 1 },
+            boxStyle,
+          ]}
+        >
           <MemoRdVideo streamURL={snap.streamURL} />
         </Animated.View>
       ) : null}
@@ -473,22 +549,63 @@ export function RemoteSurface({
           <Text color={colors.textMuted} fontSize={13} marginTop="$2">Waiting for the Mac’s screen…</Text>
         </View>
       ) : null}
+      <Animated.View pointerEvents="none" style={[styles.ripple, rippleStyle]} />
       {showCursor ? <Animated.View pointerEvents="none" style={[styles.cursor, cursorStyle]} /> : null}
       <View
         style={StyleSheet.absoluteFill}
         onTouchStart={touchStart}
         onTouchMove={touchMove}
         onTouchEnd={touchEnd}
-        onTouchCancel={() => (pad.current.ignore = false, stopTick(), engine.reset())}
+        onTouchCancel={() => (pad.current.ignore = false, stopTick(), flushMove(), engine.reset())}
         accessibilityLabel="Mac screen"
       />
     </View>
   );
 }
 
+/** Shield RemoteSurface from 2 s pong/rttMs/stats snapshot churn. */
+export const RemoteSurface = memo(RemoteSurfaceInner, (prev, next) =>
+  prev.session === next.session &&
+  prev.gestureMode === next.gestureMode &&
+  prev.viewport === next.viewport &&
+  prev.fill === next.fill &&
+  prev.flingOk === next.flingOk &&
+  prev.regionOk === next.regionOk &&
+  prev.nativeOk === next.nativeOk &&
+  prev.snap.streamURL === next.snap.streamURL &&
+  prev.snap.mode === next.snap.mode &&
+  prev.snap.state === next.snap.state &&
+  prev.snap.reconnecting === next.snap.reconnecting,
+);
+
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000', overflow: 'hidden' },
   video: { position: 'absolute' },
   waiting: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
-  cursor: { position: 'absolute', left: 0, top: 0, width: 16, height: 16, borderRadius: 8, borderWidth: 2, borderColor: '#FFFFFF', backgroundColor: 'rgba(124,140,255,0.55)' },
+  ripple: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: RIPPLE_SIZE,
+    height: RIPPLE_SIZE,
+    borderRadius: RIPPLE_SIZE / 2,
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.85)',
+    backgroundColor: 'rgba(255,255,255,0.18)',
+  },
+  cursor: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.95)',
+    backgroundColor: 'rgba(255,255,255,0.28)',
+    shadowColor: '#000',
+    shadowOpacity: 0.45,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+  },
 });

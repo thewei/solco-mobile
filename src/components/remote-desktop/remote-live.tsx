@@ -14,6 +14,7 @@ import * as ScreenOrientation from 'expo-screen-orientation';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard as SoftKeyboard, PixelRatio, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import Animated, { FadeInDown, FadeInUp, FadeOutDown, FadeOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, XStack, YStack } from 'tamagui';
 
@@ -39,6 +40,7 @@ import { FIT_GRACE_MS, type RdSession, type RdSnapshot } from '@/features/remote
 import { transferLine } from '@/features/remote-desktop/transfer-copy';
 import { openSink, pickPhoneFile, readPhoneImage, transferDeviceSupported } from '@/features/remote-desktop/transfer-device';
 import { useClipboardSync } from '@/features/remote-desktop/use-clipboard-sync';
+import { useRdSelector } from '@/features/remote-desktop/use-remote-desktop';
 import {
   IconAdjustmentsHorizontal,
   IconAppWindow,
@@ -95,13 +97,56 @@ function pathLabel(type: string | undefined): string | null {
 
 const DOCK_ITEM_W = 60;
 const ROW_BOX = { maxWidth: '96%' as const, flexGrow: 0, flexShrink: 1, alignSelf: 'center' as const };
-const rowContent = (padding: number, gap: number) => ({ padding, gap, alignItems: 'center' as const, backgroundColor: colors.glass, borderRadius: radii.pill });
+const GLASS_CHROME = {
+  backgroundColor: 'rgba(18, 20, 26, 0.82)',
+  borderWidth: StyleSheet.hairlineWidth,
+  borderColor: 'rgba(255, 255, 255, 0.16)',
+  shadowColor: '#000',
+  shadowOpacity: 0.38,
+  shadowRadius: 16,
+  shadowOffset: { width: 0, height: 8 },
+  elevation: 10,
+} as const;
+const rowContent = (padding: number, gap: number) => ({
+  padding,
+  gap,
+  alignItems: 'center' as const,
+  borderRadius: radii.pill,
+  ...GLASS_CHROME,
+});
+const tickHaptic = () => void Haptics.selectionAsync().catch(() => {});
+
+const ENTER_TOP = FadeInUp.springify().damping(22).stiffness(280).mass(0.8);
+const EXIT_TOP = FadeOutUp.duration(150);
+const ENTER_BOTTOM = FadeInDown.springify().damping(22).stiffness(280).mass(0.8);
+const EXIT_BOTTOM = FadeOutDown.duration(150);
 
 function Pill({ children, shrink = false }: { children: React.ReactNode; shrink?: boolean }) {
   return (
-    <XStack alignItems="center" gap="$1" paddingHorizontal="$2" paddingVertical="$1.5" borderRadius={radii.pill} backgroundColor={colors.glass} flexShrink={shrink ? 1 : 0} minWidth={0}>
+    <XStack
+      alignItems="center"
+      gap="$1"
+      paddingHorizontal="$2"
+      paddingVertical="$1.5"
+      borderRadius={radii.pill}
+      flexShrink={shrink ? 1 : 0}
+      minWidth={0}
+      style={GLASS_CHROME}>
       {children}
     </XStack>
+  );
+}
+
+/** Isolated 2 s link-status badge so pong/rttMs/stats updates do not churn the RemoteLive tree. */
+function LinkStatusMeta({ session, full }: { session: RdSession; full: boolean }) {
+  const linkMeta = useRdSelector(session, (s) =>
+    [pathLabel(s.stats?.pathType), s.rttMs != null ? `${s.rttMs} ms` : null, full ? null : 'View only'].filter(Boolean).join(' · '),
+  );
+  if (!linkMeta) return null;
+  return (
+    <Text color={colors.textMuted} fontSize={12} paddingRight="$2.5" numberOfLines={1} flexShrink={1}>
+      {`· ${linkMeta}`}
+    </Text>
   );
 }
 
@@ -115,7 +160,7 @@ function RoundButton({ as, label, onPress, active = false, disabled = false }: {
       accessibilityState={{ disabled }}
       disabled={disabled}
       hitSlop={4}
-      onPress={onPress}
+      onPress={onPress ? () => (tickHaptic(), onPress()) : undefined}
       width={40}
       height={40}
       borderRadius={20}
@@ -134,7 +179,7 @@ function DockItem({ as, label, onPress, active = false }: { as: Glyph; label: st
       key={fillKey(active)}
       role="button"
       accessibilityLabel={label}
-      onPress={onPress}
+      onPress={() => (tickHaptic(), onPress())}
       width={DOCK_ITEM_W}
       height={52}
       flexShrink={0}
@@ -158,7 +203,7 @@ function QuickTile({ as, label, active = false, onPress }: { as: Glyph; label: s
       flex={1}
       role="button"
       accessibilityLabel={label}
-      onPress={onPress}
+      onPress={() => (tickHaptic(), onPress())}
       paddingVertical="$2.5"
       paddingHorizontal="$1.5"
       borderRadius={radii.md}
@@ -402,7 +447,16 @@ export function RemoteLive({
 
   const displays = snap.state?.displays ?? [];
   const macPointer = snap.state?.cursor ?? true;
-  const linkMeta = [pathLabel(snap.stats?.pathType), snap.rttMs != null ? `${snap.rttMs} ms` : null, full ? null : 'View only'].filter(Boolean).join(' · ');
+  const wasReconnecting = useRef(false);
+  useEffect(() => {
+    const nowReconnecting = snap.reconnecting !== null;
+    if (nowReconnecting && !wasReconnecting.current) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+    } else if (!nowReconnecting && wasReconnecting.current && snap.status === 'live') {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    }
+    wasReconnecting.current = nowReconnecting;
+  }, [snap.reconnecting, snap.status]);
   const panels = full && (keys || compose);
   const [panelH, setPanelH] = useState(0);
   const [softKb, setSoftKb] = useState(0);
@@ -556,19 +610,18 @@ export function RemoteLive({
       ) : null}
 
       {toast || snap.notice ? (
-        <View pointerEvents="none" style={{ position: 'absolute', bottom: insets.bottom + 88, alignSelf: 'center', maxWidth: '86%' }}>
+        <Animated.View entering={ENTER_BOTTOM} exiting={EXIT_BOTTOM} pointerEvents="none" style={{ position: 'absolute', bottom: insets.bottom + 88, alignSelf: 'center', maxWidth: '86%' }}>
           <Pill>
             <Text color={colors.text} fontSize={13} paddingHorizontal="$2.5" paddingVertical="$1">
               {toast ?? snap.notice}
             </Text>
           </Pill>
-        </View>
+        </Animated.View>
       ) : null}
 
       {snap.reconnecting ? (
-        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'flex-start', paddingTop: insets.top + 68 }]}>
-          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.38)' }]} />
-          <Pill>
+        <Animated.View entering={ENTER_TOP} exiting={EXIT_TOP} pointerEvents="box-none" style={{ position: 'absolute', top: insets.top + 64, left: 16, right: 16, alignItems: 'center' }}>
+          <Pill shrink>
             <ActivityIndicator color={colors.textMuted} style={{ marginLeft: 10 }} />
             <YStack paddingHorizontal="$2" flexShrink={1}>
               <Text color={colors.text} fontSize={13} fontWeight="600">
@@ -587,7 +640,7 @@ export function RemoteLive({
               </Text>
             </Tap>
           </Pill>
-        </View>
+        </Animated.View>
       ) : null}
 
       {offscreen && win ? (
@@ -614,7 +667,7 @@ export function RemoteLive({
       {bars ? (
         <>
           {/* Minimal single top capsule: End + tappable App menu + Link status */}
-          <View style={{ position: 'absolute', top: insets.top + 8, left: 10, right: 10, alignItems: 'center' }} pointerEvents="box-none">
+          <Animated.View entering={ENTER_TOP} exiting={EXIT_TOP} style={{ position: 'absolute', top: insets.top + 8, left: 10, right: 10, alignItems: 'center' }} pointerEvents="box-none">
             <Pill shrink>
               <RoundButton as={IconX} label="End session" onPress={onEnd} />
               {windowMode && win?.app ? (
@@ -622,7 +675,7 @@ export function RemoteLive({
                   role="button"
                   accessibilityLabel={canOpenAppMenu ? `${win.app} menu` : win.app}
                   disabled={!canOpenAppMenu}
-                  onPress={canOpenAppMenu ? () => (setMenuOpen(true), wake()) : undefined}
+                  onPress={canOpenAppMenu ? () => (tickHaptic(), setMenuOpen(true), wake()) : undefined}
                   flexDirection="row"
                   alignItems="center"
                   gap="$1"
@@ -640,16 +693,12 @@ export function RemoteLive({
                   Desktop
                 </Text>
               )}
-              {linkMeta ? (
-                <Text color={colors.textMuted} fontSize={12} paddingRight="$2.5" numberOfLines={1} flexShrink={1}>
-                  {`· ${linkMeta}`}
-                </Text>
-              ) : null}
+              <LinkStatusMeta session={session} full={full} />
             </Pill>
-          </View>
+          </Animated.View>
 
           {panels ? null : (
-            <View style={{ position: 'absolute', bottom: insets.bottom + 10, left: 0, right: 0, alignItems: 'center', gap: 8 }} pointerEvents="box-none">
+            <Animated.View entering={ENTER_BOTTOM} exiting={EXIT_BOTTOM} style={{ position: 'absolute', bottom: insets.bottom + 10, left: 0, right: 0, alignItems: 'center', gap: 8 }} pointerEvents="box-none">
               {/* On-demand single-row shortcut tray (hidden by default; expanded from Keys in dock) */}
               {full && shortcutTray ? (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={ROW_BOX} contentContainerStyle={rowContent(6, 6)} keyboardShouldPersistTaps="always">
@@ -746,7 +795,7 @@ export function RemoteLive({
                 ) : null}
                 <DockItem as={IconAdjustmentsHorizontal} label="More" onPress={() => (setSheetTab('main'), setSheet(true))} />
               </ScrollView>
-            </View>
+            </Animated.View>
           )}
         </>
       ) : (
