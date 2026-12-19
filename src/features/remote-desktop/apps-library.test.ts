@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { RdApp, RdWindow } from '@/contracts/host-v3';
-import { allApps, appWindows, keepRunningOrder, runningApps, splitRunningApps } from './apps-library';
+import { APP_ROW_HEIGHT, allApps, appWindows, buildAppRows, computeRowLayouts, keepRunningOrder, runningApps, splitRunningApps } from './apps-library';
 
 const win = (id: string, app: string, bundleId: string, onScreen = true): RdWindow => ({ id, app, bundleId, x: 0, y: 0, width: 500, height: 400, onScreen });
 const app = (name: string, extra: Partial<RdApp> = {}): RdApp => ({ bundleId: `com.x.${name}`, name, running: true, ...extra });
@@ -67,5 +67,77 @@ describe('splitRunningApps', () => {
     expect(out.current?.app).toBe('Safari');
     expect(out.pinned.map((r) => r.app)).toEqual(['Mail']);
     expect(out.others.map((r) => r.app)).toEqual(['Notes']);
+  });
+});
+
+describe('buildAppRows', () => {
+  it('chunks multi-window apps into 2-column windowPair rows instead of cramming into one row', () => {
+    const chromeWins = [
+      win('1', 'Chrome', 'com.google.Chrome'),
+      win('2', 'Chrome', 'com.google.Chrome'),
+      win('3', 'Chrome', 'com.google.Chrome'),
+    ];
+    const rows = buildAppRows({
+      running: runningApps(chromeWins),
+      apps: [],
+      tab: 'running',
+      currentBundleId: undefined,
+      pinnedApps: [],
+      expandedApps: new Set(),
+      full: true,
+    });
+    expect(rows.map((r) => r.kind)).toEqual(['appHeader', 'windowPair', 'windowPair']);
+    const pairs = rows.filter((r) => r.kind === 'windowPair');
+    expect(pairs[0]!.items.map((w) => w.id)).toEqual(['1', '2']);
+    expect(pairs[1]!.items.map((w) => w.id)).toEqual(['3']);
+  });
+
+  it('collapses apps with more than 4 windows by default and expands when requested', () => {
+    const wins = Array.from({ length: 7 }, (_, i) => win(`w${i + 1}`, 'Code', 'com.microsoft.VSCode'));
+    const running = runningApps(wins);
+    const collapsed = buildAppRows({
+      running,
+      apps: [],
+      tab: 'running',
+      currentBundleId: undefined,
+      pinnedApps: [],
+      expandedApps: new Set(),
+      full: true,
+    });
+    expect(collapsed.map((r) => r.kind)).toEqual(['appHeader', 'windowPair', 'windowPair', 'appExpand']);
+    const expandRow = collapsed.find((r) => r.kind === 'appExpand');
+    expect(expandRow?.hiddenCount).toBe(3);
+    expect(expandRow?.expanded).toBe(false);
+
+    const expanded = buildAppRows({
+      running,
+      apps: [],
+      tab: 'running',
+      currentBundleId: undefined,
+      pinnedApps: [],
+      expandedApps: new Set(['com.microsoft.VSCode']),
+      full: true,
+    });
+    expect(expanded.map((r) => r.kind)).toEqual(['appHeader', 'windowPair', 'windowPair', 'windowPair', 'windowPair', 'appExpand']);
+    expect(expanded.filter((r) => r.kind === 'windowPair').map((r) => r.items.length)).toEqual([2, 2, 2, 1]);
+    expect(expanded.find((r) => r.kind === 'appExpand')?.expanded).toBe(true);
+  });
+
+  it('computes exact monotonic getItemLayout offsets', () => {
+    const rows = buildAppRows({
+      running: runningApps([win('1', 'Notes', 'com.apple.Notes'), win('2', 'Notes', 'com.apple.Notes'), win('3', 'Notes', 'com.apple.Notes')]),
+      apps: [],
+      tab: 'running',
+      currentBundleId: undefined,
+      pinnedApps: [],
+      expandedApps: new Set(),
+      full: true,
+    });
+    const layouts = computeRowLayouts(rows, 10, 12);
+    expect(layouts).toEqual([
+      { length: APP_ROW_HEIGHT.appHeader, offset: 12 },
+      { length: APP_ROW_HEIGHT.windowPair, offset: 12 + APP_ROW_HEIGHT.appHeader + 10 },
+      { length: APP_ROW_HEIGHT.windowPair, offset: 12 + APP_ROW_HEIGHT.appHeader + 10 + APP_ROW_HEIGHT.windowPair + 10 },
+    ]);
   });
 });

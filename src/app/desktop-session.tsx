@@ -118,17 +118,23 @@ export default function DesktopSessionScreen() {
     });
   });
 
+  const noneTarget = snap.state?.target === 'none';
+  const handleAppsBack = useCallback(() => (noneTarget ? handleEnd() : setChoosing(false)), [noneTarget, handleEnd]);
+  const handleAppsDesktop = useCallback(() => {
+    session.selectDesktop();
+    setChoosing(false);
+  }, [session]);
+  const handleAppsPicked = useCallback(() => setChoosing(false), []);
+
   if (activeSession) {
-    const none = snap.state?.target === 'none';
-    if (snap.status === 'live' && (none || choosing)) {
+    if (snap.status === 'live' && (noneTarget || choosing)) {
       return (
         <DesktopApps
           session={session}
-          snap={snap}
           computer={computer}
-          onBack={() => (none ? handleEnd() : setChoosing(false))}
-          onDesktop={() => (session.selectDesktop(), setChoosing(false))}
-          onPicked={() => setChoosing(false)}
+          onBack={handleAppsBack}
+          onDesktop={handleAppsDesktop}
+          onPicked={handleAppsPicked}
         />
       );
     }

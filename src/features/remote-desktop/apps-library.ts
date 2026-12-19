@@ -82,3 +82,132 @@ export function splitRunningApps(
   }
   return { current, pinned, others };
 }
+
+/** Windows shown per app before collapsing behind an expand row (2 rows of 2 columns). */
+export const DEFAULT_VISIBLE_WINDOWS = 4;
+/** Window cards per horizontal row in Running and search-hit views. */
+export const WINDOW_COLS = 2;
+/** App icons per horizontal row in the All tab grid. */
+export const GRID_COLS = 4;
+
+/** Flattened, virtualizable row model for the Apps page FlatList. */
+export type AppListRow =
+  | { key: string; kind: 'shelf'; title: string; count: string }
+  | { key: string; kind: 'appHeader'; running: RunningApp; firstWindowId: string; windowCount: number }
+  | { key: string; kind: 'windowPair'; items: RdWindow[]; appKey: string }
+  | { key: string; kind: 'appExpand'; appKey: string; appName: string; expanded: boolean; hiddenCount: number }
+  | { key: string; kind: 'appOffscreen'; appKey: string; appName: string }
+  | { key: string; kind: 'grid'; apps: RdApp[] }
+  | { key: string; kind: 'hits'; items: RdWindow[] }
+  | { key: string; kind: 'searchApp'; app: RdApp };
+
+/** Fixed heights per row kind so FlatList can compute exact offsets via getItemLayout without layout thrash. */
+export const APP_ROW_HEIGHT: Record<AppListRow['kind'], number> = {
+  shelf: 24,
+  appHeader: 40,
+  windowPair: 168,
+  appExpand: 36,
+  appOffscreen: 38,
+  grid: 88,
+  hits: 168,
+  searchApp: 56,
+};
+
+export interface RowLayout {
+  length: number;
+  offset: number;
+}
+
+/** Pre-computes O(1) getItemLayout offsets for every row in a flattened AppListRow array. */
+export function computeRowLayouts(rows: readonly AppListRow[], gap: number, paddingTop: number): RowLayout[] {
+  const out: RowLayout[] = new Array(rows.length);
+  let offset = paddingTop;
+  for (let i = 0; i < rows.length; i++) {
+    const length = APP_ROW_HEIGHT[rows[i]!.kind];
+    out[i] = { length, offset };
+    offset += length + gap;
+  }
+  return out;
+}
+
+/** Emits a running app as a header row followed by 2-column windowPair rows (and optional collapse/offscreen rows). */
+function pushRunningAppRows(rows: AppListRow[], r: RunningApp, expandedApps: ReadonlySet<string>, full: boolean): void {
+  const wins = appWindows(r);
+  if (wins.length === 0) return;
+  rows.push({ key: `hdr-${r.key}`, kind: 'appHeader', running: r, firstWindowId: wins[0]!.id, windowCount: wins.length });
+  const expanded = expandedApps.has(r.key);
+  const shown = expanded || wins.length <= DEFAULT_VISIBLE_WINDOWS ? wins : wins.slice(0, DEFAULT_VISIBLE_WINDOWS);
+  for (let i = 0; i < shown.length; i += WINDOW_COLS) {
+    const pair = shown.slice(i, i + WINDOW_COLS);
+    rows.push({ key: `wp-${r.key}-${pair.map((w) => w.id).join('_')}`, kind: 'windowPair', items: pair, appKey: r.key });
+  }
+  if (wins.length > DEFAULT_VISIBLE_WINDOWS) {
+    rows.push({
+      key: `exp-${r.key}`,
+      kind: 'appExpand',
+      appKey: r.key,
+      appName: r.app,
+      expanded,
+      hiddenCount: wins.length - DEFAULT_VISIBLE_WINDOWS,
+    });
+  }
+  if (full && wins.every((w) => !w.onScreen)) {
+    rows.push({ key: `off-${r.key}`, kind: 'appOffscreen', appKey: r.key, appName: r.app });
+  }
+}
+
+/**
+ * Builds the flat virtualized row list for the Apps page:
+ * - Running: app header + 2-column window pairs (collapsed after 4 windows unless expanded).
+ * - All: 4-column installed-app icon grid.
+ * - Searching: flat 2-column window hits + matching apps.
+ */
+export function buildAppRows(opts: {
+  running: readonly RunningApp[];
+  apps: readonly RdApp[];
+  hits?: { windows: RdWindow[]; apps: RdApp[] } | null;
+  tab: 'running' | 'all';
+  currentBundleId: string | undefined;
+  pinnedApps: readonly string[];
+  expandedApps: ReadonlySet<string>;
+  full: boolean;
+}): AppListRow[] {
+  const { running, apps, hits, tab, currentBundleId, pinnedApps, expandedApps, full } = opts;
+  const rows: AppListRow[] = [];
+  if (hits) {
+    if (hits.windows.length > 0) {
+      rows.push({ key: 'shelf-hits', kind: 'shelf', title: 'Windows', count: String(hits.windows.length) });
+      for (let i = 0; i < hits.windows.length; i += WINDOW_COLS) {
+        const pair = hits.windows.slice(i, i + WINDOW_COLS);
+        rows.push({ key: `hits-${pair.map((w) => w.id).join('_')}`, kind: 'hits', items: pair });
+      }
+    }
+    if (hits.apps.length > 0) {
+      rows.push({ key: 'shelf-apps', kind: 'shelf', title: 'Applications', count: String(hits.apps.length) });
+      for (const a of hits.apps) rows.push({ key: `a-${a.bundleId}`, kind: 'searchApp', app: a });
+    }
+    return rows;
+  }
+  if (tab === 'running') {
+    const { current, pinned, others } = splitRunningApps(running, currentBundleId, pinnedApps);
+    const hasGroups = current !== null || pinned.length > 0;
+    if (current) {
+      rows.push({ key: 'shelf-current', kind: 'shelf', title: 'Current app', count: '' });
+      pushRunningAppRows(rows, current, expandedApps, full);
+    }
+    if (pinned.length > 0) {
+      rows.push({ key: 'shelf-pinned', kind: 'shelf', title: 'Pinned', count: String(pinned.length) });
+      for (const r of pinned) pushRunningAppRows(rows, r, expandedApps, full);
+    }
+    if (others.length > 0) {
+      if (hasGroups) rows.push({ key: 'shelf-others', kind: 'shelf', title: 'Other apps', count: String(others.length) });
+      for (const r of others) pushRunningAppRows(rows, r, expandedApps, full);
+    }
+    return rows;
+  }
+  rows.push({ key: 'shelf-all', kind: 'shelf', title: 'All applications', count: String(apps.length) });
+  for (let i = 0; i < apps.length; i += GRID_COLS) {
+    rows.push({ key: `grid-${i}`, kind: 'grid', apps: apps.slice(i, i + GRID_COLS) });
+  }
+  return rows;
+}
