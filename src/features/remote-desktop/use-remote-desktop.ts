@@ -23,7 +23,7 @@ import { RdSession } from './session';
 
 export function useRemoteDesktop() {
   const { activeId, client, connection, p2pActive, route } = useHostV3();
-  const info = useRemoteDesktopInfo();
+  const info = useRemoteDesktopInfo(Boolean(client));
   const offLan = isOffLan(route, connection, p2pActive);
   const trickleCapable = info.data?.capabilities?.trickleIce === true;
   const binaryPointerCapable = info.data?.capabilities?.binaryPointer === true;

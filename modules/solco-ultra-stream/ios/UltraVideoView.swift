@@ -16,6 +16,9 @@ public final class UltraVideoView: ExpoView {
         backgroundColor = .black
         displayLayer.videoGravity = .resizeAspect
         displayLayer.backgroundColor = UIColor.black.cgColor
+        if #available(iOS 16.0, *) {
+            displayLayer.preventsDisplaySleepDuringVideoPlayback = true
+        }
         layer.addSublayer(displayLayer)
         UltraVideoSurfaceRegistry.shared.register(self)
     }

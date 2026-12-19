@@ -513,7 +513,7 @@ describe('Trickle ICE signaling', () => {
       },
       useTrickle: () => true,
       createPeer: (_ice, events) => {
-        const p = new FakePeer(events);
+        const p = new FakePeer(events) as FakePeer & { addIceCandidate?: (cand: { candidate: string }) => Promise<void> };
         p.createOffer = async (opts?: { trickle?: boolean; onCandidate?: (c: { candidate: string }) => void }) => {
           expect(opts?.trickle).toBe(true);
           emitLocal = opts?.onCandidate;

@@ -105,7 +105,7 @@ describe('window fit', () => {
       await vi.advanceTimersByTimeAsync(FIT_DEBOUNCE_MS + 10);
       r.mac(fittedState); // the Mac answers each fit with a state message, which reconciles again
     }
-    expect(r.peer.fits().map((m) => (m as { viewport: RdViewport }).viewport)).toEqual([landscape, portrait, landscape]);
+    expect(r.peer.fits().map((m) => (m as unknown as { viewport: RdViewport }).viewport)).toEqual([landscape, portrait, landscape]);
   });
 
   it('a screen that measures a couple of points differently a moment later is the same fit, a real change is not', async () => {
