@@ -12,7 +12,7 @@ import * as Haptics from 'expo-haptics';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard as SoftKeyboard, PixelRatio, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown, FadeInUp, FadeOutDown, FadeOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -197,6 +197,17 @@ function LinkStatusMeta({ session, full, statsActive, onToggleStats }: { session
   );
 }
 
+/** Isolated multi-window count indicator so 4 s background window refreshes never churn RemoteLive. */
+const WindowSwipeHint = memo(function WindowSwipeHint({ session, side }: { session: RdSession; side: 'left' | 'right' }) {
+  const hasMany = useRdSelector(session, (s) => (s.windows.windows?.length ?? 0) > 1);
+  if (!hasMany) return null;
+  return (
+    <Text color="rgba(255,255,255,0.38)" fontSize={12} fontWeight="600" paddingHorizontal={2}>
+      {side === 'left' ? '‹' : '›'}
+    </Text>
+  );
+});
+
 function RoundButton({ as, label, onPress, active = false, disabled = false }: { as: Glyph; label: string; onPress?: () => void; active?: boolean; disabled?: boolean }) {
   return (
     <Tap
@@ -351,8 +362,6 @@ export function RemoteLive({
   const quickKeys = useRdPrefs((p) => p.quickKeys);
   const displaySize = useRdPrefs((p) => p.displaySize);
   const setDisplaySize = useRdPrefs((p) => p.setDisplaySize);
-  const appToolbar = useRdPrefs((p) => p.appToolbar);
-  const setAppToolbar = useRdPrefs((p) => p.setAppToolbar);
   const fpsPref = useRdPrefs((p) => p.fps);
   const setFpsPref = useRdPrefs((p) => p.setFps);
   const liveFps = snap.state?.fps;
@@ -407,7 +416,7 @@ export function RemoteLive({
   const clamped = windowMode ? snap.state?.clamped : undefined;
   const showClampedHint = clamped != null && snap.fit.wanted && !snap.state?.stage && clampedDismissed !== (win?.id ?? 'win');
   const frontApp = windowMode ? win?.bundleId : snap.state?.frontApp;
-  const appKeys = full && appToolbar && frontApp ? appShortcuts(frontApp) : null;
+  const appKeys = full && frontApp ? appShortcuts(frontApp) : null;
 
   useEffect(() => session.setDisplaySize(displaySize), [session, displaySize]);
   const stageWidth = windowMode && snap.fit.wanted && full ? snap.state?.stageWidth : undefined;
@@ -531,6 +540,13 @@ export function RemoteLive({
             : null;
 
   const canOpenAppMenu = windowMode && !snap.menu.unavailable;
+  const swipeHintShown = useRef(false);
+  useEffect(() => {
+    if (!swipeHintShown.current && windowMode && (snap.windows.windows?.length ?? 0) > 1) {
+      swipeHintShown.current = true;
+      say('Swipe top bar to switch windows');
+    }
+  }, [windowMode, snap.windows.windows?.length, say]);
 
   const cycleWindow = useCallback(
     (dir: -1 | 1) => {
@@ -764,10 +780,12 @@ export function RemoteLive({
                   height={36}
                   borderRadius={radii.pill}
                   flexShrink={1}>
+                  <WindowSwipeHint session={session} side="left" />
                   <Text color={colors.text} fontSize={13} fontWeight="650" numberOfLines={1} flexShrink={1}>
                     {win.app}
                   </Text>
                   {canOpenAppMenu ? <Icon as={IconChevronDown} size="sm" tone="muted" /> : null}
+                  <WindowSwipeHint session={session} side="right" />
                 </Tap>
               ) : (
                 <Text color={colors.text} fontSize={13} fontWeight="650" paddingHorizontal="$1.5">
@@ -1036,7 +1054,6 @@ export function RemoteLive({
                 hint={fpsPref === 60 && liveFps !== 60 ? 'This Mac keeps 30 fps until updated.' : '60 fps uses ~50% more bandwidth.'}
                 onChange={(f) => (setFpsPref(f === '60' ? 60 : 30), session.setFps(f === '60' ? 60 : 30))}
               />
-              {full ? <ToggleRow title="App shortcuts in Keys" value={appToolbar} onValueChange={setAppToolbar} /> : null}
             </Group>
 
             {displays.length > 1 && !windowMode ? (

@@ -101,6 +101,8 @@ function RemoteSurfaceInner({
   // very same zoom/pan the video uses, so it can never lag or drift from the picture (springs included).
   const curNX = useSharedValue(0.5);
   const curNY = useSharedValue(0.5);
+  const curScale = useSharedValue(1);
+  const curPressed = useSharedValue(0);
   const viewWSV = useSharedValue(0);
   const viewHSV = useSharedValue(0);
   const fitXSV = useSharedValue(0);
@@ -324,7 +326,16 @@ function RemoteSurfaceInner({
           move: (p) => scheduleMove(p),
           button: (b, down, p, count) => {
             flushMove();
-            if (down && live.current.gestureMode === 'direct') triggerRipple(p.x, p.y);
+            if (down && (live.current.gestureMode === 'direct' || b === 'right')) triggerRipple(p.x, p.y);
+            if (live.current.gestureMode === 'trackpad') {
+              if (down) {
+                curScale.value = withSpring(b === 'right' ? 1.24 : 0.78, { damping: 18, stiffness: 420 });
+                curPressed.value = withTiming(1, { duration: 90 });
+              } else {
+                curScale.value = withSpring(1, { damping: 16, stiffness: 360 });
+                curPressed.value = withTiming(0, { duration: 140 });
+              }
+            }
             if (live.current.control) session.send.pointerButton(p, b, down, count);
           },
           scroll: (dx, dy, phase, momentum, fling) => {
@@ -516,9 +527,12 @@ function RemoteSurfaceInner({
     const ux = fitXSV.value + curNX.value * fitWSV.value;
     const uy = fitYSV.value + curNY.value * fitHSV.value;
     return {
+      borderColor: curPressed.value > 0.5 ? 'rgba(10,132,255,0.95)' : 'rgba(255,255,255,0.95)',
+      backgroundColor: curPressed.value > 0.5 ? 'rgba(10,132,255,0.34)' : 'rgba(255,255,255,0.28)',
       transform: [
-        { translateX: (ux - vw / 2) * zoomSV.value + vw / 2 + panXSV.value - 8 },
-        { translateY: (uy - vh / 2) * zoomSV.value + vh / 2 + panYSV.value - 8 },
+        { translateX: (ux - vw / 2) * zoomSV.value + vw / 2 + panXSV.value - 9 },
+        { translateY: (uy - vh / 2) * zoomSV.value + vh / 2 + panYSV.value - 9 },
+        { scale: curScale.value },
       ],
     };
   });

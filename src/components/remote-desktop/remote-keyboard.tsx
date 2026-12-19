@@ -31,6 +31,7 @@ export function ComposeBar({ send }: { send: Sender }) {
         value={text}
         onChangeText={setText}
         multiline
+        autoFocus
         placeholder="Type or dictate, then send to the Mac"
         placeholderTextColor={colors.textSubtle}
         autoCorrect={false}
