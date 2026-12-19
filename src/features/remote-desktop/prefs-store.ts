@@ -1,5 +1,5 @@
 // [INPUT]: prefs.ts codec, expo-file-system (the app's private document folder, imported lazily).
-// [OUTPUT]: `useRdPrefs` (zustand) with `hydrateRdPrefs()`, `setClipboardSync`, `togglePin`, `rename`, `touchDevice`, `setModeButton`, `setDisplaySize`, `setAppToolbar`, `setFps`.
+// [OUTPUT]: `useRdPrefs` (zustand) with `hydrateRdPrefs()`, `setClipboardSync`, `togglePin`, `rename`, `touchDevice`, `setDisplaySize`, `setFps`.
 // [POS]: Client-local Remote Desktop preferences, persisted across restarts (`rd-prefs.json`). A change made
 //        before the stored file is read wins over it, like the Home composer's pick; every IO failure is
 //        swallowed (a lost preference must never break a session) and nothing here is logged.
@@ -27,13 +27,13 @@ async function file() {
 }
 
 interface State extends RdPrefs {
+  hydrated: boolean;
   setClipboardSync(on: boolean): void;
   togglePin(s: Shortcut): void;
   togglePinApp(bundleId: string): void;
   rename(id: string, name: string): void;
   touchDevice(id: string): void;
   setDisplaySize(size: DisplaySize): void;
-  setAppToolbar(on: boolean): void;
   setFps(fps: 30 | 60): void;
   setLastConnect(patch: { mode?: RdMode; tier?: RdTier; target?: RdTargetPref }): void;
 }
@@ -41,7 +41,7 @@ interface State extends RdPrefs {
 let touched = false;
 
 function persist(get: () => State): void {
-  const { quickKeys, clipboardSync, aliases, lastOpened, displaySize, appToolbar, fps, pinnedApps, lastMode, lastTier, lastTarget } = get();
+  const { quickKeys, clipboardSync, aliases, lastOpened, displaySize, fps, pinnedApps, lastMode, lastTier, lastTarget } = get();
   void (async () => {
     try {
       const f = await file();
@@ -53,7 +53,6 @@ function persist(get: () => State): void {
           aliases,
           lastOpened,
           displaySize,
-          appToolbar,
           fps,
           pinnedApps,
           lastMode,
@@ -75,6 +74,7 @@ export const useRdPrefs = create<State>((set, get) => {
   };
   return {
     ...DEFAULT_PREFS,
+    hydrated: false,
     setClipboardSync: (on) => change(() => ({ clipboardSync: on })),
     togglePin: (shortcut) => change((s) => ({ quickKeys: togglePinned(s.quickKeys, shortcut) })),
     togglePinApp: (bundleId) => change((s) => ({ pinnedApps: togglePinnedApp(s.pinnedApps, bundleId) })),
@@ -87,7 +87,6 @@ export const useRdPrefs = create<State>((set, get) => {
       }),
     touchDevice: (id) => change((s) => ({ lastOpened: { ...s.lastOpened, [id]: Date.now() } })),
     setDisplaySize: (displaySize) => change(() => ({ displaySize })),
-    setAppToolbar: (appToolbar) => change(() => ({ appToolbar })),
     setFps: (fps) => change(() => ({ fps })),
     setLastConnect: ({ mode, tier, target }) =>
       change((s) => ({
@@ -103,8 +102,9 @@ export async function hydrateRdPrefs(): Promise<void> {
   try {
     const f = await file();
     const stored = f.exists ? parseRdPrefs(await f.text()) : DEFAULT_PREFS;
-    if (!touched) useRdPrefs.setState(stored);
+    if (!touched) useRdPrefs.setState({ ...stored, hydrated: true });
+    else useRdPrefs.setState({ hydrated: true });
   } catch {
-    // defaults stay
+    useRdPrefs.setState({ hydrated: true });
   }
 }

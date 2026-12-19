@@ -26,8 +26,6 @@ export interface RdPrefs {
   lastOpened: Record<string, number>;
   /** Display Size on the Mac's Stage: Larger Text | Default | More Space. */
   displaySize: DisplaySize;
-  /** The per-app shortcut bar inside the Keys tray (on by default). */
-  appToolbar: boolean;
   /** Frame rate asked of the Mac: 30 (default) or the opt-in 60. */
   fps: 30 | 60;
   /** Bundle IDs pinned to the top of the Apps library (Snug-aligned). */
@@ -44,7 +42,6 @@ export const DEFAULT_PREFS: RdPrefs = {
   aliases: {},
   lastOpened: {},
   displaySize: DEFAULT_DISPLAY_SIZE,
-  appToolbar: true,
   fps: 30,
   pinnedApps: [],
   lastMode: 'full',
@@ -85,7 +82,6 @@ export function parseRdPrefs(text: string | null): RdPrefs {
       aliases: stringMap(raw.aliases, (x) => typeof x === 'string' && x.trim() !== ''),
       lastOpened: stringMap(raw.lastOpened, (x) => typeof x === 'number' && Number.isFinite(x)),
       displaySize: parseDisplaySize(raw.displaySize),
-      appToolbar: raw.appToolbar !== false,
       fps: raw.fps === 60 ? 60 : 30,
       pinnedApps,
       lastMode,

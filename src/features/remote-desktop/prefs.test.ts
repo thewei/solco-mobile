@@ -17,16 +17,14 @@ describe('rd prefs', () => {
     expect(p.aliases).toEqual({ b: 'Home' });
     expect(p.lastOpened).toEqual({ b: 3 });
   });
-  it('parses displaySize, appToolbar and fps safely while ignoring legacy keys', () => {
+  it('parses displaySize and fps safely while ignoring legacy keys', () => {
     const p = { ...DEFAULT_PREFS };
-    expect(parseRdPrefs(JSON.stringify({ modeButton: { side: 'left', y: 0.7 } }))).toEqual(DEFAULT_PREFS);
+    expect(parseRdPrefs(JSON.stringify({ modeButton: { side: 'left', y: 0.7 }, appToolbar: false }))).toEqual(DEFAULT_PREFS);
     expect(parseRdPrefs(serializeRdPrefs({ ...p, displaySize: 'more' })).displaySize).toBe('more');
     expect(parseRdPrefs(JSON.stringify({ displaySize: 'huge' })).displaySize).toBe('phone');
-    expect(parseRdPrefs(null).appToolbar).toBe(true);
     expect(parseRdPrefs(null).fps).toBe(30);
     expect(parseRdPrefs(JSON.stringify({ fps: 60 })).fps).toBe(60);
     expect(parseRdPrefs(JSON.stringify({ fps: 120 })).fps).toBe(30);
-    expect(parseRdPrefs(JSON.stringify({ appToolbar: false })).appToolbar).toBe(false);
   });
   it('toggles a pin and caps the list', () => {
     const one = togglePinned([], { ...copy, mods: ['Meta'] });
