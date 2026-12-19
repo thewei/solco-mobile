@@ -17,7 +17,7 @@ import { pruneIceServers, waitForUsableOffer } from '@/lib/ice-gather';
 
 const GATHER_TIMEOUT_MS = 4_000;
 const GATHER_SRFLX_GRACE_MS = 1_000;
-const GATHER_HOST_GRACE_MS = 150;
+const GATHER_HOST_GRACE_MS = 40;
 const DISCONNECT_GRACE_MS = 2_500;
 
 interface ChannelLike {
@@ -179,6 +179,15 @@ export function getRdPeerFactory(): RdPeerFactory | null {
         if (!pointer || pointer.readyState !== 'open') return false;
         pointer.send(text);
         return true;
+      },
+      sendPointerBinary(data) {
+        if (!pointer || pointer.readyState !== 'open') return false;
+        try {
+          pointer.send(data);
+          return true;
+        } catch {
+          return false;
+        }
       },
       sendTransfer(data) {
         if (!transfer || transfer.readyState !== 'open') return false;

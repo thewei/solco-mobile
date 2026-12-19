@@ -57,7 +57,8 @@ export function useRemoteDesktop() {
           return factory(ice, events);
         },
         iconCache: sharedIconCache,
-        useTrickle: () => ref.current.offLan && ref.current.trickleCapable,
+        // Enable Trickle ICE on LAN too whenever the Mac advertises support, avoiding host-gather wait.
+        useTrickle: () => ref.current.trickleCapable,
         trace: (event) => console.info('[rd]', event),
         iceServers: (attempt) => iceSource.current(attempt, ref.current.offLan),
       }),

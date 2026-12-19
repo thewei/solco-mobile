@@ -23,6 +23,7 @@ import { DEFAULT_DISPLAY_SIZE, MAX_STAGE_WIDTH, stageWidthFor, type DisplaySize 
 import type { IconCache } from './icon-cache';
 import { REFUSAL_COPY } from './quality';
 import { ATTEMPT_TIMEOUT_MS, PROBE_MS, SIGNAL_TIMEOUT_MS, RECONNECT_TIER, RECONNECT_WINDOW_MS, RESTORE_AFTER_MS, reconnectDelay } from './reconnect';
+import { encodePointerBinary } from './pointer-binary';
 import { createSender, parseMacMessage, encode, type Outgoing, type Sender } from './protocol';
 import { TransferClient, type DownloadOffer, type DownloadSink, type TransferSender, type TransferView, type UploadSource } from './transfer';
 
@@ -46,6 +47,8 @@ export interface RdPeer {
   addIceCandidate?(cand: RdIceCandidate): Promise<void>;
   sendControl(text: string): boolean;
   sendPointer(text: string): boolean;
+  /** Compact binary frame on the unreliable `pointer` channel (optional for test fakes). */
+  sendPointerBinary?(data: Uint8Array): boolean;
   /** One binary chunk on the reliable `transfer` channel; false when it is not open (absent = no such channel). */
   sendTransfer?(data: Uint8Array): boolean;
   close(): void;
@@ -781,11 +784,14 @@ export class RdSession {
       this.clearRestore();
       if ('fps' in out.message && out.message.fps) this.fpsWanted = out.message.fps;
     }
-    const text = encode(out.message);
     if (out.channel === 'pointer' && this.pointerOpen) {
-      if (this.peer.sendPointer(text)) return;
+      if (this.peer.sendPointerBinary) {
+        const bin = encodePointerBinary(out.message);
+        if (bin && this.peer.sendPointerBinary(bin)) return;
+      }
+      if (this.peer.sendPointer(encode(out.message))) return;
     }
-    this.peer.sendControl(text);
+    this.peer.sendControl(encode(out.message));
   }
 
   private onMac(text: string): void {

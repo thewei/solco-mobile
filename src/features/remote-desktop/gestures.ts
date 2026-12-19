@@ -100,6 +100,16 @@ export const GESTURE = {
 const DECAY_PER_MS = Math.pow(GESTURE.momentumDecayPerFrame, 60 / 1000);
 
 /** How long a Mac-run glide of this release speed (Mac points per ms) lasts: the frames until it slows under the stop speed. */
+/** macOS-style non-linear pointer acceleration curve (input: px/ms, output: multiplier). */
+export function trackpadCurve(speed: number): number {
+  if (speed <= 0.12) return 0.72 + (speed / 0.12) * 0.28; // 0.72x..1.0x precision zone
+  if (speed <= 0.9) {
+    const t = (speed - 0.12) / 0.78;
+    return 1.0 + t * t * 1.35; // 1.0x..2.35x smooth progressive ramp
+  }
+  return Math.min(3.5, 2.35 + (speed - 0.9) * 0.95); // up to 3.5x cross-screen flick
+}
+
 export function glideDurationMs(speed: number): number {
   if (speed <= GESTURE.momentumStop) return 0;
   return (Math.log(GESTURE.momentumStop / speed) / Math.log(GESTURE.momentumDecayPerFrame)) * (1000 / 60);
@@ -257,9 +267,22 @@ export class GestureEngine {
     if (this.phase === 'two') this.moveTwo(a, b, now);
   }
 
-  /** True while a finger is down or a deferred right-click is pending (so the host only runs the 50 ms tick timer when needed). */
+  /** True while a finger is down or a deferred right-click is pending (so the host only runs the tick timer when needed). */
   get needsTick(): boolean {
-    return this.phase === 'one' || this.pendingRight !== null;
+    return (this.phase === 'one' && this.oneMode === 'pending') || this.pendingRight !== null;
+  }
+
+  /** Milliseconds until the next timer deadline (long-press or deferred right-click), or null if none pending. */
+  nextTickDelay(now: number): number | null {
+    let soonest: number | null = null;
+    if (this.pendingRight) {
+      soonest = Math.max(0, GESTURE.doubleTapMs - (now - this.pendingRight.t));
+    }
+    if (this.phase === 'one' && this.oneMode === 'pending') {
+      const lp = Math.max(0, GESTURE.longPressMs - (now - this.startT));
+      soonest = soonest === null ? lp : Math.min(soonest, lp);
+    }
+    return soonest;
   }
 
   /** Drive long-press; call every ~50 ms while any finger is down. */
@@ -380,9 +403,10 @@ export class GestureEngine {
       this.sink.move(q);
       return;
     }
-    // trackpad (cursor or hold): relative motion with speed-based acceleration
+    // trackpad (cursor or hold): macOS-inspired non-linear S-curve acceleration
+    // (precision damping at slow speeds for tiny targets, smooth progressive ramp, fast flick across screen)
     const speed = Math.hypot(dx, dy) / dt; // px per ms
-    const gain = GESTURE.trackpadGain * (1 + Math.min(2, speed * 0.8));
+    const gain = GESTURE.trackpadGain * trackpadCurve(speed);
     const d = deltaToNormalized(dx * gain, dy * gain, view, content, viewport);
     const c = { x: Math.min(1, Math.max(0, this.cursorPos.x + d.x)), y: Math.min(1, Math.max(0, this.cursorPos.y + d.y)) };
     this.cursorPos = c;
