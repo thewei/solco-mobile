@@ -564,12 +564,29 @@ export const DesktopApps = memo(function DesktopApps({
   }, [session, live, tab]);
 
   // Freeze relative order while the page stays open so a refresh never jumps a card under a thumb.
+  // Tracks only key order and returns prev when unchanged so refreshes never cause extra renders.
   const fresh = useMemo(() => runningApps(windows ?? []), [windows]);
-  const [settledOrder, setSettledOrder] = useState<RunningApp[] | null>(null);
-  const running = useMemo(() => (settledOrder ? keepRunningOrder(settledOrder, fresh) : fresh), [settledOrder, fresh]);
+  const [orderKeys, setOrderKeys] = useState<string[] | null>(null);
+  const running = useMemo(() => {
+    if (!orderKeys) return fresh;
+    return keepRunningOrder(
+      orderKeys.map((key) => ({ key, app: '', windows: [] })),
+      fresh,
+    );
+  }, [orderKeys, fresh]);
   useEffect(() => {
-    if (running.length > 0) setSettledOrder(running);
-  }, [running]);
+    if (fresh.length === 0) return;
+    setOrderKeys((prev) => {
+      const next = prev
+        ? keepRunningOrder(
+            prev.map((key) => ({ key, app: '', windows: [] })),
+            fresh,
+          ).map((r) => r.key)
+        : fresh.map((r) => r.key);
+      if (prev && prev.length === next.length && prev.every((k, i) => k === next[i])) return prev;
+      return next;
+    });
+  }, [fresh]);
 
   const installed = useMemo(() => allApps(apps ?? []), [apps]);
   const searchIndex = useMemo(
