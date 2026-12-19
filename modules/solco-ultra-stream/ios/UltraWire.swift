@@ -115,8 +115,10 @@ public enum UltraWire {
     }
 
     /// Incremental stream parser for TCP/NWConnection byte chunks.
+    /// Uses a readOffset cursor for amortized O(1) framing without per-frame memmove.
     public final class StreamParser {
         private var buffer = Data()
+        private var readOffset = 0
 
         public init() {}
 
@@ -126,43 +128,58 @@ public enum UltraWire {
             while let frame = popOne() {
                 results.append(frame)
             }
+            compactIfNeeded()
             return results
         }
 
         public func reset() {
             buffer.removeAll(keepingCapacity: true)
+            readOffset = 0
+        }
+
+        private func compactIfNeeded() {
+            if readOffset == 0 { return }
+            if readOffset >= buffer.count {
+                buffer.removeAll(keepingCapacity: true)
+                readOffset = 0
+            } else if readOffset >= 65_536 && readOffset * 2 >= buffer.count {
+                buffer.removeFirst(readOffset)
+                readOffset = 0
+            }
         }
 
         private func popOne() -> DecodedFrame? {
-            guard buffer.count >= 2 else { return nil }
-            let start = buffer.startIndex
+            let remaining = buffer.count - readOffset
+            guard remaining >= 2 else { return nil }
+            let start = buffer.startIndex + readOffset
             guard buffer[start] == UltraWire.magic else {
                 buffer.removeAll(keepingCapacity: false)
+                readOffset = 0
                 return nil
             }
             let kind = buffer[start + 1]
             switch kind {
             case UltraWire.kindKeyframeRequest:
-                buffer.removeFirst(2)
+                readOffset += 2
                 return .keyframeRequest
 
             case UltraWire.kindControl, UltraWire.kindPointerBinary:
-                guard buffer.count >= 6 else { return nil }
-                let len = Int(readUInt32BE(buffer, offset: 2))
-                guard buffer.count >= 6 + len else { return nil }
+                guard remaining >= 6 else { return nil }
+                let len = Int(readUInt32BE(buffer, offset: readOffset + 2))
+                guard remaining >= 6 + len else { return nil }
                 let payload = buffer.subdata(in: (start + 6)..<(start + 6 + len))
-                buffer.removeFirst(6 + len)
+                readOffset += 6 + len
                 return kind == UltraWire.kindControl ? .control(payload) : .pointerBinary(payload)
 
             case UltraWire.kindVideo:
-                guard buffer.count >= UltraWire.videoHeaderLen else { return nil }
+                guard remaining >= UltraWire.videoHeaderLen else { return nil }
                 let flags = buffer[start + 2]
-                let captureID = readUInt32BE(buffer, offset: 4)
-                let ptsMicros = readUInt64BE(buffer, offset: 8)
-                let len = Int(readUInt32BE(buffer, offset: 16))
-                guard buffer.count >= UltraWire.videoHeaderLen + len else { return nil }
+                let captureID = readUInt32BE(buffer, offset: readOffset + 4)
+                let ptsMicros = readUInt64BE(buffer, offset: readOffset + 8)
+                let len = Int(readUInt32BE(buffer, offset: readOffset + 16))
+                guard remaining >= UltraWire.videoHeaderLen + len else { return nil }
                 let payload = buffer.subdata(in: (start + UltraWire.videoHeaderLen)..<(start + UltraWire.videoHeaderLen + len))
-                buffer.removeFirst(UltraWire.videoHeaderLen + len)
+                readOffset += UltraWire.videoHeaderLen + len
                 return .video(VideoFrame(
                     keyframe: (flags & UltraWire.flagKeyframe) != 0,
                     hevc: (flags & UltraWire.flagHEVC) != 0,
@@ -173,6 +190,7 @@ public enum UltraWire {
 
             default:
                 buffer.removeAll(keepingCapacity: false)
+                readOffset = 0
                 return nil
             }
         }
