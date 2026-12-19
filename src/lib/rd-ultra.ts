@@ -147,8 +147,10 @@ export function createUltraRdPeer(endpoint: UltraEndpoint, events: PeerEvents): 
   };
 }
 
+let cachedUltraView: ComponentType<{ active?: boolean; style?: StyleProp<ViewStyle> }> | null | undefined;
+
 /** Native AVSampleBufferDisplayLayer video surface for Ultra Stream (null when module is absent). */
 export function RdUltraVideo({ active = true, style }: { active?: boolean; style?: StyleProp<ViewStyle> }) {
-  const View = loadUltraView();
-  return View ? createElement(View, { active, style }) : null;
+  if (cachedUltraView === undefined) cachedUltraView = loadUltraView();
+  return cachedUltraView ? createElement(cachedUltraView, { active, style }) : null;
 }
