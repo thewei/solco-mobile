@@ -101,7 +101,7 @@ describe('window mode', () => {
     expect(r.session.getSnapshot().windows.thumbs['4210']).toBeUndefined();
   });
 
-  it('keeps no more than a screenful of thumbnails', async () => {
+  it('keeps no more than a screenful of thumbnails with O(1) LRU eviction', async () => {
     const r = await rig();
     for (let i = 0; i < 40; i++) {
       r.session.requestThumb(`w${i}`);
@@ -109,6 +109,40 @@ describe('window mode', () => {
     }
     expect(Object.keys(r.session.getSnapshot().windows.thumbs).length).toBeLessThanOrEqual(24);
     expect(r.session.getSnapshot().windows.thumbs['w39']).toBeDefined();
+    expect(r.session.getSnapshot().windows.thumbs['w0']).toBeUndefined();
+  });
+
+  it('supports SWR cancelThumb (keeps cached JPEG, skips refetch while fresh, refreshes when stale) and per-key subscriptions', async () => {
+    const r = await rig();
+    let thumbEmits = 0;
+    let otherEmits = 0;
+    const unsub1 = r.session.subscribeThumb('4210', () => { thumbEmits++; });
+    const unsub2 = r.session.subscribeThumb('9999', () => { otherEmits++; });
+
+    r.session.requestThumb('4210', 320);
+    expect(r.peer.sent().at(-1)).toMatchObject({ type: 'window.thumb.get', windowId: '4210', maxWidth: 320 });
+    r.mac(frame('window-thumb'));
+    expect(thumbEmits).toBe(1);
+    expect(otherEmits).toBe(0);
+
+    // Unmounting cancels only in-flight tracking; cached JPEG stays for 0ms scroll-back.
+    r.session.cancelThumb('4210');
+    expect(r.session.getThumb('4210')).toBeTruthy();
+
+    const thumbGets = () => r.peer.sent().filter((m) => m.type === 'window.thumb.get');
+    // Re-mounting while fresh (< 8s) does not send another wire request.
+    const sentBefore = thumbGets().length;
+    r.session.requestThumb('4210', 320);
+    expect(thumbGets().length).toBe(sentBefore);
+
+    // After staleness window (>= 8s), re-mounting triggers a background refresh while keeping cached JPEG visible.
+    vi.advanceTimersByTime(8_500);
+    r.session.requestThumb('4210', 320);
+    expect(thumbGets().length).toBe(sentBefore + 1);
+    expect(r.session.getThumb('4210')).toBeTruthy();
+
+    unsub1();
+    unsub2();
   });
 
   it('shows a launch while the Mac works, the reason when it fails, and clears both when a window appears', async () => {

@@ -100,3 +100,41 @@ export function useRemoteDesktop() {
   const end = useCallback(() => session.end(), [session]);
   return { session, snap, supported: factory !== null, start, end };
 }
+
+/**
+ * Fine-grained selector over RdSession: only triggers a re-render when the selected slice changes
+ * according to `isEqual` (default Object.is), shielding UI trees from 2 s pong/rttMs/stats churn.
+ */
+export function useRdSelector<T>(
+  session: RdSession,
+  selector: (snap: ReturnType<RdSession['getSnapshot']>) => T,
+  isEqual: (a: T, b: T) => boolean = Object.is,
+): T {
+  const cache = useRef<{ has: boolean; value: T }>({ has: false, value: undefined as T });
+  const getSnapshot = useCallback(() => {
+    const next = selector(session.getSnapshot());
+    if (cache.current.has && isEqual(cache.current.value, next)) {
+      return cache.current.value;
+    }
+    cache.current = { has: true, value: next };
+    return next;
+  }, [session, selector, isEqual]);
+  return useSyncExternalStore(session.subscribe, getSnapshot);
+}
+
+/** Subscribes exclusively to one window's thumbnail so arriving thumbnails only re-render that WindowCard. */
+export function useRdThumb(session: RdSession, windowId: string): string | undefined {
+  const subscribe = useCallback((fn: () => void) => session.subscribeThumb(windowId, fn), [session, windowId]);
+  const getSnapshot = useCallback(() => session.getThumb(windowId), [session, windowId]);
+  return useSyncExternalStore(subscribe, getSnapshot);
+}
+
+/** Subscribes exclusively to one app's icon so arriving icons only re-render that AppIcon. */
+export function useRdIcon(session: RdSession, bundleId: string | undefined): string | undefined {
+  const subscribe = useCallback(
+    (fn: () => void) => (bundleId ? session.subscribeIcon(bundleId, fn) : () => undefined),
+    [session, bundleId],
+  );
+  const getSnapshot = useCallback(() => (bundleId ? session.getIcon(bundleId) : undefined), [session, bundleId]);
+  return useSyncExternalStore(subscribe, getSnapshot);
+}

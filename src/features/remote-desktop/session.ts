@@ -84,8 +84,10 @@ export interface RdWindowCatalog {
 }
 
 const EMPTY_CATALOG: RdWindowCatalog = { windows: null, apps: null, icons: {}, thumbs: {}, opening: null, openFailed: null, gone: null, quitting: null, quitPending: null, noNewWindow: [], zoomUnavailable: null };
-/** Thumbnails kept at once: a screenful and a little more. */
+/** Thumbnails kept at once: a screenful and a little more (O(1) Map LRU). */
 const THUMB_CACHE = 24;
+/** Re-use a cached thumbnail without re-requesting from the Mac while it is this fresh. */
+const THUMB_STALE_MS = 8_000;
 
 /** The shown app's menu bar: asked for once per window; `unavailable` (the app has none we can read) hides the Menu button. */
 export interface RdMenuState {
@@ -220,6 +222,9 @@ export class RdSession {
   private menuAsked: string | null = null;
   private iconAsked = new Set<string>();
   private thumbAsked = new Set<string>();
+  private thumbLru = new Map<string, { jpeg: string; at: number }>();
+  private thumbListeners = new Map<string, Set<() => void>>();
+  private iconListeners = new Map<string, Set<() => void>>();
   private lostAt = 0;
   /** The link that just died was a direct LAN pair (`pathType: host`): it is likely to come straight back at full quality. */
   private lastLinkLocal = false;
@@ -297,6 +302,7 @@ export class RdSession {
     this.menuAsked = null;
     this.iconAsked.clear();
     this.thumbAsked.clear();
+    this.thumbLru.clear();
     this.transfers.abort('link');
     this.transfers.dismiss();
     const cachedIcons = this.opts.iconCache ? this.opts.iconCache.snapshot() : {};
@@ -438,40 +444,117 @@ export class RdSession {
     this.send.appsList();
   }
 
+  /** Subscribe to a single app icon so arriving icons only re-render that AppIcon. */
+  subscribeIcon(bundleId: string, fn: () => void): () => void {
+    let set = this.iconListeners.get(bundleId);
+    if (!set) {
+      set = new Set();
+      this.iconListeners.set(bundleId, set);
+    }
+    set.add(fn);
+    return () => {
+      set?.delete(fn);
+      if (set && set.size === 0) this.iconListeners.delete(bundleId);
+    };
+  }
+
+  getIcon(bundleId: string): string | undefined {
+    return this.snap.windows.icons[bundleId];
+  }
+
+  private notifyIcon(bundleId: string): void {
+    const set = this.iconListeners.get(bundleId);
+    if (!set) return;
+    for (const fn of set) fn();
+  }
+
+  /** Subscribe to a single window thumbnail so arriving thumbnails only re-render that WindowCard. */
+  subscribeThumb(windowId: string, fn: () => void): () => void {
+    let set = this.thumbListeners.get(windowId);
+    if (!set) {
+      set = new Set();
+      this.thumbListeners.set(windowId, set);
+    }
+    set.add(fn);
+    return () => {
+      set?.delete(fn);
+      if (set && set.size === 0) this.thumbListeners.delete(windowId);
+    };
+  }
+
+  getThumb(windowId: string): string | undefined {
+    return this.snap.windows.thumbs[windowId];
+  }
+
+  private notifyThumb(windowId: string): void {
+    const set = this.thumbListeners.get(windowId);
+    if (!set) return;
+    for (const fn of set) fn();
+  }
+
   /** One app icon, asked for once per session (hits the cross-session in-memory cache first). */
   requestIcon(bundleId: string): void {
     if (this.iconAsked.has(bundleId) || bundleId in this.snap.windows.icons) return;
     const cached = this.opts.iconCache?.get(bundleId);
     if (cached !== undefined) {
       this.set({ windows: { ...this.snap.windows, icons: { ...this.snap.windows.icons, [bundleId]: cached } } });
+      this.notifyIcon(bundleId);
       return;
     }
     this.iconAsked.add(bundleId);
     this.send.appIconGet(bundleId);
   }
 
-  /** One window thumbnail for a row now on screen; `forgetThumb` when it scrolls away. */
-  requestThumb(windowId: string): void {
+  /**
+   * One window thumbnail for a row now on screen.
+   * Uses Stale-While-Revalidate over an O(1) LRU cache: fresh cached thumbnails return in 0 ms;
+   * stale ones stay visible while a background refresh runs at the requested card pixel width.
+   */
+  requestThumb(windowId: string, maxWidth?: number): void {
     if (this.thumbAsked.has(windowId)) return;
+    const cached = this.thumbLru.get(windowId);
+    if (cached) {
+      // Touch LRU order.
+      this.thumbLru.delete(windowId);
+      this.thumbLru.set(windowId, cached);
+      if (this.now() - cached.at < THUMB_STALE_MS) return;
+    }
     this.thumbAsked.add(windowId);
-    this.send.windowThumbGet(windowId);
+    this.send.windowThumbGet(windowId, maxWidth);
   }
 
+  /** Stop waiting for an in-flight thumbnail when its row scrolls away, while keeping any cached JPEG for instant scroll-back. */
+  cancelThumb(windowId: string): void {
+    this.thumbAsked.delete(windowId);
+  }
+
+  /** Explicitly drop a thumbnail from both in-flight tracking and the LRU cache. */
   forgetThumb(windowId: string): void {
     this.thumbAsked.delete(windowId);
+    this.thumbLru.delete(windowId);
     if (!(windowId in this.snap.windows.thumbs)) return;
     const { [windowId]: _drop, ...rest } = this.snap.windows.thumbs;
     void _drop;
     this.set({ windows: { ...this.snap.windows, thumbs: rest } });
+    this.notifyThumb(windowId);
   }
 
   private setThumb(windowId: string, jpeg: string): void {
-    const next = { ...this.snap.windows.thumbs, [windowId]: jpeg };
-    for (const key of Object.keys(next)) {
-      if (Object.keys(next).length <= THUMB_CACHE) break;
-      if (key !== windowId) delete next[key];
+    this.thumbAsked.delete(windowId);
+    if (this.thumbLru.has(windowId)) this.thumbLru.delete(windowId);
+    this.thumbLru.set(windowId, { jpeg, at: this.now() });
+    const evicted: string[] = [];
+    while (this.thumbLru.size > THUMB_CACHE) {
+      const oldest = this.thumbLru.keys().next().value;
+      if (oldest === undefined) break;
+      this.thumbLru.delete(oldest);
+      evicted.push(oldest);
     }
+    const next: Record<string, string> = {};
+    for (const [k, v] of this.thumbLru) next[k] = v.jpeg;
     this.set({ windows: { ...this.snap.windows, thumbs: next } });
+    this.notifyThumb(windowId);
+    for (const k of evicted) this.notifyThumb(k);
   }
 
   /**
@@ -761,6 +844,7 @@ export class RdSession {
       case 'app.icon':
         this.opts.iconCache?.set(m.bundleId, m.png);
         this.set({ windows: { ...this.snap.windows, icons: { ...this.snap.windows.icons, [m.bundleId]: m.png } } });
+        this.notifyIcon(m.bundleId);
         break;
       case 'window.thumb':
         if (this.thumbAsked.has(m.windowId)) this.setThumb(m.windowId, m.jpeg); // a row that scrolled away meanwhile is not wanted
@@ -1009,6 +1093,7 @@ export class RdSession {
     this.pendingStream = null;
     this.resume = null;
     this.wantWindow = null;
+    this.thumbLru.clear();
     this.fitSent = this.fitBlockedFor = null;
     if (this.fitOffAwait) clearTimeout(this.fitOffAwait);
     this.fitOffAwait = null;

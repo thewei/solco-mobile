@@ -17,44 +17,92 @@ export interface CatalogResult {
 const fold = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const squash = (text: string): string => text.replace(/\s+/gu, '');
 
-/** Spellings an app answers to: its name, the Latin spelling and the initials the Mac sent. */
-function keys(name: string, pinyin?: string, initials?: string): { words: string[]; initials: string } {
+interface PrecomputedKey {
+  squashed: string[];
+  tokens: string[];
+  initials: string;
+}
+
+/** Pre-computes normalized spellings, word tokens, and initials once per snapshot instead of per keystroke. */
+function buildKey(name: string, pinyin?: string, initials?: string): PrecomputedKey {
   const words = [name, pinyin ?? ''].map(fold).filter(Boolean);
-  return { words, initials: squash(fold(initials ?? '')) };
+  const squashed = words.map(squash);
+  const tokens: string[] = [];
+  for (const w of words) {
+    for (const part of w.split(/[\s\-_.]+/u)) {
+      if (part) tokens.push(part);
+    }
+  }
+  return { squashed, tokens, initials: squash(fold(initials ?? '')) };
 }
 
 /** 0 = the spelling starts with the query (or so do the initials), 1 = a word of it does, 2 = somewhere inside, null = no match. */
-function rank(key: ReturnType<typeof keys>, query: string): number | null {
+function rankPrecomputed(key: PrecomputedKey, query: string): number | null {
   if (key.initials && key.initials.startsWith(query)) return 0;
-  if (key.words.some((w) => squash(w).startsWith(query))) return 0;
-  if (key.words.some((w) => w.split(/[\s\-_.]+/u).some((part) => part.startsWith(query)))) return 1;
-  if (key.words.some((w) => squash(w).includes(query))) return 2;
+  for (const s of key.squashed) if (s.startsWith(query)) return 0;
+  for (const part of key.tokens) if (part.startsWith(query)) return 1;
+  for (const s of key.squashed) if (s.includes(query)) return 2;
   return null;
 }
 
-export function searchCatalog(windows: readonly RdWindow[], apps: readonly RdApp[], rawQuery: string, limitApps = 30): CatalogResult {
-  const query = squash(fold(rawQuery.trim()));
-  const withWindow = new Set(windows.map((w) => w.bundleId).filter((b): b is string => !!b));
-  const free = apps.filter((a) => !withWindow.has(a.bundleId));
-  if (!query) return { windows: [...windows], apps: [] };
-  // A window carries no keys of its own; it answers to its app's name, spellings and initials.
-  const byBundle = new Map(apps.map((a) => [a.bundleId, a]));
-  const winRank = (w: RdWindow): number => {
-    const a = w.bundleId ? byBundle.get(w.bundleId) : undefined;
-    return Math.min(rank(keys(w.app, a?.pinyin, a?.initials), query) ?? 9, rank(keys(w.title ?? ''), query) ?? 9);
+export interface CatalogSearchIndex {
+  search(rawQuery: string, limitApps?: number): CatalogResult;
+}
+
+/**
+ * Builds a pre-normalized search index for the current windows and apps snapshot.
+ * Normalizing NFD/diacritics and splitting tokens once per snapshot makes every keystroke an O(N) string scan
+ * with zero Unicode normalization overhead.
+ */
+export function createCatalogSearchIndex(windows: readonly RdWindow[], apps: readonly RdApp[]): CatalogSearchIndex {
+  const withWindow = new Set<string>();
+  for (const w of windows) if (w.bundleId) withWindow.add(w.bundleId);
+
+  const byBundle = new Map<string, { app: RdApp; key: PrecomputedKey }>();
+  const freeApps: { app: RdApp; key: PrecomputedKey }[] = [];
+  for (const a of apps) {
+    const entry = { app: a, key: buildKey(a.name, a.pinyin, a.initials) };
+    byBundle.set(a.bundleId, entry);
+    if (!withWindow.has(a.bundleId)) freeApps.push(entry);
+  }
+
+  const indexedWindows = windows.map((w) => {
+    const appEntry = w.bundleId ? byBundle.get(w.bundleId) : undefined;
+    const appKey = appEntry ? appEntry.key : buildKey(w.app);
+    const titleKey = w.title ? buildKey(w.title) : null;
+    return { w, appKey, titleKey };
+  });
+
+  return {
+    search(rawQuery: string, limitApps = 30): CatalogResult {
+      const query = squash(fold(rawQuery.trim()));
+      if (!query) return { windows: [...windows], apps: [] };
+      const winHits: { w: RdWindow; r: number }[] = [];
+      for (const item of indexedWindows) {
+        const rApp = rankPrecomputed(item.appKey, query);
+        const rTitle = item.titleKey ? rankPrecomputed(item.titleKey, query) : null;
+        const r = rApp !== null && rTitle !== null ? Math.min(rApp, rTitle) : (rApp ?? rTitle);
+        if (r !== null) winHits.push({ w: item.w, r });
+      }
+      winHits.sort((a, b) => a.r - b.r);
+
+      const appHits: { a: RdApp; r: number }[] = [];
+      for (const item of freeApps) {
+        const r = rankPrecomputed(item.key, query);
+        if (r !== null) appHits.push({ a: item.app, r });
+      }
+      appHits.sort((x, y) => x.r - y.r || Number(y.a.running) - Number(x.a.running) || x.a.name.localeCompare(y.a.name));
+
+      return {
+        windows: winHits.map((x) => x.w),
+        apps: appHits.slice(0, limitApps).map((x) => x.a),
+      };
+    },
   };
-  const wins = windows
-    .map((w) => ({ w, r: winRank(w) }))
-    .filter((x) => x.r < 9)
-    .sort((a, b) => a.r - b.r)
-    .map((x) => x.w);
-  const found = free
-    .map((a) => ({ a, r: rank(keys(a.name, a.pinyin, a.initials), query) }))
-    .filter((x): x is { a: RdApp; r: number } => x.r !== null)
-    .sort((x, y) => x.r - y.r || Number(y.a.running) - Number(x.a.running) || x.a.name.localeCompare(y.a.name))
-    .slice(0, limitApps)
-    .map((x) => x.a);
-  return { windows: wins, apps: found };
+}
+
+export function searchCatalog(windows: readonly RdWindow[], apps: readonly RdApp[], rawQuery: string, limitApps = 30): CatalogResult {
+  return createCatalogSearchIndex(windows, apps).search(rawQuery, limitApps);
 }
 
 /** The tag a card carries when its window cannot be controlled right away. */
