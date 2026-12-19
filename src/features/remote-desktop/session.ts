@@ -19,13 +19,17 @@
 // [PROTOCOL]: 变更时更新此头部
 import { HostV3Error } from '@/lib/host-client-v3';
 import { RD_PROTOCOL, type RdIceCandidate, type RdTransferKind, type P2PIceServer, type RdAnswer, type RdApp, type RdMenuItem, type RdMode, type RdOffer, type RdSessionState, type RdStats, type RdTier, type RdViewport, type RdWindow, type RD_APP_OPEN_FAILURES, type RD_GONE_REASONS } from '@/contracts/host-v3';
-import { DEFAULT_DISPLAY_SIZE, MAX_STAGE_WIDTH, stageWidthFor, type DisplaySize } from './display-size';
+import { DEFAULT_DISPLAY_SIZE, type DisplaySize } from './display-size';
 import type { IconCache } from './icon-cache';
 import { REFUSAL_COPY } from './quality';
 import { ATTEMPT_TIMEOUT_MS, PROBE_MS, SIGNAL_TIMEOUT_MS, RECONNECT_TIER, RECONNECT_WINDOW_MS, RESTORE_AFTER_MS, reconnectDelay } from './reconnect';
 import { encodePointerBinary } from './pointer-binary';
 import { createSender, parseMacMessage, encode, type Outgoing, type Sender } from './protocol';
+import { SessionCatalogController, sameApps, sameWindows } from './session-catalog';
+import { FIT_DEBOUNCE_MS, FIT_GRACE_MS, FIT_OFF_WAIT_MS, SessionFitController } from './session-fit';
 import { TransferClient, type DownloadOffer, type DownloadSink, type TransferSender, type TransferView, type UploadSource } from './transfer';
+
+export { FIT_DEBOUNCE_MS, FIT_GRACE_MS, FIT_OFF_WAIT_MS };
 
 export type RdStatus = 'idle' | 'requesting' | 'connecting' | 'live' | 'ended' | 'failed';
 export type PeerState = 'connected' | 'disconnected' | 'failed' | 'closed';
@@ -91,10 +95,6 @@ export interface RdWindowCatalog {
 }
 
 const EMPTY_CATALOG: RdWindowCatalog = { windows: null, apps: null, icons: {}, thumbs: {}, opening: null, openFailed: null, gone: null, quitting: null, quitPending: null, noNewWindow: [], zoomUnavailable: null };
-/** Thumbnails kept at once: a screenful and a little more (O(1) Map LRU). */
-const THUMB_CACHE = 24;
-/** Re-use a cached thumbnail without re-requesting from the Mac while it is this fresh. */
-const THUMB_STALE_MS = 8_000;
 
 /** The shown app's menu bar: asked for once per window; `unavailable` (the app has none we can read) hides the Menu button. */
 export interface RdMenuState {
@@ -129,41 +129,7 @@ export interface RdSnapshot {
   transfer: TransferView | null;
 }
 
-/**
- * How long a fitted window waits on the Mac after the link was lost before it goes back. Mirrors the Mac's own grace —
- * `FitGrace` in `internal/remotedesktop/session/fit.go`, 20 s since 2026-11-13 — so the countdown the phone shows while
- * reconnecting is the wait that really happens (it said 1:48 against a 20 s grace until 2026-11-16).
- */
-export const FIT_GRACE_MS = 20_000;
-/** A rotation re-fits once the phone has settled; a burst of layout changes is one fit. */
-/** Two screens that differ by no more than this many points (size and insets) get the same fit. */
-const FIT_SAME_SCREEN_PT = 4;
-function viewportsClose(a: RdViewport, b: RdViewport): boolean {
-  const near = (x: number, y: number) => Math.abs(x - y) <= FIT_SAME_SCREEN_PT;
-  return a.scale === b.scale && near(a.w, b.w) && near(a.h, b.h) && near(a.insets.top, b.insets.top) && near(a.insets.bottom, b.insets.bottom) && near(a.insets.left, b.insets.left) && near(a.insets.right, b.insets.right);
-}
 
-function sameWindows(a: RdWindow[] | null, b: RdWindow[]): boolean {
-  if (!a || a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    const x = a[i]!, y = b[i]!;
-    if (x.id !== y.id || x.app !== y.app || x.bundleId !== y.bundleId || x.title !== y.title || x.x !== y.x || x.y !== y.y || x.width !== y.width || x.height !== y.height || x.onScreen !== y.onScreen || x.minimized !== y.minimized) return false;
-  }
-  return true;
-}
-
-function sameApps(a: RdApp[] | null, b: RdApp[]): boolean {
-  if (!a || a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    const x = a[i]!, y = b[i]!;
-    if (x.bundleId !== y.bundleId || x.name !== y.name || x.running !== y.running || x.pinyin !== y.pinyin || x.initials !== y.initials) return false;
-  }
-  return true;
-}
-
-export const FIT_DEBOUNCE_MS = 300;
-/** How long Fit waits for the Mac to say a window it was asked to give back is back. */
-export const FIT_OFF_WAIT_MS = 3_000;
 
 export const PING_MS = 2_000;
 export const DEGRADED_MS = 5_000;
@@ -216,30 +182,12 @@ export class RdSession {
   private resume: { mode: RdMode; tier?: RdTier; fps?: 30 | 60; displayId?: string; idle?: boolean } | null = null;
   /** The window being shown (window mode): chosen again after a reconnect, because a new link starts idle. */
   private wantWindow: string | null = null;
-  /** The phone's screen, as the UI last measured it (null until it has). */
-  private viewport: RdViewport | null = null;
-  private viewportTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The window + viewport the Mac was last asked to fit (not asked twice for the same). */
-  private fitSent: string | null = null;
-  /** The window, width and screen behind `fitSent`: a screen that moves by a few points (the status bar settling) is not a new fit. */
-  private fitSentFor: { win: string; stageWidth: number | undefined; vp: RdViewport } | null = null;
   /** The frame rate the user chose; 0 = never chose (the Mac's own 30). */
   private fpsWanted: 0 | 30 | 60 = 0;
-  private fitBlockedFor: string | null = null;
   /** The window a zoom request is out for, so its refusal is not read as anything else. */
   private zoomAwait: string | null = null;
-  /** The narrowest width the shown window's app accepted on the Stage (phone width first, 2026-11-16): the next fit
-   *  asks for that instead of the phone's width, so the picture is scaled down by as little as the app forces. */
-  private appFloor: { windowId: string; width: number } | null = null;
-  /** A `window.fit.off` is out and the Mac has not said the window is back yet: a fit sent now would be taken for "already fitted". */
-  private fitOffAwait: ReturnType<typeof setTimeout> | null = null;
   /** The window whose menu bar was asked for (not asked twice for the same window). */
   private menuAsked: string | null = null;
-  private iconAsked = new Set<string>();
-  private thumbAsked = new Set<string>();
-  private thumbLru = new Map<string, { jpeg: string; at: number }>();
-  private thumbListeners = new Map<string, Set<() => void>>();
-  private iconListeners = new Map<string, Set<() => void>>();
   private lostAt = 0;
   /** The link that just died was a direct LAN pair (`pathType: host`): it is likely to come straight back at full quality. */
   private lastLinkLocal = false;
@@ -258,6 +206,8 @@ export class RdSession {
   /** Stable for the object's life; messages sent while not live are dropped. */
   readonly send: Sender;
   private readonly transfers: TransferClient;
+  private readonly catalog: SessionCatalogController;
+  private readonly fitCtrl: SessionFitController;
 
   constructor(private readonly opts: RdSessionOptions) {
     this.now = opts.now ?? Date.now;
@@ -266,6 +216,29 @@ export class RdSession {
       send: this.send as TransferSender,
       sendChunk: (chunk) => this.peer?.sendTransfer?.(chunk) ?? false,
       onChange: (transfer) => this.set({ transfer }),
+    });
+    this.catalog = new SessionCatalogController({
+      now: () => this.now(),
+      iconCache: opts.iconCache,
+      getIcons: () => this.snap.windows.icons,
+      setIcons: (icons) => this.set({ windows: { ...this.snap.windows, icons } }),
+      getThumbs: () => this.snap.windows.thumbs,
+      setThumbs: (thumbs) => this.set({ windows: { ...this.snap.windows, thumbs } }),
+      sendAppIconGet: (bundleId) => this.send.appIconGet(bundleId),
+      sendWindowThumbGet: (windowId, maxWidth) => this.send.windowThumbGet(windowId, maxWidth),
+    });
+    this.fitCtrl = new SessionFitController({
+      getState: () => ({
+        status: this.snap.status,
+        mode: this.snap.mode,
+        reconnecting: this.snap.reconnecting,
+        controlOpen: this.controlOpen,
+        state: this.snap.state,
+        fit: this.snap.fit,
+      }),
+      setFitBlocked: (blocked) => this.set({ fit: { ...this.snap.fit, blocked } }),
+      sendWindowFit: (vp, stageWidth) => this.send.windowFit(vp, stageWidth),
+      sendWindowFitOff: () => this.send.windowFitOff(),
     });
   }
 
@@ -311,15 +284,10 @@ export class RdSession {
     this.ultraActive = false;
     this.ultraFallback = false;
     this.wantWindow = null;
-    this.fitSent = this.fitBlockedFor = null;
-    this.appFloor = null;
+    this.fitCtrl.resetOnStart();
     this.zoomAwait = null;
-    if (this.fitOffAwait) clearTimeout(this.fitOffAwait);
-    this.fitOffAwait = null;
     this.menuAsked = null;
-    this.iconAsked.clear();
-    this.thumbAsked.clear();
-    this.thumbLru.clear();
+    this.catalog.reset();
     this.transfers.abort('link');
     this.transfers.dismiss();
     const cachedIcons = this.opts.iconCache ? this.opts.iconCache.snapshot() : {};
@@ -407,25 +375,7 @@ export class RdSession {
       clearTimeout(this.localIceTimer);
       this.localIceTimer = null;
     }
-    let sentViewport: RdViewport | null = null;
-    let sentStageWidth: number | undefined;
-    const attachWindowFit = (offer: RdOffer) => {
-      if (!params.windowId) return;
-      offer.windowId = params.windowId;
-      if (this.snap.fit.wanted && this.viewport && params.mode === 'full') {
-        const floor = this.appFloor?.windowId === params.windowId ? this.appFloor.width : 0;
-        sentViewport = this.viewport;
-        sentStageWidth = stageWidthFor(this.snap.fit.size, this.viewport, floor);
-        offer.viewport = sentViewport;
-        if (sentStageWidth !== undefined) offer.stageWidth = sentStageWidth;
-      }
-    };
-    const recordWindowFit = (answer: RdAnswer) => {
-      if (params.windowId && sentViewport && answer.state.target === 'window' && answer.state.window?.id === params.windowId && answer.state.fitted) {
-        this.fitSent = `${params.windowId}|${JSON.stringify(sentViewport)}|${sentStageWidth}`;
-        this.fitSentFor = { win: params.windowId, stageWidth: sentStageWidth, vp: sentViewport };
-      }
-    };
+    const { attach: attachWindowFit, recordAnswer: recordWindowFit } = this.fitCtrl.prepareOfferFit(params);
 
     const ultraTarget = !this.ultraFallback && this.opts.connectUltra ? (this.opts.useUltra?.() ?? null) : null;
     if (ultraTarget && this.opts.connectUltra) {
@@ -494,192 +444,59 @@ export class RdSession {
 
   /** Subscribe to a single app icon so arriving icons only re-render that AppIcon. */
   subscribeIcon(bundleId: string, fn: () => void): () => void {
-    let set = this.iconListeners.get(bundleId);
-    if (!set) {
-      set = new Set();
-      this.iconListeners.set(bundleId, set);
-    }
-    set.add(fn);
-    return () => {
-      set?.delete(fn);
-      if (set && set.size === 0) this.iconListeners.delete(bundleId);
-    };
+    return this.catalog.subscribeIcon(bundleId, fn);
   }
 
   getIcon(bundleId: string): string | undefined {
-    return this.snap.windows.icons[bundleId];
-  }
-
-  private notifyIcon(bundleId: string): void {
-    const set = this.iconListeners.get(bundleId);
-    if (!set) return;
-    for (const fn of set) fn();
+    return this.catalog.getIcon(bundleId);
   }
 
   /** Subscribe to a single window thumbnail so arriving thumbnails only re-render that WindowCard. */
   subscribeThumb(windowId: string, fn: () => void): () => void {
-    let set = this.thumbListeners.get(windowId);
-    if (!set) {
-      set = new Set();
-      this.thumbListeners.set(windowId, set);
-    }
-    set.add(fn);
-    return () => {
-      set?.delete(fn);
-      if (set && set.size === 0) this.thumbListeners.delete(windowId);
-    };
+    return this.catalog.subscribeThumb(windowId, fn);
   }
 
   getThumb(windowId: string): string | undefined {
-    return this.snap.windows.thumbs[windowId];
-  }
-
-  private notifyThumb(windowId: string): void {
-    const set = this.thumbListeners.get(windowId);
-    if (!set) return;
-    for (const fn of set) fn();
+    return this.catalog.getThumb(windowId);
   }
 
   /** One app icon, asked for once per session (hits the cross-session in-memory cache first). */
   requestIcon(bundleId: string): void {
-    if (this.iconAsked.has(bundleId) || bundleId in this.snap.windows.icons) return;
-    const cached = this.opts.iconCache?.get(bundleId);
-    if (cached !== undefined) {
-      this.set({ windows: { ...this.snap.windows, icons: { ...this.snap.windows.icons, [bundleId]: cached } } });
-      this.notifyIcon(bundleId);
-      return;
-    }
-    this.iconAsked.add(bundleId);
-    this.send.appIconGet(bundleId);
+    this.catalog.requestIcon(bundleId);
   }
 
-  /**
-   * One window thumbnail for a row now on screen.
-   * Uses Stale-While-Revalidate over an O(1) LRU cache: fresh cached thumbnails return in 0 ms;
-   * stale ones stay visible while a background refresh runs at the requested card pixel width.
-   */
+  /** One window thumbnail for a row now on screen (O(1) LRU + SWR). */
   requestThumb(windowId: string, maxWidth?: number): void {
-    if (this.thumbAsked.has(windowId)) return;
-    const cached = this.thumbLru.get(windowId);
-    if (cached) {
-      // Touch LRU order.
-      this.thumbLru.delete(windowId);
-      this.thumbLru.set(windowId, cached);
-      if (this.now() - cached.at < THUMB_STALE_MS) return;
-    }
-    this.thumbAsked.add(windowId);
-    this.send.windowThumbGet(windowId, maxWidth);
+    this.catalog.requestThumb(windowId, maxWidth);
   }
 
   /** Stop waiting for an in-flight thumbnail when its row scrolls away, while keeping any cached JPEG for instant scroll-back. */
   cancelThumb(windowId: string): void {
-    this.thumbAsked.delete(windowId);
+    this.catalog.cancelThumb(windowId);
   }
 
   /** Explicitly drop a thumbnail from both in-flight tracking and the LRU cache. */
   forgetThumb(windowId: string): void {
-    this.thumbAsked.delete(windowId);
-    this.thumbLru.delete(windowId);
-    if (!(windowId in this.snap.windows.thumbs)) return;
-    const { [windowId]: _drop, ...rest } = this.snap.windows.thumbs;
-    void _drop;
-    this.set({ windows: { ...this.snap.windows, thumbs: rest } });
-    this.notifyThumb(windowId);
+    this.catalog.forgetThumb(windowId);
   }
 
-  private setThumb(windowId: string, jpeg: string): void {
-    this.thumbAsked.delete(windowId);
-    if (this.thumbLru.has(windowId)) this.thumbLru.delete(windowId);
-    this.thumbLru.set(windowId, { jpeg, at: this.now() });
-    const evicted: string[] = [];
-    while (this.thumbLru.size > THUMB_CACHE) {
-      const oldest = this.thumbLru.keys().next().value;
-      if (oldest === undefined) break;
-      this.thumbLru.delete(oldest);
-      evicted.push(oldest);
-    }
-    const next: Record<string, string> = {};
-    for (const [k, v] of this.thumbLru) next[k] = v.jpeg;
-    this.set({ windows: { ...this.snap.windows, thumbs: next } });
-    this.notifyThumb(windowId);
-    for (const k of evicted) this.notifyThumb(k);
-  }
-
-  /**
-   * The phone's screen as measured now (points, device pixel ratio, safe-area insets). The first measure fits at once; a
-   * rotation or any later change waits for the layout to settle (0.3 s), so one turn is one fit.
-   */
+  /** The phone's screen as measured now (points, device pixel ratio, safe-area insets). */
   setViewport(vp: RdViewport): void {
-    if (this.viewport && JSON.stringify(this.viewport) === JSON.stringify(vp)) return;
-    const first = this.viewport === null;
-    this.viewport = vp;
-    if (this.viewportTimer) clearTimeout(this.viewportTimer);
-    this.viewportTimer = null;
-    if (first) return this.reconcileFit();
-    this.viewportTimer = setTimeout(() => {
-      this.viewportTimer = null;
-      this.reconcileFit();
-    }, FIT_DEBOUNCE_MS);
+    this.fitCtrl.setViewport(vp);
   }
 
   /** The top bar's Fit | Original: Fit resizes the shown window to the phone, Original gives it back its own size. */
   setFit(wanted: boolean): void {
     if (this.snap.fit.wanted === wanted) return;
     this.set({ fit: { ...this.snap.fit, wanted } });
-    this.reconcileFit();
+    this.fitCtrl.reconcile();
   }
 
   /** The Display Size tier: how wide the Mac lays the app out on the Stage (a fitted window is re-fitted at the new width). */
   setDisplaySize(size: DisplaySize): void {
     if (this.snap.fit.size === size) return;
     this.set({ fit: { ...this.snap.fit, size } });
-    this.reconcileFit();
-  }
-
-  /**
-   * Make the Mac's window match what the user wants: fit it when it is not fitted for this viewport, hand it back when
-   * Original is chosen. Idempotent — it is called after every state message and viewport change.
-   */
-  private reconcileFit(): void {
-    const { state, mode, status, reconnecting } = this.snap;
-    const win = state?.target === 'window' ? state.window : undefined;
-    if (this.fitBlockedFor !== (win?.id ?? null)) this.fitBlockedFor = null; // the refusal was about another window
-    if (this.snap.fit.blocked !== (this.fitBlockedFor !== null)) this.set({ fit: { ...this.snap.fit, blocked: this.fitBlockedFor !== null } });
-    if (status !== 'live' || reconnecting || !this.controlOpen || mode !== 'full') return;
-    if (!win) {
-      this.fitSent = null;
-      return;
-    }
-    if (this.snap.fit.wanted) {
-      if (!this.viewport || this.fitBlockedFor === win.id || this.fitOffAwait) return; // Fit again goes out once the window is back
-      const floor = this.appFloor?.windowId === win.id ? this.appFloor.width : 0;
-      const stageWidth = stageWidthFor(this.snap.fit.size, this.viewport, floor); // ignored by a Mac that fits on a real screen
-      const key = `${win.id}|${JSON.stringify(this.viewport)}|${stageWidth}`;
-      if (this.fitSent === key) return;
-      const was = this.fitSentFor;
-      if (this.fitSent !== null && was && was.win === win.id && was.stageWidth === stageWidth && viewportsClose(was.vp, this.viewport)) {
-        // 2026-12-03 real phone: the screen measured 764 then 766 pt a second later, and the second fit cost the Mac another resize
-        // and capture restart (a second of black). A change this small is the same fit.
-        this.fitSent = key;
-        return;
-      }
-      this.fitSent = key;
-      this.fitSentFor = { win: win.id, stageWidth, vp: this.viewport };
-      this.send.windowFit(this.viewport, stageWidth);
-    } else {
-      this.fitSent = null;
-      if (state?.fitted && !this.fitOffAwait) {
-        this.send.windowFitOff();
-        this.fitOffAwait = setTimeout(() => this.endFitOffAwait(), FIT_OFF_WAIT_MS); // a lost answer must not hold Fit back for ever
-      }
-    }
-  }
-
-  private endFitOffAwait(): void {
-    if (!this.fitOffAwait) return;
-    clearTimeout(this.fitOffAwait);
-    this.fitOffAwait = null;
-    this.reconcileFit();
+    this.fitCtrl.reconcile();
   }
 
   /** Read the shown app's menu bar again (opening the Menu sheet shows the last one at once and refreshes it). */
@@ -886,25 +703,9 @@ export class RdSession {
         else if (state.target !== 'none') this.wantWindow = null;
         // a window is showing (or a display is back): a launch or an old "gone" no longer applies
         const w = this.snap.windows;
-        // the person at the Mac put the window back (or it was moved there): Original is what the picture now is
-        const prev = this.snap.state;
-        const ownerRestored = this.fitSent !== null && prev?.fitted === true && state.fitted !== true && state.window?.id === prev.window?.id && state.target === 'window';
-        if (ownerRestored) this.fitSent = null;
-        // The app would not go as narrow as the phone: ask once more at the width it did accept (on the Stage only —
-        // a real screen's clamp is handled by the fit itself, and `stageWidth` is absent there).
-        if (state.stage && state.fitted && state.clamped && state.window && state.stageWidth) {
-          const minW = Math.ceil(state.clamped.minW || 0);
-          if (minW > state.stageWidth && minW <= MAX_STAGE_WIDTH && this.appFloor?.windowId !== state.window.id) {
-            this.appFloor = { windowId: state.window.id, width: minW };
-          }
-        }
+        const ownerRestored = this.fitCtrl.onSessionState(this.snap.state, state);
         this.set({ state, mode: state.mode, ...(ownerRestored ? { fit: { ...this.snap.fit, wanted: false } } : null), ...(state.target === 'window' || state.target === undefined || state.target === 'display' ? { windows: { ...w, opening: null, openFailed: null, gone: null } } : null) });
-        if (state.fitted !== true && this.fitOffAwait) {
-          // the Mac gave the window back (or it never was fitted): Fit may go out again
-          clearTimeout(this.fitOffAwait);
-          this.fitOffAwait = null;
-        }
-        this.reconcileFit();
+        this.fitCtrl.reconcile();
         this.reconcileMenu();
         break;
       }
@@ -929,12 +730,10 @@ export class RdSession {
         }
         break;
       case 'app.icon':
-        this.opts.iconCache?.set(m.bundleId, m.png);
-        this.set({ windows: { ...this.snap.windows, icons: { ...this.snap.windows.icons, [m.bundleId]: m.png } } });
-        this.notifyIcon(m.bundleId);
+        this.catalog.onIcon(m.bundleId, m.png);
         break;
       case 'window.thumb':
-        if (this.thumbAsked.has(m.windowId)) this.setThumb(m.windowId, m.jpeg); // a row that scrolled away meanwhile is not wanted
+        this.catalog.onThumb(m.windowId, m.jpeg);
         break;
       case 'app.opening':
         this.set({ windows: { ...this.snap.windows, opening: m.bundleId, openFailed: null } });
@@ -981,9 +780,8 @@ export class RdSession {
           this.set({ notice: 'That menu item is not available right now.' });
           this.loadMenu(); // the menu changed under the list: show the current one
         } else if (m.code === 'fit_unavailable') {
-          this.fitBlockedFor = this.snap.state?.window?.id ?? null;
-          this.fitSent = null;
-          this.set({ fit: { ...this.snap.fit, blocked: this.fitBlockedFor !== null }, notice: 'This window cannot be resized, so it is shown at its own size.' });
+          const blocked = this.fitCtrl.onFitUnavailable(this.snap.state?.window?.id ?? null);
+          this.set({ fit: { ...this.snap.fit, blocked }, notice: 'This window cannot be resized, so it is shown at its own size.' });
         } else if (m.code === 'zoom_unavailable') {
           // Not an app whose text we may enlarge (the Mac keeps an allow list: ⌘= means something else in most apps).
           const id = this.zoomAwait;
@@ -1047,8 +845,8 @@ export class RdSession {
     this.attemptN = 0;
     this.clearRestore();
     this.restoreTier = this.snap.state?.tier ?? this.resume.tier ?? null;
-    this.lastLinkLocal = this.snap.stats?.pathType === 'host';
-    this.fitSent = null; // the new link starts idle: what is fitted is settled again after the window is chosen
+    this.lastLinkLocal = this.ultraActive || this.snap.stats?.pathType === 'host' || this.snap.stats?.pathType === 'ultra';
+    this.fitCtrl.resetOnLost(); // the new link starts idle: what is fitted is settled again after the window is chosen
     this.set({ reconnecting: { attempt: 0, since: this.lostAt }, degraded: false });
     this.t('lost');
     void this.attempt(0);
@@ -1185,12 +983,8 @@ export class RdSession {
     this.pendingStream = null;
     this.resume = null;
     this.wantWindow = null;
-    this.thumbLru.clear();
-    this.fitSent = this.fitBlockedFor = null;
-    if (this.fitOffAwait) clearTimeout(this.fitOffAwait);
-    this.fitOffAwait = null;
-    if (this.viewportTimer) clearTimeout(this.viewportTimer);
-    this.viewportTimer = null;
+    this.catalog.clearThumbs();
+    this.fitCtrl.dispose();
     this.controlOpen = this.pointerOpen = false;
     const peer = this.peer;
     this.peer = null;

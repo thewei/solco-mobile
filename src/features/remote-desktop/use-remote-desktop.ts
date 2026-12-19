@@ -91,7 +91,16 @@ export function useRemoteDesktop() {
         a.reconnecting === b.reconnecting &&
         a.clipboardIn === b.clipboardIn &&
         a.transfer === b.transfer &&
-        a.windows === b.windows &&
+        (a.windows === b.windows ||
+          (a.windows.windows === b.windows.windows &&
+            a.windows.apps === b.windows.apps &&
+            a.windows.opening === b.windows.opening &&
+            a.windows.openFailed === b.windows.openFailed &&
+            a.windows.gone === b.windows.gone &&
+            a.windows.quitting === b.windows.quitting &&
+            a.windows.quitPending === b.windows.quitPending &&
+            a.windows.noNewWindow === b.windows.noNewWindow &&
+            a.windows.zoomUnavailable === b.windows.zoomUnavailable)) &&
         a.fit === b.fit &&
         a.menu === b.menu &&
         a.stats?.pathType === b.stats?.pathType),
