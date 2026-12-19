@@ -24,6 +24,8 @@ interface UltraNativeModule {
   disconnect(): void;
   sendControl(text: string): boolean;
   sendPointerBinary(bytes: number[]): boolean;
+  sendPointerMove?(x: number, y: number, seq: number): boolean;
+  sendPointerScroll?(dx: number, dy: number, phase: number, momentum: number, seq: number): boolean;
   requestKeyframe(): void;
   startBonjourDiscovery?(serviceType?: string): void;
   stopBonjourDiscovery?(): void;
@@ -73,6 +75,8 @@ export function extractHostFromBaseUrl(input: string | null | undefined): string
 export interface UltraPeerHandle {
   sendControl(text: string): boolean;
   sendPointerBinary(data: Uint8Array): boolean;
+  sendPointerMove?(x: number, y: number, seq: number): boolean;
+  sendPointerScroll?(dx: number, dy: number, phase: number, momentum: number, seq: number): boolean;
   requestKeyframe(): void;
   close(): void;
 }
@@ -108,6 +112,8 @@ export function connectUltraPeer(endpoint: UltraEndpoint, events: Pick<PeerEvent
   return {
     sendControl: (text) => mod.sendControl(text),
     sendPointerBinary: (data) => mod.sendPointerBinary(Array.from(data)),
+    sendPointerMove: mod.sendPointerMove ? (x, y, seq) => mod.sendPointerMove!(x, y, seq) : undefined,
+    sendPointerScroll: mod.sendPointerScroll ? (dx, dy, phase, momentum, seq) => mod.sendPointerScroll!(dx, dy, phase, momentum, seq) : undefined,
     requestKeyframe: () => mod.requestKeyframe(),
     close: () => {
       for (const s of subs) s.remove();
@@ -135,6 +141,8 @@ export function createUltraRdPeer(endpoint: UltraEndpoint, events: PeerEvents): 
     sendControl: (text) => handle.sendControl(text),
     sendPointer: (text) => handle.sendControl(text),
     sendPointerBinary: (data) => handle.sendPointerBinary(data),
+    sendPointerMove: handle.sendPointerMove,
+    sendPointerScroll: handle.sendPointerScroll,
     close: () => handle.close(),
   };
 }

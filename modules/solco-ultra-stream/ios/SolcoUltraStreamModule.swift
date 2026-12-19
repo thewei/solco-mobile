@@ -42,6 +42,14 @@ public final class SolcoUltraStreamModule: Module {
             self.client.sendPointerBinary(Data(bytes))
         }
 
+        Function("sendPointerMove") { (x: Double, y: Double, seq: Int) -> Bool in
+            self.client.sendPointerMove(x: x, y: y, seq: seq)
+        }
+
+        Function("sendPointerScroll") { (dx: Double, dy: Double, phase: Int, momentum: Int, seq: Int) -> Bool in
+            self.client.sendPointerScroll(dx: dx, dy: dy, phase: phase, momentum: momentum, seq: seq)
+        }
+
         Function("requestKeyframe") {
             self.client.requestKeyframe()
         }

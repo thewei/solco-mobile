@@ -106,6 +106,26 @@ final class UltraClient {
         return true
     }
 
+    func sendPointerMove(x: Double, y: Double, seq: Int) -> Bool {
+        guard let conn = connection else { return false }
+        let frame = UltraWire.encodePointerMoveFrame(x: Float(x), y: Float(y), seq: UInt32(truncatingIfNeeded: seq))
+        conn.send(content: frame, completion: .idempotent)
+        return true
+    }
+
+    func sendPointerScroll(dx: Double, dy: Double, phase: Int, momentum: Int, seq: Int) -> Bool {
+        guard let conn = connection else { return false }
+        let frame = UltraWire.encodePointerScrollFrame(
+            dx: Float(dx),
+            dy: Float(dy),
+            phase: UInt8(clamping: phase),
+            momentum: UInt8(clamping: momentum),
+            seq: UInt32(truncatingIfNeeded: seq)
+        )
+        conn.send(content: frame, completion: .idempotent)
+        return true
+    }
+
     func requestKeyframe() {
         connection?.send(content: UltraWire.encodeKeyframeRequest(), completion: .idempotent)
     }

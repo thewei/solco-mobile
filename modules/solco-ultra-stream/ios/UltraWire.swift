@@ -64,6 +64,36 @@ public enum UltraWire {
         return out
     }
 
+    /// Zero-intermediate-allocation 20-byte Ultra frame (6-byte frame header + 14-byte binary pointer.move).
+    public static func encodePointerMoveFrame(x: Float, y: Float, seq: UInt32) -> Data {
+        var out = Data(capacity: 20)
+        out.append(magic)
+        out.append(kindPointerBinary)
+        appendUInt32BE(&out, 14)
+        out.append(0x50) // 'P'
+        out.append(0x01) // move
+        appendUInt32BE(&out, x.bitPattern)
+        appendUInt32BE(&out, y.bitPattern)
+        appendUInt32BE(&out, seq)
+        return out
+    }
+
+    /// Zero-intermediate-allocation 22-byte Ultra frame (6-byte frame header + 16-byte binary pointer.scroll).
+    public static func encodePointerScrollFrame(dx: Float, dy: Float, phase: UInt8, momentum: UInt8, seq: UInt32) -> Data {
+        var out = Data(capacity: 22)
+        out.append(magic)
+        out.append(kindPointerBinary)
+        appendUInt32BE(&out, 16)
+        out.append(0x50) // 'P'
+        out.append(0x02) // scroll
+        appendUInt32BE(&out, dx.bitPattern)
+        appendUInt32BE(&out, dy.bitPattern)
+        out.append(phase)
+        out.append(momentum)
+        appendUInt32BE(&out, seq)
+        return out
+    }
+
     public static func encodeKeyframeRequest() -> Data {
         Data([magic, kindKeyframeRequest])
     }

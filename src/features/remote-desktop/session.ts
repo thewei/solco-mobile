@@ -49,6 +49,10 @@ export interface RdPeer {
   sendPointer(text: string): boolean;
   /** Compact binary frame on the unreliable `pointer` channel (optional for test fakes). */
   sendPointerBinary?(data: Uint8Array): boolean;
+  /** Zero-allocation native scalar pointer.move fast path (Apple Ultra Stream). */
+  sendPointerMove?(x: number, y: number, seq: number): boolean;
+  /** Zero-allocation native scalar pointer.scroll fast path (Apple Ultra Stream). */
+  sendPointerScroll?(dx: number, dy: number, phase: number, momentum: number, seq: number): boolean;
   /** One binary chunk on the reliable `transfer` channel; false when it is not open (absent = no such channel). */
   sendTransfer?(data: Uint8Array): boolean;
   close(): void;
@@ -852,6 +856,16 @@ export class RdSession {
       if ('fps' in out.message && out.message.fps) this.fpsWanted = out.message.fps;
     }
     if (out.channel === 'pointer' && this.pointerOpen) {
+      if (this.ultraActive) {
+        const m = out.message;
+        if (m.type === 'pointer.move' && this.peer.sendPointerMove && (!m.displayId || m.displayId === this.snap.state?.displayId)) {
+          if (this.peer.sendPointerMove(m.x, m.y, m.seq)) return;
+        } else if (m.type === 'pointer.scroll' && this.peer.sendPointerScroll && !m.vx && !m.vy) {
+          const phase = m.phase === 'began' ? 1 : m.phase === 'changed' ? 2 : m.phase === 'ended' ? 3 : 0;
+          const mom = m.momentum === 'begin' ? 1 : m.momentum === 'continue' ? 2 : m.momentum === 'end' ? 3 : 0;
+          if (this.peer.sendPointerScroll(m.dx, m.dy, phase, mom, m.seq)) return;
+        }
+      }
       if (this.peer.sendPointerBinary && (this.ultraActive || this.opts.useBinaryPointer?.())) {
         const bin = encodePointerBinary(out.message, this.snap.state?.displayId);
         if (bin && this.peer.sendPointerBinary(bin)) return;
