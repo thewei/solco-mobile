@@ -1616,7 +1616,7 @@ export const rdInfoSchema = z.object({
   requireApproval: z.boolean(),
   tiers: z.array(rdTierSchema),
   /** Optional features of this Mac; absent on a Mac that predates them. */
-  capabilities: z.object({ windows: z.boolean().optional(), stage: z.boolean().optional(), clipboardMedia: z.boolean().optional(), scrollFling: z.boolean().optional(), region: z.boolean().optional(), native: z.boolean().optional(), trickleIce: z.boolean().optional() }).optional(),
+  capabilities: z.object({ windows: z.boolean().optional(), stage: z.boolean().optional(), clipboardMedia: z.boolean().optional(), scrollFling: z.boolean().optional(), region: z.boolean().optional(), native: z.boolean().optional(), trickleIce: z.boolean().optional(), binaryPointer: z.boolean().optional() }).optional(),
 });
 export type RdInfo = z.infer<typeof rdInfoSchema>;
 

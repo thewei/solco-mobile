@@ -25,8 +25,9 @@ export function useRemoteDesktop() {
   const info = useRemoteDesktopInfo();
   const offLan = isOffLan(route, connection, p2pActive);
   const trickleCapable = info.data?.capabilities?.trickleIce === true;
-  const ref = useRef({ activeId, client, offLan, trickleCapable });
-  ref.current = { activeId, client, offLan, trickleCapable };
+  const binaryPointerCapable = info.data?.capabilities?.binaryPointer === true;
+  const ref = useRef({ activeId, client, offLan, trickleCapable, binaryPointerCapable });
+  ref.current = { activeId, client, offLan, trickleCapable, binaryPointerCapable };
   // Shared per-host ICE cache across mounts: re-entering Remote Desktop off-LAN reuses the warm list in 0 ms.
   const iceSource = useRef(
     createIceSource({
@@ -59,6 +60,7 @@ export function useRemoteDesktop() {
         iconCache: sharedIconCache,
         // Enable Trickle ICE on LAN too whenever the Mac advertises support, avoiding host-gather wait.
         useTrickle: () => ref.current.trickleCapable,
+        useBinaryPointer: () => ref.current.binaryPointerCapable,
         trace: (event) => console.info('[rd]', event),
         iceServers: (attempt) => iceSource.current(attempt, ref.current.offLan),
       }),

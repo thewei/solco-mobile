@@ -180,8 +180,10 @@ export interface RdSessionOptions {
   now?: () => number;
   /** Optional in-memory icon cache shared across sessions so icons appear immediately on reconnect. */
   iconCache?: IconCache;
-  /** Whether to negotiate Trickle ICE (enabled off-LAN when the Mac advertises capabilities.trickleIce). */
+  /** Whether to negotiate Trickle ICE (enabled whenever the Mac advertises capabilities.trickleIce). */
   useTrickle?: () => boolean;
+  /** Whether to send compact binary frames on the unreliable pointer channel (when Mac advertises capabilities.binaryPointer). */
+  useBinaryPointer?: () => boolean;
   /** Phase names with codes and elapsed times only (never content); the app routes it to the device log. */
   trace?: (event: string) => void;
 }
@@ -785,7 +787,7 @@ export class RdSession {
       if ('fps' in out.message && out.message.fps) this.fpsWanted = out.message.fps;
     }
     if (out.channel === 'pointer' && this.pointerOpen) {
-      if (this.peer.sendPointerBinary) {
+      if (this.peer.sendPointerBinary && this.opts.useBinaryPointer?.()) {
         const bin = encodePointerBinary(out.message);
         if (bin && this.peer.sendPointerBinary(bin)) return;
       }
