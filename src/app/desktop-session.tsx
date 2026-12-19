@@ -26,7 +26,6 @@ import { hostId } from '@/lib/host-book';
 import { confirmAction } from '@/lib/confirm-action';
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { useBackHandler } from '@/lib/use-back-handler';
-import { displayName } from '@/features/remote-desktop/prefs';
 import { hydrateRdPrefs, useRdPrefs } from '@/features/remote-desktop/prefs-store';
 import { IconAppWindow, IconClick, IconDeviceDesktop, IconEye } from '@/theme/glyphs';
 import { colors, radii } from '@/theme/tokens';
@@ -58,38 +57,53 @@ export default function DesktopSessionScreen() {
   const info = useRemoteDesktopInfo(supported);
   const { session, snap, supported: webrtc, start, end } = useRemoteDesktop();
   const { hosts, activeId } = useHostV3();
-  const prefs = useRdPrefs();
-  const [mode, setMode] = useState<RdMode>(() => prefs.lastMode);
-  const [tier, setTier] = useState<RdTier>(() => prefs.lastTier);
+  const hydrated = useRdPrefs((p) => p.hydrated);
+  const lastMode = useRdPrefs((p) => p.lastMode);
+  const lastTier = useRdPrefs((p) => p.lastTier);
+  const lastTarget = useRdPrefs((p) => p.lastTarget);
+  const fpsPref = useRdPrefs((p) => p.fps);
+  const aliases = useRdPrefs((p) => p.aliases);
+  const setLastConnect = useRdPrefs((p) => p.setLastConnect);
+  const [mode, setMode] = useState<RdMode>(() => lastMode);
+  const [tier, setTier] = useState<RdTier>(() => lastTier);
   const record = hosts.find((h) => hostId(h) === activeId);
-  const computer = activeId ? displayName(prefs, activeId, record?.name || 'your Mac') : 'your Mac';
+  const computer = activeId ? (aliases[activeId]?.trim() || record?.name || 'your Mac') : 'your Mac';
   // Window mode (a Mac that offers it): the session begins on the Apps page; `choosing` brings it back over a live window.
   const windowsOk = info.data?.capabilities?.windows === true;
-  const [show, setShow] = useState<'window' | 'desktop' | null>(() => prefs.lastTarget);
+  const [show, setShow] = useState<'window' | 'desktop' | null>(() => lastTarget);
   const showWindow = (show ?? (windowsOk ? 'window' : 'desktop')) === 'window' && windowsOk;
   const [choosing, setChoosing] = useState(false);
   const autoStarted = useRef(false);
+  const syncedHydrated = useRef(false);
 
   useEffect(() => void hydrateRdPrefs(), []);
 
+  useEffect(() => {
+    if (!hydrated || syncedHydrated.current) return;
+    syncedHydrated.current = true;
+    setMode(lastMode);
+    setTier(lastTier);
+    setShow(lastTarget);
+  }, [hydrated, lastMode, lastTier, lastTarget]);
+
   const connectNow = useCallback(
     (nextMode: RdMode, nextTier: RdTier, nextShowWindow: boolean) => {
-      prefs.setLastConnect({ mode: nextMode, tier: nextTier, target: nextShowWindow ? 'window' : 'desktop' });
-      void start(nextMode, nextTier, undefined, nextShowWindow, prefs.fps);
+      setLastConnect({ mode: nextMode, tier: nextTier, target: nextShowWindow ? 'window' : 'desktop' });
+      void start(nextMode, nextTier, undefined, nextShowWindow, fpsPref);
     },
-    [prefs, start],
+    [setLastConnect, start, fpsPref],
   );
 
-  // One-tap direct connect from the device list: skip the lobby when the Mac is ready.
+  // One-tap direct connect from the device list: skip the lobby once stored prefs are hydrated and Mac is ready.
   const state = info.data?.state;
   useEffect(() => {
-    if (!autoConnect || autoStarted.current || !supported || !webrtc) return;
+    if (!autoConnect || !hydrated || autoStarted.current || !supported || !webrtc) return;
     if (snap.status !== 'idle') return;
     if (state !== 'ready' && state !== 'busy') return;
     autoStarted.current = true;
-    const useWindow = prefs.lastTarget === 'window' && windowsOk;
-    connectNow(prefs.lastMode, prefs.lastTier, useWindow);
-  }, [autoConnect, supported, webrtc, snap.status, state, windowsOk, prefs.lastMode, prefs.lastTier, prefs.lastTarget, connectNow]);
+    const useWindow = lastTarget === 'window' && windowsOk;
+    connectNow(lastMode, lastTier, useWindow);
+  }, [autoConnect, hydrated, supported, webrtc, snap.status, state, windowsOk, lastMode, lastTier, lastTarget, connectNow]);
 
   // Coming back to the lobby (e.g. after the Mac ended it) re-reads readiness.
   useFocusEffect(

@@ -14,7 +14,7 @@ import * as ScreenOrientation from 'expo-screen-orientation';
 import { StatusBar } from 'expo-status-bar';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard as SoftKeyboard, PixelRatio, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, { FadeInDown, FadeInUp, FadeOutDown, FadeOutUp } from 'react-native-reanimated';
+import Animated, { FadeInDown, FadeInUp, FadeOutDown, FadeOutUp, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, XStack, YStack } from 'tamagui';
 
@@ -164,7 +164,7 @@ function StatsHud({ session, top }: { session: RdSession; top: number }) {
 }
 
 /** Isolated 2 s link-status badge so pong/rttMs/stats updates do not churn the RemoteLive tree. */
-function LinkStatusMeta({ session, full, statsActive, onToggleStats }: { session: RdSession; full: boolean; statsActive: boolean; onToggleStats: () => void }) {
+const LinkStatusMeta = memo(function LinkStatusMeta({ session, full, statsActive, onToggleStats }: { session: RdSession; full: boolean; statsActive: boolean; onToggleStats: () => void }) {
   const { linkMeta, dotColor } = useRdSelector(
     session,
     (s) => {
@@ -180,6 +180,7 @@ function LinkStatusMeta({ session, full, statsActive, onToggleStats }: { session
     <Tap
       role="button"
       accessibilityLabel="Toggle connection stats"
+      hitSlop={8}
       onPress={() => (tickHaptic(), onToggleStats())}
       flexDirection="row"
       alignItems="center"
@@ -195,16 +196,437 @@ function LinkStatusMeta({ session, full, statsActive, onToggleStats }: { session
       </Text>
     </Tap>
   );
-}
+});
 
-/** Isolated multi-window count indicator so 4 s background window refreshes never churn RemoteLive. */
-const WindowSwipeHint = memo(function WindowSwipeHint({ session, side }: { session: RdSession; side: 'left' | 'right' }) {
-  const hasMany = useRdSelector(session, (s) => (s.windows.windows?.length ?? 0) > 1);
-  if (!hasMany) return null;
+/** Isolated top capsule: subscribes directly to window list for swipe & index pill, with rubber-band drag and tap-vs-swipe guard. */
+const TopCapsule = memo(function TopCapsule({
+  session,
+  top,
+  full,
+  windowMode,
+  winId,
+  winApp,
+  canOpenAppMenu,
+  showStats,
+  onEnd,
+  onOpenMenu,
+  onToggleStats,
+  onSwitched,
+  onWake,
+}: {
+  session: RdSession;
+  top: number;
+  full: boolean;
+  windowMode: boolean;
+  winId: string | undefined;
+  winApp: string | undefined;
+  canOpenAppMenu: boolean;
+  showStats: boolean;
+  onEnd: () => void;
+  onOpenMenu: () => void;
+  onToggleStats: () => void;
+  onSwitched: (appName: string) => void;
+  onWake: () => void;
+}) {
+  const winList = useRdSelector(session, (s) => s.windows.windows);
+  const count = windowMode ? (winList?.length ?? 0) : 0;
+  const currentIdx = windowMode && winId && winList ? winList.findIndex((w) => w.id === winId) : -1;
+  const hasMany = count > 1 && currentIdx >= 0;
+
+  const swipeStartX = useRef<number | null>(null);
+  const swipedRef = useRef(false);
+  const dragX = useSharedValue(0);
+  const dragStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: dragX.value }],
+  }));
+
+  const cycle = (dir: -1 | 1) => {
+    if (!hasMany || !winList) return;
+    const next = winList[(currentIdx + dir + winList.length) % winList.length];
+    if (!next || next.id === winId) return;
+    tickHaptic();
+    session.selectWindow(next.id);
+    onSwitched(next.app);
+    onWake();
+  };
+
   return (
-    <Text color="rgba(255,255,255,0.38)" fontSize={12} fontWeight="600" paddingHorizontal={2}>
-      {side === 'left' ? '‹' : '›'}
-    </Text>
+    <Animated.View
+      entering={ENTER_TOP}
+      exiting={EXIT_TOP}
+      style={{ position: 'absolute', top, left: 10, right: 10, alignItems: 'center' }}
+      pointerEvents="box-none"
+      onTouchStart={(e) => {
+        if (!hasMany) return;
+        swipeStartX.current = e.nativeEvent.pageX;
+        swipedRef.current = false;
+      }}
+      onTouchMove={(e) => {
+        const startX = swipeStartX.current;
+        if (startX === null || !hasMany) return;
+        const dx = e.nativeEvent.pageX - startX;
+        if (Math.abs(dx) > 10) swipedRef.current = true;
+        // Soft rubber-band shift capped at ±18 pt for tactile swipe-to-switch discoverability.
+        dragX.value = Math.max(-18, Math.min(18, dx * 0.35));
+      }}
+      onTouchEnd={(e) => {
+        const startX = swipeStartX.current;
+        swipeStartX.current = null;
+        dragX.value = withSpring(0, { damping: 20, stiffness: 320 });
+        if (startX === null || !hasMany) return;
+        const dx = e.nativeEvent.pageX - startX;
+        if (Math.abs(dx) >= 32) {
+          swipedRef.current = true;
+          cycle(dx < 0 ? 1 : -1);
+        }
+      }}
+      onTouchCancel={() => {
+        swipeStartX.current = null;
+        dragX.value = withSpring(0, { damping: 20, stiffness: 320 });
+      }}>
+      <Animated.View style={dragStyle}>
+        <Pill shrink>
+          <RoundButton as={IconX} label="End session" onPress={onEnd} />
+          {windowMode && winApp ? (
+            <Tap
+              role="button"
+              accessibilityLabel={canOpenAppMenu ? `${winApp} menu` : winApp}
+              disabled={!canOpenAppMenu}
+              onPress={
+                canOpenAppMenu
+                  ? () => {
+                      if (swipedRef.current) {
+                        swipedRef.current = false;
+                        return;
+                      }
+                      tickHaptic();
+                      onOpenMenu();
+                    }
+                  : undefined
+              }
+              flexDirection="row"
+              alignItems="center"
+              gap="$1"
+              paddingHorizontal="$1.5"
+              height={36}
+              borderRadius={radii.pill}
+              flexShrink={1}>
+              {hasMany ? (
+                <Text color="rgba(255,255,255,0.45)" fontSize={12} fontWeight="600" paddingHorizontal={1}>
+                  ‹
+                </Text>
+              ) : null}
+              <Text color={colors.text} fontSize={13} fontWeight="650" numberOfLines={1} flexShrink={1}>
+                {winApp}
+              </Text>
+              {hasMany ? (
+                <Text color={colors.textSubtle} fontSize={11} fontWeight="600" paddingHorizontal={2}>
+                  {`${currentIdx + 1}/${count}`}
+                </Text>
+              ) : null}
+              {canOpenAppMenu ? <Icon as={IconChevronDown} size="sm" tone="muted" /> : null}
+              {hasMany ? (
+                <Text color="rgba(255,255,255,0.45)" fontSize={12} fontWeight="600" paddingHorizontal={1}>
+                  ›
+                </Text>
+              ) : null}
+            </Tap>
+          ) : (
+            <Text color={colors.text} fontSize={13} fontWeight="650" paddingHorizontal="$1.5">
+              Desktop
+            </Text>
+          )}
+          <LinkStatusMeta session={session} full={full} statsActive={showStats} onToggleStats={onToggleStats} />
+        </Pill>
+      </Animated.View>
+    </Animated.View>
+  );
+});
+
+/** Isolated reconnecting banner so the 1 s fit-grace countdown never re-renders RemoteLive. */
+const ReconnectingBanner = memo(function ReconnectingBanner({
+  top,
+  attempt,
+  last,
+  since,
+  fitted,
+  onEnd,
+}: {
+  top: number;
+  attempt: number;
+  last: string | undefined;
+  since: number;
+  fitted: boolean;
+  onEnd: () => void;
+}) {
+  const fitLeft = useGraceLeft(fitted ? since : null);
+  return (
+    <Animated.View entering={ENTER_TOP} exiting={EXIT_TOP} pointerEvents="box-none" style={{ position: 'absolute', top, left: 16, right: 16, alignItems: 'center' }}>
+      <Pill shrink>
+        <ActivityIndicator color={colors.textMuted} style={{ marginLeft: 10 }} />
+        <YStack paddingHorizontal="$2" flexShrink={1}>
+          <Text color={colors.text} fontSize={13} fontWeight="600">
+            Reconnecting to your Mac…
+          </Text>
+          {attempt > 1 ? (
+            <Text color={colors.textMuted} fontSize={11}>{`Attempt ${attempt} · ${RECONNECT_REASON[last ?? ''] ?? 'retrying'}`}</Text>
+          ) : null}
+          {fitLeft ? (
+            <Text color={colors.textMuted} fontSize={11}>{`The window goes back to its own size in ${fitLeft}`}</Text>
+          ) : null}
+        </YStack>
+        <Tap role="button" accessibilityRole="button" accessibilityLabel="Cancel reconnecting" hitSlop={8} onPress={onEnd} height={36} paddingHorizontal="$3" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={colors.surfaceRaised}>
+          <Text color={colors.text} fontSize={13} fontWeight="600">
+            End
+          </Text>
+        </Tap>
+      </Pill>
+    </Animated.View>
+  );
+});
+
+/** Isolated More sheet so viewport/bars/toast updates never reconcile sheet rows while closed or idle. */
+const MoreSheet = memo(function MoreSheet({
+  visible,
+  tab,
+  onTabChange,
+  onClose,
+  windowMode,
+  windowsOk,
+  hasChooseApp,
+  full,
+  landscape,
+  blackout,
+  clipboardSync,
+  canMove,
+  macPointer,
+  canFit,
+  fitWanted,
+  sizePercent,
+  displaySize,
+  short,
+  reading,
+  canZoomText,
+  zoomSteps,
+  isUltra,
+  tier,
+  tierHint,
+  fpsPref,
+  liveFps,
+  displays,
+  displayId,
+  onSelectDesktop,
+  onChooseApp,
+  onToggleLandscape,
+  onToggleBlackout,
+  onSetClipboardSync,
+  onSendClipboard,
+  onCopyMacClipboard,
+  onStartTransfer,
+  onSetMacPointer,
+  onSetFit,
+  onSetDisplaySize,
+  onSetReading,
+  onZoomText,
+  onSetQuality,
+  onSetFps,
+  onSelectDisplay,
+}: {
+  visible: boolean;
+  tab: 'main' | 'clipboard';
+  onTabChange: (t: 'main' | 'clipboard') => void;
+  onClose: () => void;
+  windowMode: boolean;
+  windowsOk: boolean;
+  hasChooseApp: boolean;
+  full: boolean;
+  landscape: boolean;
+  blackout: boolean;
+  clipboardSync: boolean;
+  canMove: boolean;
+  macPointer: boolean;
+  canFit: boolean;
+  fitWanted: boolean;
+  sizePercent: number | null;
+  displaySize: DisplaySize;
+  short: boolean;
+  reading: boolean;
+  canZoomText: boolean;
+  zoomSteps: number;
+  isUltra: boolean;
+  tier: RdTier;
+  tierHint: string | undefined;
+  fpsPref: 30 | 60;
+  liveFps: number | undefined;
+  displays: readonly { id: string; name?: string; stage?: boolean; pixelWidth: number; pixelHeight: number; isMain?: boolean }[];
+  displayId: string | undefined;
+  onSelectDesktop: () => void;
+  onChooseApp?: () => void;
+  onToggleLandscape: () => void;
+  onToggleBlackout: () => void;
+  onSetClipboardSync: (v: boolean) => void;
+  onSendClipboard: () => void;
+  onCopyMacClipboard: () => void;
+  onStartTransfer: (what: 'send-image' | 'send-file' | 'take-image' | 'take-file') => void;
+  onSetMacPointer: (v: boolean) => void;
+  onSetFit: (on: boolean) => void;
+  onSetDisplaySize: (s: DisplaySize) => void;
+  onSetReading: (v: boolean) => void;
+  onZoomText: (dir: 'in' | 'out' | 'reset') => void;
+  onSetQuality: (t: RdTier) => void;
+  onSetFps: (f: 30 | 60) => void;
+  onSelectDisplay: (id: string) => void;
+}) {
+  return (
+    <OptionSheet visible={visible} title={tab === 'clipboard' ? 'Clipboard & Transfer' : 'Remote Desktop'} onClose={onClose}>
+      {tab === 'clipboard' ? (
+        <>
+          <XStack paddingHorizontal="$4" paddingTop="$2">
+            <Tap role="button" accessibilityLabel="Back to controls" onPress={() => onTabChange('main')} flexDirection="row" alignItems="center" gap="$1.5" paddingVertical="$1.5">
+              <Icon as={IconArrowLeft} size="sm" tone="accent" />
+              <Text color={colors.accentText} fontSize={13} fontWeight="650">
+                Back to controls
+              </Text>
+            </Tap>
+          </XStack>
+          <Group title="Text clipboard" footer={full ? undefined : 'Clipboard sync needs Control.'}>
+            {full ? (
+              <>
+                <ToggleRow title="Sync automatically" value={clipboardSync} onValueChange={onSetClipboardSync} />
+                <ActionRow title="Send phone clipboard to Mac" onPress={onSendClipboard} />
+                <ActionRow title="Copy Mac clipboard to phone" onPress={onCopyMacClipboard} />
+              </>
+            ) : null}
+          </Group>
+          {canMove ? (
+            <Group title="Image & file" footer="One at a time. Images up to 8 MB, files up to 50 MB.">
+              <ActionRow title="Send phone image to Mac" onPress={() => onStartTransfer('send-image')} />
+              <ActionRow title="Send a file to Mac…" onPress={() => onStartTransfer('send-file')} />
+              <ActionRow title="Take the Mac's clipboard image" onPress={() => onStartTransfer('take-image')} />
+              <ActionRow title="Take the Mac's clipboard file" onPress={() => onStartTransfer('take-file')} />
+            </Group>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <XStack gap="$2" paddingHorizontal="$4" paddingTop="$3">
+            {windowMode ? (
+              <QuickTile as={IconDeviceDesktop} label="Desktop" onPress={onSelectDesktop} />
+            ) : windowsOk && hasChooseApp && onChooseApp ? (
+              <QuickTile as={IconAppWindow} label="Apps" onPress={onChooseApp} />
+            ) : null}
+            <QuickTile as={landscape ? IconArrowsMinimize : IconArrowsMaximize} label="Landscape" active={landscape} onPress={onToggleLandscape} />
+            {full ? <QuickTile as={IconEye} label="Blackout" active={blackout} onPress={onToggleBlackout} /> : null}
+            <QuickTile as={IconCopy} label="Clipboard" active={clipboardSync} onPress={() => onTabChange('clipboard')} />
+          </XStack>
+
+          <Group title="Display & fit">
+            {full ? <ToggleRow title="Show Mac pointer" value={macPointer} onValueChange={onSetMacPointer} /> : null}
+            {canFit ? <ToggleRow title="Fit window to phone" hint="Resize the shown window to match this screen." value={fitWanted} onValueChange={onSetFit} /> : null}
+            {sizePercent != null ? (
+              <SegmentedRow label={`Stage width (${sizePercent}%)`} options={SIZE_OPTIONS} value={displaySize} onChange={onSetDisplaySize} />
+            ) : null}
+            {windowMode && (short || reading) ? (
+              <ToggleRow title="Fill height (reading view)" hint="Scale the window to full height and pan horizontally." value={reading} onValueChange={onSetReading} />
+            ) : null}
+            {canZoomText ? (
+              <XStack alignItems="center" gap="$2" paddingHorizontal="$3.5" paddingVertical="$2.5">
+                <YStack flex={1} gap={2}>
+                  <Text color={colors.text} fontSize={15} fontWeight="600">
+                    {zoomSteps > 0 ? `Text size (+${zoomSteps})` : 'Text size (default)'}
+                  </Text>
+                  <Text color={colors.textMuted} fontSize={12}>
+                    Remembered per app on your Mac.
+                  </Text>
+                </YStack>
+                <RoundButton as={IconMinus} label="Smaller text" disabled={zoomSteps === 0} onPress={zoomSteps > 0 ? () => onZoomText('out') : undefined} />
+                <RoundButton as={IconPlus} label="Larger text" disabled={zoomSteps >= 8} onPress={zoomSteps < 8 ? () => onZoomText('in') : undefined} />
+                {zoomSteps !== 0 ? <RoundButton as={IconRefresh} label="Reset text size" onPress={() => onZoomText('reset')} /> : null}
+              </XStack>
+            ) : null}
+          </Group>
+
+          <Group title={isUltra ? 'Quality · Ultra HEVC' : 'Quality'} footer={tierHint}>
+            <SegmentedRow label="Resolution" options={TIERS} value={tier} onChange={onSetQuality} />
+            <SegmentedRow
+              label="Frame rate"
+              options={FPS_OPTIONS}
+              value={liveFps === 60 ? '60' : '30'}
+              hint={fpsPref === 60 && liveFps !== 60 ? 'This Mac keeps 30 fps until updated.' : '60 fps uses ~50% more bandwidth.'}
+              onChange={(f) => onSetFps(f === '60' ? 60 : 30)}
+            />
+          </Group>
+
+          {displays.length > 1 && !windowMode ? (
+            <Group title="Display">
+              {displays.map((d) => (
+                <ChoiceRow
+                  key={d.id}
+                  title={d.name || `Display ${d.id}`}
+                  hint={d.stage ? 'A screen of its own, shaped for a phone' : `${d.pixelWidth}×${d.pixelHeight}${d.isMain ? ' · main' : ''}`}
+                  selected={displayId === d.id}
+                  onPress={() => onSelectDisplay(d.id)}
+                />
+              ))}
+            </Group>
+          ) : null}
+        </>
+      )}
+    </OptionSheet>
+  );
+});
+
+/** Isolated bottom dock so unrelated state changes never recreate dock buttons. */
+const BottomDock = memo(function BottomDock({
+  bottom,
+  full,
+  windowMode,
+  gestureMode,
+  hasChooseApp,
+  onToggleMode,
+  onChooseApp,
+  onMissionControl,
+  onShowDesktop,
+  onOpenCompose,
+  onOpenKeys,
+  onOpenMore,
+}: {
+  bottom: number;
+  full: boolean;
+  windowMode: boolean;
+  gestureMode: GestureMode;
+  hasChooseApp: boolean;
+  onToggleMode: () => void;
+  onChooseApp?: () => void;
+  onMissionControl: () => void;
+  onShowDesktop: () => void;
+  onOpenCompose: () => void;
+  onOpenKeys: () => void;
+  onOpenMore: () => void;
+}) {
+  return (
+    <Animated.View entering={ENTER_BOTTOM} exiting={EXIT_BOTTOM} style={{ position: 'absolute', bottom, left: 0, right: 0, alignItems: 'center', gap: 8 }} pointerEvents="box-none">
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={ROW_BOX} contentContainerStyle={rowContent(6, 2)} keyboardShouldPersistTaps="always">
+        {full ? (
+          <DockItem
+            as={gestureMode === 'direct' ? IconHandStop : IconPointer}
+            label={gestureMode === 'direct' ? 'Touch' : 'Pad'}
+            active={gestureMode === 'trackpad'}
+            onPress={onToggleMode}
+          />
+        ) : null}
+        {windowMode && hasChooseApp && onChooseApp ? <DockItem as={IconAppWindow} label="Apps" onPress={onChooseApp} /> : null}
+        {full && !windowMode ? (
+          <>
+            <DockItem as={IconLayoutGrid} label="Windows" onPress={onMissionControl} />
+            <DockItem as={IconDeviceDesktop} label="Desktop" onPress={onShowDesktop} />
+          </>
+        ) : null}
+        {full ? <DockItem as={IconKeyboard} label="Type" onPress={onOpenCompose} /> : null}
+        {full ? <DockItem as={IconCommand} label="Keys" onPress={onOpenKeys} /> : null}
+        <DockItem as={IconAdjustmentsHorizontal} label="More" onPress={onOpenMore} />
+      </ScrollView>
+    </Animated.View>
   );
 });
 
@@ -351,7 +773,6 @@ export function RemoteLive({
   const [toast, setToast] = useState<string | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const topSwipeX = useRef<number | null>(null);
   const edgeSwipeY = useRef<number | null>(null);
   const full = snap.mode === 'full';
   const windowMode = snap.state?.target === 'window';
@@ -405,7 +826,7 @@ export function RemoteLive({
     });
   }, [session, screen.width, screen.height, insets.top, insets.bottom, insets.left, insets.right]);
 
-  const fitLeft = useGraceLeft(snap.reconnecting && snap.state?.fitted ? snap.reconnecting.since : null);
+
   const canFit = windowMode && full && !snap.fit.blocked;
   const fillMode = reading ? 'height' : 'width';
   useEffect(() => {
@@ -548,22 +969,6 @@ export function RemoteLive({
     }
   }, [windowMode, snap.windows.windows?.length, say]);
 
-  const cycleWindow = useCallback(
-    (dir: -1 | 1) => {
-      const list = snap.windows.windows;
-      if (!windowMode || !win || !list || list.length < 2) return;
-      const idx = list.findIndex((w) => w.id === win.id);
-      if (idx < 0) return;
-      const next = list[(idx + dir + list.length) % list.length];
-      if (!next || next.id === win.id) return;
-      tickHaptic();
-      session.selectWindow(next.id);
-      say(next.app);
-      wake();
-    },
-    [snap.windows.windows, windowMode, win, session, say, wake],
-  );
-
   const toggleStats = useCallback(() => {
     setShowStats((prev) => {
       const next = !prev;
@@ -572,6 +977,66 @@ export function RemoteLive({
     });
     wake();
   }, [session, wake]);
+
+  const handleTouchBegan = useCallback(() => {
+    setBars(false);
+    clearTimeout(hideTimer.current);
+  }, []);
+
+  const handleSwipe3 = useCallback(
+    (dir: Swipe3) => {
+      if (windowMode) return;
+      shortcuts.shortcut(SWIPE3_KEY[dir]);
+      say(SWIPE3_KEY[dir].label);
+    },
+    [windowMode, shortcuts, say],
+  );
+
+  const handleBackdropTap = useCallback(() => {
+    setBars((prev) => {
+      if (prev) {
+        clearTimeout(hideTimer.current);
+        return false;
+      }
+      wake();
+      return true;
+    });
+  }, [wake]);
+
+  const handleOpenMenu = useCallback(() => {
+    setMenuOpen(true);
+    wake();
+  }, [wake]);
+
+  const handleDockToggleMode = useCallback(() => {
+    toggleMode();
+    wake();
+  }, [toggleMode, wake]);
+
+  const handleMissionControl = useCallback(() => {
+    shortcuts.shortcut(MISSION_CONTROL);
+    wake();
+  }, [shortcuts, wake]);
+
+  const handleShowDesktop = useCallback(() => {
+    shortcuts.shortcut(SHOW_DESKTOP);
+    wake();
+  }, [shortcuts, wake]);
+
+  const handleOpenCompose = useCallback(() => {
+    setKeys(false);
+    setCompose(true);
+  }, []);
+
+  const handleOpenKeys = useCallback(() => {
+    setCompose(false);
+    setKeys(true);
+  }, []);
+
+  const handleOpenMore = useCallback(() => {
+    setSheetTab('main');
+    setSheet(true);
+  }, []);
 
   return (
     <View style={{ flex: 1, backgroundColor: '#000' }}>
@@ -588,21 +1053,9 @@ export function RemoteLive({
           regionOk={regionOk}
           nativeOk={nativeOk}
           onShort={setShort}
-          onTouchBegan={() => {
-            setBars(false);
-            clearTimeout(hideTimer.current);
-          }}
-          onSwipe3={(dir) => {
-            if (windowMode) return;
-            shortcuts.shortcut(SWIPE3_KEY[dir]);
-            say(SWIPE3_KEY[dir].label);
-          }}
-          onBackdropTap={() => {
-            if (bars) {
-              setBars(false);
-              clearTimeout(hideTimer.current);
-            } else wake();
-          }}
+          onTouchBegan={handleTouchBegan}
+          onSwipe3={handleSwipe3}
+          onBackdropTap={handleBackdropTap}
         />
       </View>
 
@@ -684,7 +1137,7 @@ export function RemoteLive({
                   </Text>
                 </Tap>
               ) : null}
-              <Tap role="button" accessibilityLabel="Dismiss width notice" onPress={() => setClampedDismissed(win?.id ?? 'win')} width={30} height={30} borderRadius={15} alignItems="center" justifyContent="center">
+              <Tap role="button" accessibilityLabel="Dismiss width notice" hitSlop={8} onPress={() => setClampedDismissed(win?.id ?? 'win')} width={30} height={30} borderRadius={15} alignItems="center" justifyContent="center">
                 <Icon as={IconX} size="sm" tone="muted" />
               </Tap>
             </Pill>
@@ -703,27 +1156,14 @@ export function RemoteLive({
       ) : null}
 
       {snap.reconnecting ? (
-        <Animated.View entering={ENTER_TOP} exiting={EXIT_TOP} pointerEvents="box-none" style={{ position: 'absolute', top: insets.top + 64, left: 16, right: 16, alignItems: 'center' }}>
-          <Pill shrink>
-            <ActivityIndicator color={colors.textMuted} style={{ marginLeft: 10 }} />
-            <YStack paddingHorizontal="$2" flexShrink={1}>
-              <Text color={colors.text} fontSize={13} fontWeight="600">
-                Reconnecting to your Mac…
-              </Text>
-              {snap.reconnecting.attempt > 1 ? (
-                <Text color={colors.textMuted} fontSize={11}>{`Attempt ${snap.reconnecting.attempt} · ${RECONNECT_REASON[snap.reconnecting.last ?? ''] ?? 'retrying'}`}</Text>
-              ) : null}
-              {fitLeft ? (
-                <Text color={colors.textMuted} fontSize={11}>{`The window goes back to its own size in ${fitLeft}`}</Text>
-              ) : null}
-            </YStack>
-            <Tap role="button" accessibilityRole="button" accessibilityLabel="Cancel reconnecting" hitSlop={8} onPress={onEnd} height={36} paddingHorizontal="$3" borderRadius={radii.pill} alignItems="center" justifyContent="center" backgroundColor={colors.surfaceRaised}>
-              <Text color={colors.text} fontSize={13} fontWeight="600">
-                End
-              </Text>
-            </Tap>
-          </Pill>
-        </Animated.View>
+        <ReconnectingBanner
+          top={insets.top + 64}
+          attempt={snap.reconnecting.attempt}
+          last={snap.reconnecting.last}
+          since={snap.reconnecting.since}
+          fitted={snap.state?.fitted === true}
+          onEnd={onEnd}
+        />
       ) : null}
 
       {offscreen && win ? (
@@ -749,83 +1189,37 @@ export function RemoteLive({
 
       {bars ? (
         <>
-          {/* Minimal single top capsule: End + swipeable/tappable App menu + interactive Link status dot */}
-          <Animated.View
-            entering={ENTER_TOP}
-            exiting={EXIT_TOP}
-            style={{ position: 'absolute', top: insets.top + 8, left: 10, right: 10, alignItems: 'center' }}
-            pointerEvents="box-none"
-            onTouchStart={(e) => {
-              if (windowMode) topSwipeX.current = e.nativeEvent.pageX;
-            }}
-            onTouchEnd={(e) => {
-              const startX = topSwipeX.current;
-              topSwipeX.current = null;
-              if (startX === null || !windowMode) return;
-              const dx = e.nativeEvent.pageX - startX;
-              if (Math.abs(dx) >= 34) cycleWindow(dx < 0 ? 1 : -1);
-            }}>
-            <Pill shrink>
-              <RoundButton as={IconX} label="End session" onPress={onEnd} />
-              {windowMode && win?.app ? (
-                <Tap
-                  role="button"
-                  accessibilityLabel={canOpenAppMenu ? `${win.app} menu` : win.app}
-                  disabled={!canOpenAppMenu}
-                  onPress={canOpenAppMenu ? () => (tickHaptic(), setMenuOpen(true), wake()) : undefined}
-                  flexDirection="row"
-                  alignItems="center"
-                  gap="$1"
-                  paddingHorizontal="$1.5"
-                  height={36}
-                  borderRadius={radii.pill}
-                  flexShrink={1}>
-                  <WindowSwipeHint session={session} side="left" />
-                  <Text color={colors.text} fontSize={13} fontWeight="650" numberOfLines={1} flexShrink={1}>
-                    {win.app}
-                  </Text>
-                  {canOpenAppMenu ? <Icon as={IconChevronDown} size="sm" tone="muted" /> : null}
-                  <WindowSwipeHint session={session} side="right" />
-                </Tap>
-              ) : (
-                <Text color={colors.text} fontSize={13} fontWeight="650" paddingHorizontal="$1.5">
-                  Desktop
-                </Text>
-              )}
-              <LinkStatusMeta session={session} full={full} statsActive={showStats} onToggleStats={toggleStats} />
-            </Pill>
-          </Animated.View>
+          <TopCapsule
+            session={session}
+            top={insets.top + 8}
+            full={full}
+            windowMode={windowMode}
+            winId={win?.id}
+            winApp={win?.app}
+            canOpenAppMenu={canOpenAppMenu}
+            showStats={showStats}
+            onEnd={onEnd}
+            onOpenMenu={handleOpenMenu}
+            onToggleStats={toggleStats}
+            onSwitched={say}
+            onWake={wake}
+          />
 
           {panels ? null : (
-            <Animated.View entering={ENTER_BOTTOM} exiting={EXIT_BOTTOM} style={{ position: 'absolute', bottom: insets.bottom + 10, left: 0, right: 0, alignItems: 'center', gap: 8 }} pointerEvents="box-none">
-              {/* Single-row bottom dock — Touch/Trackpad toggle absorbed here (no floating ball) */}
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={ROW_BOX} contentContainerStyle={rowContent(6, 2)} keyboardShouldPersistTaps="always">
-                {full ? (
-                  <DockItem
-                    as={gestureMode === 'direct' ? IconHandStop : IconPointer}
-                    label={gestureMode === 'direct' ? 'Touch' : 'Pad'}
-                    active={gestureMode === 'trackpad'}
-                    onPress={() => (toggleMode(), wake())}
-                  />
-                ) : null}
-                {windowMode && onChooseApp ? <DockItem as={IconAppWindow} label="Apps" onPress={onChooseApp} /> : null}
-                {full && !windowMode ? (
-                  <>
-                    <DockItem as={IconLayoutGrid} label="Windows" onPress={() => (shortcuts.shortcut(MISSION_CONTROL), wake())} />
-                    <DockItem as={IconDeviceDesktop} label="Desktop" onPress={() => (shortcuts.shortcut(SHOW_DESKTOP), wake())} />
-                  </>
-                ) : null}
-                {full ? <DockItem as={IconKeyboard} label="Type" onPress={() => (setKeys(false), setCompose(true))} /> : null}
-                {full ? (
-                  <DockItem
-                    as={IconCommand}
-                    label="Keys"
-                    onPress={() => (setCompose(false), setKeys(true))}
-                  />
-                ) : null}
-                <DockItem as={IconAdjustmentsHorizontal} label="More" onPress={() => (setSheetTab('main'), setSheet(true))} />
-              </ScrollView>
-            </Animated.View>
+            <BottomDock
+              bottom={insets.bottom + 10}
+              full={full}
+              windowMode={windowMode}
+              gestureMode={gestureMode}
+              hasChooseApp={Boolean(onChooseApp)}
+              onToggleMode={handleDockToggleMode}
+              onChooseApp={onChooseApp}
+              onMissionControl={handleMissionControl}
+              onShowDesktop={handleShowDesktop}
+              onOpenCompose={handleOpenCompose}
+              onOpenKeys={handleOpenKeys}
+              onOpenMore={handleOpenMore}
+            />
           )}
         </>
       ) : (
@@ -845,8 +1239,10 @@ export function RemoteLive({
             style={{ position: 'absolute', top: 0, left: '22%', right: '22%', height: insets.top + 34, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 8 }}>
             <View style={{ width: 48, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.42)' }} />
           </Pressable>
+          {/* Anchored cleanly above the iOS Home Indicator so tapping/swiping up never collides with system home gesture */}
           <Pressable
             accessibilityLabel="Show dock"
+            hitSlop={8}
             onPress={() => (tickHaptic(), wake())}
             onTouchStart={(e) => (edgeSwipeY.current = e.nativeEvent.pageY)}
             onTouchMove={(e) => {
@@ -857,7 +1253,7 @@ export function RemoteLive({
               }
             }}
             onTouchEnd={() => (edgeSwipeY.current = null)}
-            style={{ position: 'absolute', bottom: 0, left: '22%', right: '22%', height: insets.bottom + 34, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 8 }}>
+            style={{ position: 'absolute', bottom: Math.max(insets.bottom + 2, 10), left: '24%', right: '24%', height: 32, alignItems: 'center', justifyContent: 'center' }}>
             <View style={{ width: 48, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.42)' }} />
           </Pressable>
         </>
@@ -941,7 +1337,7 @@ export function RemoteLive({
                   {compose ? 'Full keys' : 'Type'}
                 </Text>
               </Tap>
-              <Tap role="button" accessibilityLabel="Hide keyboard panels" onPress={() => (setKeys(false), setCompose(false))} width={32} height={30} alignItems="center" justifyContent="center">
+              <Tap role="button" accessibilityLabel="Hide keyboard panels" hitSlop={8} onPress={() => (setKeys(false), setCompose(false))} width={36} height={32} alignItems="center" justifyContent="center">
                 <Icon as={IconChevronDown} tone="muted" />
               </Tap>
             </XStack>
@@ -953,125 +1349,61 @@ export function RemoteLive({
 
       <AppMenuSheet visible={menuOpen} app={win?.app ?? 'Menu'} items={snap.menu.items} canPress={full} onPress={(path) => session.pressMenu(path)} onRefresh={() => session.loadMenu()} onClose={() => setMenuOpen(false)} />
 
-      {/* Streamlined More sheet: 4-tile quick grid + 3 groups + dedicated Clipboard sub-view */}
-      <OptionSheet visible={sheet} title={sheetTab === 'clipboard' ? 'Clipboard & Transfer' : 'Remote Desktop'} onClose={() => (setSheet(false), setSheetTab('main'))}>
-        {sheetTab === 'clipboard' ? (
-          <>
-            <XStack paddingHorizontal="$4" paddingTop="$2">
-              <Tap role="button" accessibilityLabel="Back to controls" onPress={() => setSheetTab('main')} flexDirection="row" alignItems="center" gap="$1.5" paddingVertical="$1.5">
-                <Icon as={IconArrowLeft} size="sm" tone="accent" />
-                <Text color={colors.accentText} fontSize={13} fontWeight="650">
-                  Back to controls
-                </Text>
-              </Tap>
-            </XStack>
-            <Group title="Text clipboard" footer={full ? undefined : 'Clipboard sync needs Control.'}>
-              {full ? (
-                <>
-                  <ToggleRow title="Sync automatically" value={clipboardSync} onValueChange={setClipboardSync} />
-                  <ActionRow
-                    title="Send phone clipboard to Mac"
-                    onPress={() => {
-                      setSheet(false);
-                      setSheetTab('main');
-                      void Clipboard.getStringAsync().then((t) => t && session.send.clipboardSet(t));
-                    }}
-                  />
-                  <ActionRow
-                    title="Copy Mac clipboard to phone"
-                    onPress={() => {
-                      awaitingClipboard.current = true;
-                      session.send.clipboardGet();
-                      setSheet(false);
-                      setSheetTab('main');
-                    }}
-                  />
-                </>
-              ) : null}
-            </Group>
-            {canMove ? (
-              <Group title="Image & file" footer="One at a time. Images up to 8 MB, files up to 50 MB.">
-                <ActionRow title="Send phone image to Mac" onPress={() => void startTransfer('send-image')} />
-                <ActionRow title="Send a file to Mac…" onPress={() => void startTransfer('send-file')} />
-                <ActionRow title="Take the Mac's clipboard image" onPress={() => void startTransfer('take-image')} />
-                <ActionRow title="Take the Mac's clipboard file" onPress={() => void startTransfer('take-file')} />
-              </Group>
-            ) : null}
-          </>
-        ) : (
-          <>
-            {/* Top 4-tile quick grid */}
-            <XStack gap="$2" paddingHorizontal="$4" paddingTop="$3">
-              {windowMode ? (
-                <QuickTile as={IconDeviceDesktop} label="Desktop" onPress={() => (setViewport(IDENTITY_VIEWPORT), session.selectDesktop(), setSheet(false))} />
-              ) : windowsOk && onChooseApp ? (
-                <QuickTile as={IconAppWindow} label="Apps" onPress={() => (setSheet(false), onChooseApp())} />
-              ) : null}
-              <QuickTile as={landscape ? IconArrowsMinimize : IconArrowsMaximize} label="Landscape" active={landscape} onPress={() => setLandscape((v) => !v)} />
-              {full ? (
-                <QuickTile as={IconEye} label="Blackout" active={snap.state?.blackout === true} onPress={() => session.send.privacySet(!(snap.state?.blackout === true))} />
-              ) : null}
-              <QuickTile as={IconCopy} label="Clipboard" active={clipboardSync} onPress={() => setSheetTab('clipboard')} />
-            </XStack>
-
-            <Group title="Display & fit">
-              {full ? <ToggleRow title="Show Mac pointer" value={macPointer} onValueChange={(v) => session.send.cursorSet(v)} /> : null}
-              {canFit ? <ToggleRow title="Fit window to phone" hint="Resize the shown window to match this screen." value={snap.fit.wanted} onValueChange={(on) => session.setFit(on)} /> : null}
-              {sizePercent != null ? (
-                <SegmentedRow
-                  label={`Stage width (${sizePercent}%)`}
-                  options={SIZE_OPTIONS}
-                  value={displaySize}
-                  onChange={(s) => setDisplaySize(s)}
-                />
-              ) : null}
-              {windowMode && (short || reading) ? (
-                <ToggleRow title="Fill height (reading view)" hint="Scale the window to full height and pan horizontally." value={reading} onValueChange={setReading} />
-              ) : null}
-              {full && windowMode && win && snap.windows.zoomUnavailable !== win.id && zoomAllowed ? (
-                <XStack alignItems="center" gap="$2" paddingHorizontal="$3.5" paddingVertical="$2.5">
-                  <YStack flex={1} gap={2}>
-                    <Text color={colors.text} fontSize={15} fontWeight="600">
-                      {zoomSteps > 0 ? `Text size (+${zoomSteps})` : 'Text size (default)'}
-                    </Text>
-                    <Text color={colors.textMuted} fontSize={12}>
-                      Remembered per app on your Mac.
-                    </Text>
-                  </YStack>
-                  <RoundButton as={IconMinus} label="Smaller text" disabled={zoomSteps === 0} onPress={zoomSteps > 0 ? () => session.zoom('out') : undefined} />
-                  <RoundButton as={IconPlus} label="Larger text" disabled={zoomSteps >= 8} onPress={zoomSteps < 8 ? () => session.zoom('in') : undefined} />
-                  {zoomSteps !== 0 ? <RoundButton as={IconRefresh} label="Reset text size" onPress={() => session.zoom('reset')} /> : null}
-                </XStack>
-              ) : null}
-            </Group>
-
-            <Group title={isUltra ? 'Quality · Ultra HEVC' : 'Quality'} footer={snap.state ? TIER_LABEL[snap.state.tier].hint : undefined}>
-              <SegmentedRow label="Resolution" options={TIERS} value={snap.state?.tier ?? 'standard'} onChange={(t) => session.send.qualitySet(t, fpsPref)} />
-              <SegmentedRow
-                label="Frame rate"
-                options={FPS_OPTIONS}
-                value={liveFps === 60 ? '60' : '30'}
-                hint={fpsPref === 60 && liveFps !== 60 ? 'This Mac keeps 30 fps until updated.' : '60 fps uses ~50% more bandwidth.'}
-                onChange={(f) => (setFpsPref(f === '60' ? 60 : 30), session.setFps(f === '60' ? 60 : 30))}
-              />
-            </Group>
-
-            {displays.length > 1 && !windowMode ? (
-              <Group title="Display">
-                {displays.map((d) => (
-                  <ChoiceRow
-                    key={d.id}
-                    title={d.name || `Display ${d.id}`}
-                    hint={d.stage ? 'A screen of its own, shaped for a phone' : `${d.pixelWidth}×${d.pixelHeight}${d.isMain ? ' · main' : ''}`}
-                    selected={snap.state?.displayId === d.id}
-                    onPress={() => (setViewport(IDENTITY_VIEWPORT), session.send.displaySelect(d.id), setSheet(false))}
-                  />
-                ))}
-              </Group>
-            ) : null}
-          </>
-        )}
-      </OptionSheet>
+      <MoreSheet
+        visible={sheet}
+        tab={sheetTab}
+        onTabChange={setSheetTab}
+        onClose={() => (setSheet(false), setSheetTab('main'))}
+        windowMode={windowMode}
+        windowsOk={windowsOk}
+        hasChooseApp={Boolean(onChooseApp)}
+        full={full}
+        landscape={landscape}
+        blackout={snap.state?.blackout === true}
+        clipboardSync={clipboardSync}
+        canMove={canMove}
+        macPointer={macPointer}
+        canFit={canFit}
+        fitWanted={snap.fit.wanted}
+        sizePercent={sizePercent}
+        displaySize={displaySize}
+        short={short}
+        reading={reading}
+        canZoomText={Boolean(full && windowMode && win && snap.windows.zoomUnavailable !== win.id && zoomAllowed)}
+        zoomSteps={zoomSteps}
+        isUltra={isUltra}
+        tier={snap.state?.tier ?? 'standard'}
+        tierHint={snap.state ? TIER_LABEL[snap.state.tier].hint : undefined}
+        fpsPref={fpsPref}
+        liveFps={liveFps}
+        displays={displays}
+        displayId={snap.state?.displayId}
+        onSelectDesktop={() => (setViewport(IDENTITY_VIEWPORT), session.selectDesktop(), setSheet(false))}
+        onChooseApp={onChooseApp ? () => (setSheet(false), onChooseApp()) : undefined}
+        onToggleLandscape={() => setLandscape((v) => !v)}
+        onToggleBlackout={() => session.send.privacySet(!(snap.state?.blackout === true))}
+        onSetClipboardSync={setClipboardSync}
+        onSendClipboard={() => {
+          setSheet(false);
+          setSheetTab('main');
+          void Clipboard.getStringAsync().then((t) => t && session.send.clipboardSet(t));
+        }}
+        onCopyMacClipboard={() => {
+          awaitingClipboard.current = true;
+          session.send.clipboardGet();
+          setSheet(false);
+          setSheetTab('main');
+        }}
+        onStartTransfer={(w) => void startTransfer(w)}
+        onSetMacPointer={(v) => session.send.cursorSet(v)}
+        onSetFit={(on) => session.setFit(on)}
+        onSetDisplaySize={setDisplaySize}
+        onSetReading={setReading}
+        onZoomText={(dir) => session.zoom(dir)}
+        onSetQuality={(t) => session.send.qualitySet(t, fpsPref)}
+        onSetFps={(f) => (setFpsPref(f), session.setFps(f))}
+        onSelectDisplay={(id) => (setViewport(IDENTITY_VIEWPORT), session.send.displaySelect(id), setSheet(false))}
+      />
     </View>
   );
 }
