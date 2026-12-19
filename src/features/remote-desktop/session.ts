@@ -184,6 +184,10 @@ export interface RdSessionOptions {
   useTrickle?: () => boolean;
   /** Whether to send compact binary frames on the unreliable pointer channel (when Mac advertises capabilities.binaryPointer). */
   useBinaryPointer?: () => boolean;
+  /** Optional direct Apple-native Ultra Stream host selector (returns { host } on LAN when Mac advertises ultraStream). */
+  useUltra?: () => { host: string } | null;
+  /** Optional factory to open an Apple-native Ultra Stream peer (TLS 1.3 + VideoToolbox HEVC/H.264). */
+  connectUltra?: (endpoint: { host: string; port: number; tokenHex: string; certSha256: string; preferHEVC: boolean }, events: PeerEvents) => RdPeer | null;
   /** Phase names with codes and elapsed times only (never content); the app routes it to the device log. */
   trace?: (event: string) => void;
 }
@@ -192,6 +196,8 @@ export class RdSession {
   private snap: RdSnapshot = INITIAL;
   private listeners = new Set<() => void>();
   private peer: RdPeer | null = null;
+  private ultraActive = false;
+  private ultraFallback = false;
   private generation = 0;
   private activeSessionId: string | null = null;
   private remoteDescriptionReady = false;
@@ -298,6 +304,8 @@ export class RdSession {
     const gen = ++this.generation;
     this.controlOpen = this.pointerOpen = false;
     this.resume = { mode: opts.mode, tier: opts.tier, fps: opts.fps, displayId: opts.displayId, idle: opts.idle };
+    this.ultraActive = false;
+    this.ultraFallback = false;
     this.wantWindow = null;
     this.fitSent = this.fitBlockedFor = null;
     this.appFloor = null;
@@ -395,6 +403,51 @@ export class RdSession {
       clearTimeout(this.localIceTimer);
       this.localIceTimer = null;
     }
+    let sentViewport: RdViewport | null = null;
+    let sentStageWidth: number | undefined;
+    const attachWindowFit = (offer: RdOffer) => {
+      if (!params.windowId) return;
+      offer.windowId = params.windowId;
+      if (this.snap.fit.wanted && this.viewport && params.mode === 'full') {
+        const floor = this.appFloor?.windowId === params.windowId ? this.appFloor.width : 0;
+        sentViewport = this.viewport;
+        sentStageWidth = stageWidthFor(this.snap.fit.size, this.viewport, floor);
+        offer.viewport = sentViewport;
+        if (sentStageWidth !== undefined) offer.stageWidth = sentStageWidth;
+      }
+    };
+    const recordWindowFit = (answer: RdAnswer) => {
+      if (params.windowId && sentViewport && answer.state.target === 'window' && answer.state.window?.id === params.windowId && answer.state.fitted) {
+        this.fitSent = `${params.windowId}|${JSON.stringify(sentViewport)}|${sentStageWidth}`;
+        this.fitSentFor = { win: params.windowId, stageWidth: sentStageWidth, vp: sentViewport };
+      }
+    };
+
+    const ultraTarget = !this.ultraFallback && this.opts.connectUltra ? (this.opts.useUltra?.() ?? null) : null;
+    if (ultraTarget && this.opts.connectUltra) {
+      const ultraOffer: RdOffer = { protocol: RD_PROTOCOL, ultra: true, mode: params.mode, tier: params.tier, displayId: params.displayId, idle: params.idle };
+      if (params.fps === 60) ultraOffer.fps = 60;
+      attachWindowFit(ultraOffer);
+      const answer = await this.opts.host.remoteDesktopSession(ultraOffer);
+      if (gen !== this.generation) return null;
+      if (answer.ultra) {
+        const peer = this.opts.connectUltra(
+          { host: ultraTarget.host, port: answer.ultra.port, tokenHex: answer.ultra.token, certSha256: answer.ultra.certSha256, preferHEVC: answer.ultra.hevc },
+          this.events(gen),
+        );
+        if (peer) {
+          this.peer = peer;
+          this.ultraActive = true;
+          this.activeSessionId = answer.sessionId;
+          recordWindowFit(answer);
+          if (this.snap.reconnecting) this.t('ultra answer');
+          return { peer, sdp: '', state: answer.state, sessionId: answer.sessionId };
+        }
+      }
+      this.ultraFallback = true;
+    }
+
+    this.ultraActive = false;
     const peer = this.opts.createPeer(ice, this.events(gen));
     this.peer = peer;
     const trickle = Boolean(this.opts.useTrickle?.() && this.opts.host.remoteDesktopIce && peer.addIceCandidate);
@@ -417,26 +470,12 @@ export class RdSession {
     const offer: RdOffer = { protocol: RD_PROTOCOL, sdp, mode: params.mode, tier: params.tier, displayId: params.displayId, idle: params.idle };
     if (params.fps === 60) offer.fps = 60;
     if (trickle) offer.trickle = true;
-    let sentViewport: RdViewport | null = null;
-    let sentStageWidth: number | undefined;
-    if (params.windowId) {
-      offer.windowId = params.windowId;
-      if (this.snap.fit.wanted && this.viewport && params.mode === 'full') {
-        const floor = this.appFloor?.windowId === params.windowId ? this.appFloor.width : 0;
-        sentViewport = this.viewport;
-        sentStageWidth = stageWidthFor(this.snap.fit.size, this.viewport, floor);
-        offer.viewport = sentViewport;
-        if (sentStageWidth !== undefined) offer.stageWidth = sentStageWidth;
-      }
-    }
+    attachWindowFit(offer);
     const answer = await this.opts.host.remoteDesktopSession(offer);
     if (gen !== this.generation) return void peer.close(), null;
     this.activeSessionId = answer.sessionId;
     if (trickle && this.localIceQueue.length > 0) this.flushLocalIce(gen);
-    if (params.windowId && sentViewport && answer.state.target === 'window' && answer.state.window?.id === params.windowId && answer.state.fitted) {
-      this.fitSent = `${params.windowId}|${JSON.stringify(sentViewport)}|${sentStageWidth}`;
-      this.fitSentFor = { win: params.windowId, stageWidth: sentStageWidth, vp: sentViewport };
-    }
+    recordWindowFit(answer);
     if (this.snap.reconnecting) this.t('answer');
     return { peer, sdp: answer.sdp, state: answer.state, sessionId: answer.sessionId };
   }
@@ -763,6 +802,10 @@ export class RdSession {
       }),
       onControlClose: live(() => {
         this.controlOpen = false;
+        if (this.snap.status === 'connecting' && this.ultraActive && !this.ultraFallback) {
+          void this.fallbackFromUltra();
+          return;
+        }
         if (this.snap.status === 'live' || this.snap.status === 'connecting') this.lost();
       }),
       onPointerOpen: live(() => {
@@ -773,9 +816,31 @@ export class RdSession {
       onState: live((state) => {
         if (state === 'connected') this.set({ degraded: false });
         else if (state === 'disconnected') this.set({ degraded: true });
+        else if (this.snap.status === 'connecting' && this.ultraActive && !this.ultraFallback) {
+          void this.fallbackFromUltra();
+        }
         else if (this.snap.status === 'live' || this.snap.status === 'connecting') this.lost();
       }),
     };
+  }
+
+  /** Automatic fallback to WebRTC when an initial Ultra Stream TLS connection fails before going live. */
+  private async fallbackFromUltra(): Promise<void> {
+    const params = this.resume;
+    if (!params) return;
+    this.ultraFallback = true;
+    const gen = ++this.generation;
+    this.dropPeer();
+    this.t('ultra fallback -> webrtc');
+    try {
+      const answer = await this.negotiate(gen, params);
+      if (!answer) return;
+      this.set({ status: 'connecting', mode: answer.state.mode, state: answer.state });
+      await this.acceptAnswer(gen, answer.peer, answer.sdp);
+    } catch (error) {
+      if (gen !== this.generation) return;
+      this.fail(error);
+    }
   }
 
   private route(out: Outgoing): void {
@@ -787,8 +852,8 @@ export class RdSession {
       if ('fps' in out.message && out.message.fps) this.fpsWanted = out.message.fps;
     }
     if (out.channel === 'pointer' && this.pointerOpen) {
-      if (this.peer.sendPointerBinary && this.opts.useBinaryPointer?.()) {
-        const bin = encodePointerBinary(out.message);
+      if (this.peer.sendPointerBinary && (this.ultraActive || this.opts.useBinaryPointer?.())) {
+        const bin = encodePointerBinary(out.message, this.snap.state?.displayId);
         if (bin && this.peer.sendPointerBinary(bin)) return;
       }
       if (this.peer.sendPointer(encode(out.message))) return;
@@ -1022,6 +1087,10 @@ export class RdSession {
 
   private attemptFailed(gen: number, error: unknown): void {
     if (gen !== this.generation || !this.snap.reconnecting) return;
+    if (this.ultraActive) {
+      this.ultraFallback = true;
+      this.ultraActive = false;
+    }
     this.generation++;
     this.clearAttemptTimers();
     this.dropPeer();
@@ -1035,6 +1104,7 @@ export class RdSession {
   }
 
   private dropPeer(): void {
+    this.ultraActive = false;
     this.activeSessionId = null;
     this.remoteDescriptionReady = false;
     this.pendingRemoteIce = [];

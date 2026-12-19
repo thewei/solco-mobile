@@ -22,11 +22,15 @@ import { GestureEngine, type GestureMode, type Swipe3 } from '@/features/remote-
 import { containRect, fillHeightViewport, heightFill, IDENTITY_VIEWPORT, panBounds, pointsPerLayoutPixel, settleViewport, SHORT_FILL, toNormalized, zoomAt, type Size, type Viewport } from '@/features/remote-desktop/geometry';
 import type { RdSnapshot, RdSession } from '@/features/remote-desktop/session';
 import { RdVideo } from '@/lib/rd-native';
+import { RdUltraVideo, ULTRA_STREAM_URL } from '@/lib/rd-ultra';
+import { colors } from '@/theme/tokens';
 
 const MemoRdVideo = memo(function MemoRdVideo({ streamURL }: { streamURL: string }) {
+  if (streamURL === ULTRA_STREAM_URL) {
+    return <RdUltraVideo active style={StyleSheet.absoluteFill} />;
+  }
   return <RdVideo streamURL={streamURL} style={StyleSheet.absoluteFill} />;
 });
-import { colors } from '@/theme/tokens';
 
 const RIPPLE_SIZE = 44;
 /** A flicked scroll glides in frames of this length until it slows to a stop. */

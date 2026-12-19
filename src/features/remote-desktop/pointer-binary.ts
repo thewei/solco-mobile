@@ -22,11 +22,12 @@ const MOM_CODE: Record<string, number> = {
 
 /**
  * Encodes eligible pointer.move (14 bytes) and pointer.scroll (16 bytes) messages to compact binary.
- * Returns null for messages carrying optional fields (displayId, vx, vy) so callers fall back to JSON.
+ * When activeDisplayId is provided, a matching displayId is omitted because the Mac defaults to the active display.
+ * Returns null for messages carrying non-matching displayId or optional fling fields (vx, vy) so callers fall back to JSON.
  */
-export function encodePointerBinary(msg: PhoneMessage): Uint8Array | null {
+export function encodePointerBinary(msg: PhoneMessage, activeDisplayId?: string): Uint8Array | null {
   if (msg.type === 'pointer.move') {
-    if (msg.displayId) return null;
+    if (msg.displayId && msg.displayId !== activeDisplayId) return null;
     const buf = new ArrayBuffer(14);
     const view = new DataView(buf);
     view.setUint8(0, POINTER_BINARY_MAGIC);

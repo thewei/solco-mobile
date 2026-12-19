@@ -16,6 +16,7 @@ import { subscribeRdIce, useRemoteDesktopInfo } from '@/features/host/queries-v3
 import { useHostV3 } from '@/lib/host-v3-provider';
 import { isOffLan, routeKeyOf } from '@/lib/route-optimizer';
 import { getRdPeerFactory } from '@/lib/rd-native';
+import { createUltraRdPeer, extractHostFromBaseUrl, isUltraStreamAvailable } from '@/lib/rd-ultra';
 import { createIceSource, sharedIceCache } from './ice-source';
 import { sharedIconCache } from './icon-cache';
 import { RdSession } from './session';
@@ -26,8 +27,10 @@ export function useRemoteDesktop() {
   const offLan = isOffLan(route, connection, p2pActive);
   const trickleCapable = info.data?.capabilities?.trickleIce === true;
   const binaryPointerCapable = info.data?.capabilities?.binaryPointer === true;
-  const ref = useRef({ activeId, client, offLan, trickleCapable, binaryPointerCapable });
-  ref.current = { activeId, client, offLan, trickleCapable, binaryPointerCapable };
+  const ultraCapable = info.data?.capabilities?.ultraStream === true;
+  const ultraHost = extractHostFromBaseUrl(connection?.host);
+  const ref = useRef({ activeId, client, offLan, trickleCapable, binaryPointerCapable, ultraCapable, ultraHost });
+  ref.current = { activeId, client, offLan, trickleCapable, binaryPointerCapable, ultraCapable, ultraHost };
   // Shared per-host ICE cache across mounts: re-entering Remote Desktop off-LAN reuses the warm list in 0 ms.
   const iceSource = useRef(
     createIceSource({
@@ -61,6 +64,12 @@ export function useRemoteDesktop() {
         // Enable Trickle ICE on LAN too whenever the Mac advertises support, avoiding host-gather wait.
         useTrickle: () => ref.current.trickleCapable,
         useBinaryPointer: () => ref.current.binaryPointerCapable,
+        // Prefer Apple-native Ultra Stream (TLS 1.3 + VideoToolbox HEVC) on LAN when both sides support it.
+        useUltra: () =>
+          isUltraStreamAvailable() && !ref.current.offLan && ref.current.ultraCapable && ref.current.ultraHost
+            ? { host: ref.current.ultraHost }
+            : null,
+        connectUltra: createUltraRdPeer,
         trace: (event) => console.info('[rd]', event),
         iceServers: (attempt) => iceSource.current(attempt, ref.current.offLan),
       }),
@@ -122,7 +131,7 @@ export function useRemoteDesktop() {
     [session],
   );
   const end = useCallback(() => session.end(), [session]);
-  return { session, snap, supported: factory !== null, start, end };
+  return { session, snap, supported: factory !== null || isUltraStreamAvailable(), start, end };
 }
 
 /**

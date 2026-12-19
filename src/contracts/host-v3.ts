@@ -1616,7 +1616,7 @@ export const rdInfoSchema = z.object({
   requireApproval: z.boolean(),
   tiers: z.array(rdTierSchema),
   /** Optional features of this Mac; absent on a Mac that predates them. */
-  capabilities: z.object({ windows: z.boolean().optional(), stage: z.boolean().optional(), clipboardMedia: z.boolean().optional(), scrollFling: z.boolean().optional(), region: z.boolean().optional(), native: z.boolean().optional(), trickleIce: z.boolean().optional(), binaryPointer: z.boolean().optional() }).optional(),
+  capabilities: z.object({ windows: z.boolean().optional(), stage: z.boolean().optional(), clipboardMedia: z.boolean().optional(), scrollFling: z.boolean().optional(), region: z.boolean().optional(), native: z.boolean().optional(), trickleIce: z.boolean().optional(), binaryPointer: z.boolean().optional(), ultraStream: z.boolean().optional() }).optional(),
 });
 export type RdInfo = z.infer<typeof rdInfoSchema>;
 
@@ -1625,7 +1625,7 @@ export type RdInfo = z.infer<typeof rdInfoSchema>;
 /** `POST /remote-desktop/session` body: a complete (non-trickle) offer with a receive-only video transceiver and both channels. */
 export const rdOfferSchema = z.object({
   protocol: z.number().int(),
-  sdp: z.string().min(1),
+  sdp: z.string().min(1).optional(),
   mode: rdModeSchema.optional(),
   displayId: z.string().optional(),
   tier: rdTierSchema.optional(),
@@ -1644,6 +1644,8 @@ export const rdOfferSchema = z.object({
   stageWidth: z.number().optional(),
   /** Request Trickle ICE: Answer returns immediately and candidates stream incrementally. */
   trickle: z.boolean().optional(),
+  /** Request direct Apple-native TLS 1.3 HEVC/H.264 Ultra Stream (omits WebRTC SDP). */
+  ultra: z.boolean().optional(),
 });
 export type RdOffer = z.infer<typeof rdOfferSchema>;
 
@@ -1745,7 +1747,20 @@ const rdStateFields = {
 export const rdSessionStateSchema = z.object(rdStateFields);
 export type RdSessionState = z.infer<typeof rdSessionStateSchema>;
 
-export const rdAnswerSchema = z.object({ sessionId: z.string().min(1), sdp: z.string().min(1), state: rdSessionStateSchema });
+export const rdUltraEndpointSchema = z.object({
+  port: z.number().int().positive(),
+  token: z.string().min(1),
+  certSha256: z.string().min(1),
+  hevc: z.boolean(),
+});
+export type RdUltraEndpoint = z.infer<typeof rdUltraEndpointSchema>;
+
+export const rdAnswerSchema = z.object({
+  sessionId: z.string().min(1),
+  sdp: z.string().optional().default(''),
+  state: rdSessionStateSchema,
+  ultra: rdUltraEndpointSchema.optional(),
+});
 export type RdAnswer = z.infer<typeof rdAnswerSchema>;
 
 /** Refusal codes of the signalling routes (HostV3Error.code). `approval_timeout`: nobody answered on the Mac. */
