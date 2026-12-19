@@ -137,6 +137,17 @@ function Pill({ children, shrink = false }: { children: React.ReactNode; shrink?
   );
 }
 
+/** Isolated debug stats overlay subscribed directly via useRdSelector so stats ticks never churn RemoteLive. */
+function StatsHud({ session, top }: { session: RdSession; top: number }) {
+  const stats = useRdSelector(session, (s) => s.stats);
+  if (!stats) return null;
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', top, left: 12, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radii.md, ...GLASS_CHROME }}>
+      <Text color="#fff" fontSize={11} fontFamily="$mono">{`${Math.round(stats.bitrateKbps)} kbps · ${Math.round(stats.fps)} fps\ndropped ${stats.framesDropped} · keyframes ${stats.keyframesSent}${stats.pathType ? `\npath ${stats.pathType}` : ''}`}</Text>
+    </View>
+  );
+}
+
 /** Isolated 2 s link-status badge so pong/rttMs/stats updates do not churn the RemoteLive tree. */
 function LinkStatusMeta({ session, full }: { session: RdSession; full: boolean }) {
   const linkMeta = useRdSelector(session, (s) =>
@@ -519,11 +530,7 @@ export function RemoteLive({
         />
       </View>
 
-      {showStats && snap.stats ? (
-        <View pointerEvents="none" style={{ position: 'absolute', top: insets.top + 60, left: 12, backgroundColor: 'rgba(0,0,0,0.65)', padding: 8, borderRadius: radii.sm }}>
-          <Text color="#fff" fontSize={11} fontFamily="$mono">{`${Math.round(snap.stats.bitrateKbps)} kbps · ${Math.round(snap.stats.fps)} fps\ndropped ${snap.stats.framesDropped} · keyframes ${snap.stats.keyframesSent}${snap.stats.pathType ? `\npath ${snap.stats.pathType}` : ''}`}</Text>
-        </View>
-      ) : null}
+      {showStats ? <StatsHud session={session} top={insets.top + 60} /> : null}
 
       {viewport.zoom > 1.01 ? (
         <View style={{ position: 'absolute', right: 12, bottom: insets.bottom + (panels ? 12 : 82) }}>

@@ -65,7 +65,28 @@ export function useRemoteDesktop() {
         iceServers: (attempt) => iceSource.current(attempt, ref.current.offLan),
       }),
   );
-  const snap = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  // Shield screen roots (DesktopSession, RemoteLive, DesktopApps) from 2 s pong/rttMs/stats churn;
+  // components that display live rttMs or stats subscribe directly via useRdSelector.
+  const snap = useRdSelector(
+    session,
+    (s) => s,
+    (a, b) =>
+      a === b ||
+      (a.status === b.status &&
+        a.mode === b.mode &&
+        a.streamURL === b.streamURL &&
+        a.state === b.state &&
+        a.error === b.error &&
+        a.notice === b.notice &&
+        a.degraded === b.degraded &&
+        a.reconnecting === b.reconnecting &&
+        a.clipboardIn === b.clipboardIn &&
+        a.transfer === b.transfer &&
+        a.windows === b.windows &&
+        a.fit === b.fit &&
+        a.menu === b.menu &&
+        a.stats?.pathType === b.stats?.pathType),
+  );
 
   // Route Mac-side Trickle ICE candidates from /api/v3/events into the live session.
   useEffect(() => subscribeRdIce((sid, cand) => session.onRemoteIceCandidate(sid, cand)), [session]);
